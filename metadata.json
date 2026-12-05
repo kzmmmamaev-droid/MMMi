@@ -1,0 +1,8 @@
+{
+  "name": "Remix Кровавый Предел",
+  "description": "Трехмерная ролевая экшн-игра с видом от третьего лица в духе Diablo с подземельями, навыками, лутом и сенсорным управлением.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

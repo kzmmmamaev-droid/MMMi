@@ -1,0 +1,5039 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import {
+  ArchwaySpec,
+  BossTier,
+  DUNGEON_HALF,
+  EnemySpawnSpec,
+  getFloorBlueprint,
+  WallRectSpec,
+} from './dungeonLayouts';
+import { createStarterWeapon, generateLootItem, RARITY_META } from './loot';
+import {
+  applyEquipmentRarityGlow,
+  ArticulatedActor,
+  BossArchetypeId,
+  buildAlliedSkeletonModel,
+  buildArchway,
+  buildBarrelProp,
+  buildEnemyModel,
+  buildGothicPillar,
+  buildHeroModel,
+  buildPartitionWall,
+  buildPortalGate,
+  buildWallTorchSconce,
+  EnemyKind,
+  scaleBoxUVs,
+  syncHeroEquipmentAppearance,
+} from './models';
+import {
+  AltarRig,
+  AltarStyle,
+  buildAltarProp,
+  buildBrokenPlanksProp,
+  buildCornerAgingProp,
+  buildFurnitureProp,
+  buildRubbleProp,
+  buildTableProp,
+  buildTreasureChest,
+  ChestRig,
+} from './props';
+import {
+  applyCustomMapTransform,
+  computeCustomMapWallTorches,
+  disposeObject3D,
+  ENVIRONMENT_PRESETS,
+  LoadedCustomMap,
+  loadEnvironmentTexture,
+  parseCustomMapAsset,
+  sampleLoadedMapHeight,
+} from './mapLoader';
+import { soundEngine } from './sound';
+import { createDungeonTextures, DungeonTextureSet } from './textures';
+import {
+  CameraMode,
+  CustomMapConfig,
+  CustomMapMetrics,
+  EnvironmentPresetId,
+  EquipSlotKey,
+  EquippedGear,
+  FloatingDamageEvent,
+  HERO_CLASSES,
+  HeroAttributes,
+  HeroClassId,
+  HudSnapshot,
+  LootItem,
+  MinimapDot,
+  MinimapWall,
+  SkillKey,
+  SkillLevels,
+} from './types';
+
+// Pre-allocated math helpers (zero GC inside animation loop)
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
+const _proj = new THREE.Vector3();
+const _wallRay = new THREE.Raycaster();
+const _wallOrigin = new THREE.Vector3();
+const _wallDir = new THREE.Vector3();
+const _hitNormal = new THREE.Vector3();
+const _normalMatrix = new THREE.Matrix3();
+const _occRay = new THREE.Raycaster();
+const _occTarget = new THREE.Vector3();
+const _occDir = new THREE.Vector3();
+const _occSide = new THREE.Vector3();
+const _OCC_UP = new THREE.Vector3(0, 1, 0);
+const _invQuat = new THREE.Quaternion();
+const _aimRay = new THREE.Raycaster();
+const _aimNdc = new THREE.Vector2();
+const _aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const _aimPoint = new THREE.Vector3();
+const _DIAG = Math.SQRT1_2;
+const _CARDINAL_DIRS: [number, number][] = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+const _RADIAL_DIRS: [number, number][] = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [_DIAG, _DIAG],
+  [-_DIAG, _DIAG],
+  [_DIAG, -_DIAG],
+  [-_DIAG, -_DIAG],
+];
+
+const ZONE_NAMES = [
+  'Склеп Серого Камня',
+  'Сланцевые Своды',
+  'Базальтовые Копи',
+  'Мшистые Руины',
+  'Песчаная Гробница',
+  'Гранитная Цитадель',
+  'Грифельные Чертоги',
+  'Известняковый Храм',
+  'Багровое Пекло',
+  'Обитель Бездны',
+];
+
+const BOSS_NAMES = [
+  'Малгарот Костяной',
+  'Азгатор Пепельный',
+  'Владыка Скверны Мордрек',
+  'Вельзевул Железный',
+  'Архидемон Кровавого Предела',
+];
+
+interface MonsterCombatSpec {
+  name: string;
+  hp: number;
+  dmg: number;
+  spd: number;
+  range: number;
+  ranged: boolean;
+  cd: number;
+  radius: number;
+  xp: number;
+  heavySlam?: boolean;
+  toxicTheme?: boolean;
+  projectileColor?: number;
+}
+
+const MONSTER_COMBAT_SPECS: Record<EnemyKind, MonsterCombatSpec> = {
+  skeleton: { name: 'Скелет-Копейщик', hp: 84, dmg: 12, spd: 3.9, range: 2.2, ranged: false, cd: 0.48, radius: 0.68, xp: 24 },
+  knight: { name: 'Тёмный Рыцарь', hp: 162, dmg: 18, spd: 3.5, range: 2.5, ranged: false, cd: 0.56, radius: 0.86, xp: 52, heavySlam: true },
+  wraith: { name: 'Призрак Бездны', hp: 78, dmg: 14, spd: 4.7, range: 2.2, ranged: false, cd: 0.44, radius: 0.68, xp: 30 },
+  brute: { name: 'Мясник-Тюремщик', hp: 205, dmg: 20, spd: 2.9, range: 2.5, ranged: false, cd: 0.64, radius: 0.94, xp: 56, heavySlam: true, toxicTheme: true },
+  goblin: { name: 'Гоблин-Мародёр', hp: 62, dmg: 10, spd: 4.8, range: 1.9, ranged: false, cd: 0.38, radius: 0.6, xp: 20 },
+  ratman: { name: 'Крысолюд-Алхимик', hp: 68, dmg: 12, spd: 4.1, range: 9.8, ranged: true, cd: 0.64, radius: 0.64, xp: 26, projectileColor: 0x22c55e },
+  kobold: { name: 'Кобольд-Шаман', hp: 70, dmg: 13, spd: 3.7, range: 10.2, ranged: true, cd: 0.62, radius: 0.64, xp: 28, projectileColor: 0xf97316 },
+  ogre: { name: 'Огр-Громила', hp: 230, dmg: 22, spd: 2.8, range: 2.6, ranged: false, cd: 0.68, radius: 0.96, xp: 62, heavySlam: true },
+  spider: { name: 'Пещерный Паук', hp: 66, dmg: 11, spd: 5.2, range: 1.95, ranged: false, cd: 0.36, radius: 0.72, xp: 22 },
+  beetle: { name: 'Бронированный Жук', hp: 145, dmg: 15, spd: 3.4, range: 2.15, ranged: false, cd: 0.54, radius: 0.84, xp: 42 },
+  imp: { name: 'Вампирская Летучая Мышь', hp: 56, dmg: 10, spd: 5.4, range: 1.9, ranged: false, cd: 0.36, radius: 0.62, xp: 20 },
+  wolf: { name: 'Лютый Волк', hp: 78, dmg: 13, spd: 5.5, range: 2.05, ranged: false, cd: 0.4, radius: 0.7, xp: 26 },
+  golem: { name: 'Мшистый Голем', hp: 245, dmg: 21, spd: 2.6, range: 2.6, ranged: false, cd: 0.7, radius: 0.98, xp: 66, heavySlam: true, toxicTheme: true },
+  gargoyle: { name: 'Каменная Гаргулья', hp: 148, dmg: 17, spd: 4.1, range: 2.35, ranged: false, cd: 0.52, radius: 0.82, xp: 46, heavySlam: true },
+  sentinel: { name: 'Ржавый Алебардист', hp: 138, dmg: 16, spd: 3.6, range: 2.7, ranged: false, cd: 0.54, radius: 0.78, xp: 44, heavySlam: true },
+  mimic: { name: 'Сундук-Мимик', hp: 152, dmg: 19, spd: 3.8, range: 2.15, ranged: false, cd: 0.5, radius: 0.76, xp: 48 },
+  mushroom: { name: 'Грибной Громила', hp: 175, dmg: 18, spd: 2.9, range: 2.4, ranged: false, cd: 0.62, radius: 0.88, xp: 50, heavySlam: true, toxicTheme: true },
+  toad: { name: 'Болотная Жаба', hp: 112, dmg: 14, spd: 3.6, range: 2.3, ranged: false, cd: 0.52, radius: 0.78, xp: 34, toxicTheme: true },
+  leshy: { name: 'Древний Леший', hp: 135, dmg: 15, spd: 3.3, range: 10.0, ranged: true, cd: 0.66, radius: 0.8, xp: 44, projectileColor: 0x84cc16 },
+  cultist: { name: 'Культист Бездны', hp: 76, dmg: 14, spd: 3.4, range: 10.6, ranged: true, cd: 0.6, radius: 0.7, xp: 32, projectileColor: 0xf59e0b },
+  boss: { name: 'Повелитель Бездны', hp: 1680, dmg: 26, spd: 7.6, range: 3.5, ranged: false, cd: 0.62, radius: 1.45, xp: 160, heavySlam: true },
+};
+
+interface ObstacleCircle {
+  x: number;
+  z: number;
+  radius: number;
+}
+
+interface WallBox {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+interface OcclusionMaterialState {
+  mat: THREE.Material;
+  origOpacity: number;
+  origTransparent: boolean;
+  origDepthWrite: boolean;
+  wasFading: boolean;
+}
+
+interface OcclusionUnit {
+  meshes: THREE.Mesh[];
+  materials: OcclusionMaterialState[];
+  fadeFactor: number;
+  occludedThisFrame: boolean;
+  isMergedCutaway: boolean;
+}
+
+interface DestructibleBarrel {
+  id: number;
+  x: number;
+  z: number;
+  radius: number;
+  mesh: THREE.Group;
+  destroyed: boolean;
+}
+
+interface TorchSpot {
+  x: number;
+  y: number;
+  z: number;
+  baseIntensity: number;
+}
+
+interface ChestEntity {
+  id: number;
+  x: number;
+  z: number;
+  locked: boolean;
+  opened: boolean;
+  openProgress: number;
+  rig: ChestRig;
+}
+
+interface AltarEntity {
+  id: number;
+  x: number;
+  z: number;
+  style: AltarStyle;
+  name: string;
+  used: boolean;
+  rig: AltarRig;
+}
+
+interface EnemyEntity {
+  id: number;
+  kind: EnemyKind;
+  name: string;
+  actor: ArticulatedActor;
+  x: number;
+  z: number;
+  yaw: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  damage: number;
+  speed: number;
+  attackRange: number;
+  isRanged: boolean;
+  heavySlam: boolean;
+  toxicTheme: boolean;
+  projectileColor: number;
+  attackCooldown: number;
+  attackTimer: number;
+  windupTimer: number;
+  windupDuration: number;
+  isWindingUp: boolean;
+  hitFlashTimer: number;
+  stunTimer: number;
+  slowTimer: number;
+  alertTimer: number;
+  walkPhase: number;
+  baseScale: number;
+  jumpTimer: number;
+  jumpDuration: number;
+  jumpHeight: number;
+  jumpCooldown: number;
+  attackAnimTimer: number;
+  moveBlend: number;
+  telegraphRing: THREE.Mesh | null;
+  xpValue: number;
+  isElite: boolean;
+  isBoss: boolean;
+  isMiniBoss: boolean;
+  bossTier?: BossTier;
+  linkedChestId?: number;
+  dead: boolean;
+  deathTimer: number;
+}
+
+interface AllyEntity {
+  id: number;
+  actor: ArticulatedActor;
+  x: number;
+  z: number;
+  yaw: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  damage: number;
+  speed: number;
+  attackRange: number;
+  attackCooldown: number;
+  attackTimer: number;
+  hitFlashTimer: number;
+  walkPhase: number;
+  orbitAngle: number;
+  dead: boolean;
+  deathTimer: number;
+}
+
+interface ProjectileSubParticle {
+  mesh: THREE.Mesh;
+  amp: number;
+  fx: number;
+  fy: number;
+  fz: number;
+  phase: number;
+  spinX: number;
+  spinY: number;
+}
+
+interface ProjectileEntity {
+  mesh: THREE.Object3D;
+  subParticles: ProjectileSubParticle[];
+  trailColor: number;
+  age: number;
+  trailTimer: number;
+  drainPct: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  damage: number;
+  life: number;
+  fromPlayer: boolean;
+  piercing: boolean;
+  hitIds: Set<number>;
+  radius: number;
+}
+
+interface SlashVfx {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+  expandSpeed: number;
+  spinSpeed: number;
+}
+
+interface ParticleVfx {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+  gravity: number;
+}
+
+interface WorldLootDrop {
+  id: string;
+  kind: 'gold' | 'orb' | 'item';
+  x: number;
+  z: number;
+  amount: number;
+  item?: LootItem;
+  group: THREE.Group;
+  beam?: THREE.Mesh;
+  age: number;
+}
+
+export interface EngineCallbacks {
+  onHudUpdate: (snapshot: HudSnapshot) => void;
+  onFloatingDamage: (evt: FloatingDamageEvent) => void;
+}
+
+export class DungeonEngine {
+  private container: HTMLElement;
+  private heroClass: HeroClassId;
+  private callbacks: EngineCallbacks;
+
+  private renderer!: THREE.WebGLRenderer;
+  private scene!: THREE.Scene;
+  private camera!: THREE.PerspectiveCamera;
+  private textures!: DungeonTextureSet;
+  private isSoftwareGl = false;
+
+  private frameId = 0;
+  private disposed = false;
+  private lastTime = performance.now();
+
+  // Lighting & environment
+  private hemiLight!: THREE.HemisphereLight;
+  private keyLight!: THREE.DirectionalLight;
+  private rimLight!: THREE.DirectionalLight;
+  private playerLight!: THREE.PointLight;
+  private defaultEnvTexture: THREE.Texture | null = null;
+  private customEnvTexture: THREE.Texture | null = null;
+  private envPreset: EnvironmentPresetId = 'crypt';
+  private customMapConfig: CustomMapConfig | null = null;
+  private loadedCustomMap: LoadedCustomMap | null = null;
+  private flameMeshes: THREE.Mesh[] = [];
+  private torchSpots: TorchSpot[] = [];
+  private customTorchGroup = new THREE.Group();
+  private customFlameMeshes: THREE.Mesh[] = [];
+  private customTorchSpots: TorchSpot[] = [];
+  private torchLightPool: THREE.PointLight[] = [];
+  private nearestTorchIndices: number[] = [];
+  private nearestTorchDists: number[] = [];
+  private proceduralOccludables: THREE.Mesh[] = [];
+  private proceduralOcclusionUnits: OcclusionUnit[] = [];
+  private customOcclusionUnits: OcclusionUnit[] = [];
+  private levelGroup = new THREE.Group();
+  private proceduralGroup = new THREE.Group();
+  private customMapGroup = new THREE.Group();
+  private vfxGroup = new THREE.Group();
+  private lootGroup = new THREE.Group();
+
+  // Hero state
+  private heroActor!: ArticulatedActor;
+  private playerX = 0;
+  private playerZ = 31;
+  private playerYaw = Math.PI;
+  private moveInputX = 0;
+  private moveInputY = 0;
+  private walkPhase = 0;
+  private attackCombo = 0;
+  private attackSwingTimer = 0;
+  private attackCooldown = 0;
+  private dashTimer = 0;
+  private dashDirX = 0;
+  private dashDirZ = -1;
+  private invulnTimer = 0;
+  private hitFlashTimer = 0;
+
+  // RPG Progression
+  private level = 1;
+  private xp = 0;
+  private xpToNext = 100;
+  private gold = 0;
+  private potions = 3;
+  private maxPotions = 5;
+  private potionCooldown = 0;
+  private statPoints = 0;
+  private skillPoints = 0;
+  private skillLevels: SkillLevels = { skill1: 1, skill2: 1, skill3: 1, skill4: 1 };
+  private kills = 0;
+  private attributes: HeroAttributes = {
+    strength: 10,
+    agility: 10,
+    vitality: 10,
+    wisdom: 10,
+  };
+  private equipped: EquippedGear = {
+    weapon: null,
+    helmet: null,
+    armor: null,
+    greaves: null,
+    boots: null,
+    belt: null,
+    ring1: null,
+    ring2: null,
+    amulet: null,
+  };
+  private inventory: LootItem[] = [];
+  private hp = 200;
+  private mana = 100;
+
+  // Skill Cooldowns & Buffs
+  private cooldowns = {
+    skill1: 0,
+    skill2: 0,
+    skill3: 0,
+    skill4: 0,
+    dash: 0,
+  };
+  private warriorShieldTimer = 0;
+  private warriorShieldGroup: THREE.Group | null = null;
+  private warriorShieldUnits: THREE.Group[] = [];
+
+  // Floor & Entities
+  private floor = 1;
+  private totalFloorEnemies = 0;
+  private portalOpen = false;
+  private portalPos = new THREE.Vector3(0, 0, -34);
+  private portalObjects: { group: THREE.Group; runeDisc: THREE.Mesh; coreBeam: THREE.Mesh } | null =
+    null;
+  private obstacles: ObstacleCircle[] = [];
+  private wallBoxes: WallBox[] = [];
+  private minimapWalls: MinimapWall[] = [];
+  private barrels: DestructibleBarrel[] = [];
+  private chests: ChestEntity[] = [];
+  private altars: AltarEntity[] = [];
+  private enemies: EnemyEntity[] = [];
+  private allies: AllyEntity[] = [];
+  private projectiles: ProjectileEntity[] = [];
+  private slashes: SlashVfx[] = [];
+  private particles: ParticleVfx[] = [];
+  private drops: WorldLootDrop[] = [];
+  private nextEntityId = 1;
+  private nextDamageId = 1;
+  private attackHeld = false;
+  private cursorAimActive = false;
+  private cursorClientX = 0;
+  private cursorClientY = 0;
+
+  // Camera & UX
+  private cameraMode: CameraMode = 'third_person';
+  private camPos = new THREE.Vector3(0, 10, 40);
+  private camLook = new THREE.Vector3(0, 1.2, 28);
+  private shakeTimer = 0;
+  private shakeIntensity = 0;
+  private isDead = false;
+  private isPaused = false;
+  private bannerMessage: string | null = null;
+  private bannerTimer = 0;
+  private hudSyncTimer = 0;
+
+  // Shared geometries for VFX
+  private particleGeo = new THREE.SphereGeometry(0.11, 6, 6);
+  private projGeo = new THREE.SphereGeometry(0.24, 8, 8);
+  private magicCoreGeo = new THREE.OctahedronGeometry(0.12, 0);
+  private magicShardGeo = new THREE.TetrahedronGeometry(0.09, 0);
+  private magicCubeGeo = new THREE.BoxGeometry(0.07, 0.07, 0.07);
+
+  constructor(
+    container: HTMLElement,
+    heroClass: HeroClassId,
+    callbacks: EngineCallbacks,
+    initialCustomMap?: CustomMapConfig | null
+  ) {
+    this.container = container;
+    this.heroClass = heroClass;
+    this.callbacks = callbacks;
+
+    this.equipped.weapon = createStarterWeapon(heroClass);
+    this.hp = this.getMaxHp();
+    this.mana = this.getMaxMana();
+
+    this.initThree();
+    this.buildHero();
+    this.loadFloor(1);
+
+    if (initialCustomMap) {
+      this.setEnvironmentSettings(
+        initialCustomMap.envPreset,
+        initialCustomMap.fogDensity,
+        initialCustomMap.exposure
+      );
+      if (initialCustomMap.url) {
+        this.loadCustomMap(initialCustomMap).catch((err) => {
+          console.error('Failed to load initial custom map:', err);
+          this.showBanner('Не удалось загрузить пользовательскую карту', 3.0);
+        });
+      } else if (initialCustomMap.envMapUrl && initialCustomMap.envMapExt) {
+        this.loadCustomEnvMap(initialCustomMap.envMapUrl, initialCustomMap.envMapExt).catch(() => {});
+      }
+    }
+
+    this.pushHudSnapshot();
+
+    window.addEventListener('resize', this.handleResize);
+    this.lastTime = performance.now();
+    this.startLoop();
+  }
+
+  private detectSoftwareWebGL(): boolean {
+    try {
+      const probe = document.createElement('canvas');
+      const gl = probe.getContext('webgl2');
+      if (!gl) return true;
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+      const gpu = String(gl.getParameter(param));
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    } catch {
+      return false;
+    }
+  }
+
+  private initThree(): void {
+    this.isSoftwareGl = this.detectSoftwareWebGL();
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setSize(width, height);
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    const cryptPreset = ENVIRONMENT_PRESETS.crypt;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = cryptPreset.defaultExposure;
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const canvas = this.renderer.domElement;
+    canvas.style.display = 'block';
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.addEventListener('webglcontextlost', this.handleContextLost);
+    canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
+
+    this.container.innerHTML = '';
+    this.container.appendChild(canvas);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(cryptPreset.bgHex);
+    this.scene.fog = new THREE.FogExp2(cryptPreset.bgHex, cryptPreset.defaultFog);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.defaultEnvTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = this.defaultEnvTexture;
+    this.scene.environmentIntensity = 0.28;
+    pmrem.dispose();
+
+    this.camera = new THREE.PerspectiveCamera(52, width / height, 0.2, 220);
+
+    this.textures = createDungeonTextures(this.renderer.capabilities.getMaxAnisotropy());
+    this.textures.floorColor.repeat.set(1, 1);
+    this.textures.floorRoughness.repeat.set(1, 1);
+    this.textures.floorBump.repeat.set(1, 1);
+
+    this.hemiLight = new THREE.HemisphereLight(
+      cryptPreset.hemiSky,
+      cryptPreset.hemiGround,
+      cryptPreset.hemiIntensity
+    );
+    this.scene.add(this.hemiLight);
+
+    this.keyLight = new THREE.DirectionalLight(cryptPreset.keyColor, cryptPreset.keyIntensity);
+    this.keyLight.position.set(16, 26, 14);
+    this.keyLight.castShadow = !this.isSoftwareGl;
+    this.keyLight.shadow.mapSize.set(1024, 1024);
+    const d = 26;
+    this.keyLight.shadow.camera.left = -d;
+    this.keyLight.shadow.camera.right = d;
+    this.keyLight.shadow.camera.top = d;
+    this.keyLight.shadow.camera.bottom = -d;
+    this.keyLight.shadow.camera.near = 2;
+    this.keyLight.shadow.camera.far = 75;
+    this.keyLight.shadow.bias = -0.0005;
+    this.keyLight.shadow.normalBias = 0.02;
+    this.scene.add(this.keyLight);
+    this.scene.add(this.keyLight.target);
+
+    this.rimLight = new THREE.DirectionalLight(cryptPreset.rimColor, cryptPreset.rimIntensity);
+    this.rimLight.position.set(-14, 12, -20);
+    this.scene.add(this.rimLight);
+
+    this.playerLight = new THREE.PointLight(0xffa663, 2.55, 12.5, 1.45);
+    this.playerLight.position.set(0, 3.2, 0);
+    this.scene.add(this.playerLight);
+
+    const poolSize = this.isSoftwareGl ? 6 : 12;
+    this.torchLightPool = [];
+    this.nearestTorchIndices = new Array(poolSize).fill(-1);
+    this.nearestTorchDists = new Array(poolSize).fill(Infinity);
+    for (let i = 0; i < poolSize; i++) {
+      const tl = new THREE.PointLight(0xff8432, 0, 23, 1.35);
+      tl.castShadow = false;
+      this.scene.add(tl);
+      this.torchLightPool.push(tl);
+    }
+
+    this.scene.add(
+      this.customMapGroup,
+      this.proceduralGroup,
+      this.levelGroup,
+      this.vfxGroup,
+      this.lootGroup
+    );
+
+    this.buildWarriorShieldEffect();
+
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
+  }
+
+  private buildWarriorShieldEffect(): void {
+    const root = new THREE.Group();
+    root.visible = false;
+
+    const shieldMat = new THREE.MeshStandardMaterial({
+      map: this.textures.shieldColor,
+      alphaMap: this.textures.shieldAlpha,
+      transparent: true,
+      alphaTest: 0.35,
+      side: THREE.DoubleSide,
+      roughness: 0.28,
+      metalness: 0.68,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.38,
+    });
+
+    const halfWidth = 0.42;
+    const height = 0.98;
+    const tiltRad = THREE.MathUtils.degToRad(7.5); // +/-7.5 deg = 15 deg dihedral angle between 2 polygons
+    const orbitRadius = 1.36;
+
+    this.warriorShieldUnits = [];
+    for (let i = 0; i < 3; i++) {
+      const unit = new THREE.Group();
+      const angle = (i * Math.PI * 2) / 3;
+      unit.position.set(Math.sin(angle) * orbitRadius, 1.2, Math.cos(angle) * orbitRadius);
+      unit.rotation.y = angle;
+
+      // Left rectangular polygon (UV u in [0, 0.5]) angled -7.5 deg
+      const leftGeo = new THREE.PlaneGeometry(halfWidth, height);
+      const leftUv = leftGeo.attributes.uv as THREE.BufferAttribute;
+      for (let v = 0; v < leftUv.count; v++) {
+        leftUv.setX(v, leftUv.getX(v) * 0.5);
+      }
+      leftUv.needsUpdate = true;
+      leftGeo.translate(-halfWidth * 0.5, 0, 0);
+      const leftMesh = new THREE.Mesh(leftGeo, shieldMat);
+      leftMesh.rotation.y = -tiltRad;
+
+      // Right rectangular polygon (UV u in [0.5, 1.0]) angled +7.5 deg -> 15 deg between polygons
+      const rightGeo = new THREE.PlaneGeometry(halfWidth, height);
+      const rightUv = rightGeo.attributes.uv as THREE.BufferAttribute;
+      for (let v = 0; v < rightUv.count; v++) {
+        rightUv.setX(v, 0.5 + rightUv.getX(v) * 0.5);
+      }
+      rightUv.needsUpdate = true;
+      rightGeo.translate(halfWidth * 0.5, 0, 0);
+      const rightMesh = new THREE.Mesh(rightGeo, shieldMat);
+      rightMesh.rotation.y = tiltRad;
+
+      unit.add(leftMesh, rightMesh);
+      root.add(unit);
+      this.warriorShieldUnits.push(unit);
+    }
+
+    this.warriorShieldGroup = root;
+    this.scene.add(root);
+  }
+
+  private handleContextLost = (e: Event): void => {
+    e.preventDefault();
+    cancelAnimationFrame(this.frameId);
+    clearTimeout(this.frameId);
+  };
+
+  private handleContextRestored = (): void => {
+    this.lastTime = performance.now();
+    this.startLoop();
+  };
+
+  private handleResize = (): void => {
+    if (this.disposed) return;
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height);
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+  };
+
+  private buildHero(): void {
+    this.heroActor = buildHeroModel(this.heroClass, this.textures);
+    syncHeroEquipmentAppearance(this.heroActor, this.equipped, this.heroClass, this.textures);
+    applyEquipmentRarityGlow(this.heroActor, this.equipped, 0);
+    this.scene.add(this.heroActor.root);
+  }
+
+  private clearGroup(group: THREE.Group): void {
+    while (group.children.length > 0) {
+      group.remove(group.children[0]);
+    }
+  }
+
+  private loadFloor(floorNum: number): void {
+    this.floor = floorNum;
+    this.portalOpen = false;
+    this.obstacles = [];
+    this.wallBoxes = [];
+    this.minimapWalls = [];
+    this.barrels = [];
+    this.chests = [];
+    this.altars = [];
+    this.enemies = [];
+    this.allies = [];
+    this.projectiles = [];
+    this.slashes = [];
+    this.particles = [];
+    this.drops = [];
+    this.flameMeshes = [];
+    this.torchSpots = [];
+    this.proceduralOccludables = [];
+    this.proceduralOcclusionUnits = [];
+
+    this.clearGroup(this.proceduralGroup);
+    this.clearGroup(this.levelGroup);
+    this.clearGroup(this.vfxGroup);
+    this.clearGroup(this.lootGroup);
+
+    const bp = getFloorBlueprint(floorNum);
+    this.textures.applyFloorTheme(floorNum);
+    const arenaHalf = this.getArenaHalf();
+    const coordScale = arenaHalf / DUNGEON_HALF;
+
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: this.textures.floorColor,
+      roughnessMap: this.textures.floorRoughness,
+      bumpMap: this.textures.floorBump,
+      bumpScale: 0.14,
+      roughness: 0.85,
+      metalness: 0.05,
+    });
+
+    if (bp.walkableRects.length > 0) {
+      // Exact segmented room-and-corridor floor meshes with seamless world-space UVs
+      const tileMeters = 15.0;
+      for (const rect of bp.walkableRects) {
+        const w = rect.x2 - rect.x1;
+        const d = rect.z2 - rect.z1;
+        const cx = (rect.x1 + rect.x2) * 0.5;
+        const cz = (rect.z1 + rect.z2) * 0.5;
+
+        const floorGeo = new THREE.PlaneGeometry(w, d);
+        const uv = floorGeo.attributes.uv;
+        if (uv) {
+          for (let i = 0; i < uv.count; i++) {
+            const wx = rect.x1 + uv.getX(i) * w;
+            const wz = rect.z2 - uv.getY(i) * d;
+            uv.setXY(i, wx / tileMeters, -wz / tileMeters);
+          }
+          uv.needsUpdate = true;
+        }
+        const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+        floorMesh.rotation.x = -Math.PI / 2;
+        floorMesh.position.set(cx, 0, cz);
+        floorMesh.receiveShadow = true;
+        this.proceduralGroup.add(floorMesh);
+
+        this.minimapWalls.push({
+          x: cx / DUNGEON_HALF,
+          z: cz / DUNGEON_HALF,
+          w: w / DUNGEON_HALF,
+          d: d / DUNGEON_HALF,
+          kind: 'floor',
+        });
+      }
+    } else {
+      const floorGeo = new THREE.PlaneGeometry(DUNGEON_HALF * 2 + 16, DUNGEON_HALF * 2 + 16);
+      const floorUv = floorGeo.attributes.uv;
+      if (floorUv) {
+        for (let i = 0; i < floorUv.count; i++) {
+          floorUv.setXY(i, floorUv.getX(i) * 5, floorUv.getY(i) * 5);
+        }
+        floorUv.needsUpdate = true;
+      }
+      const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+      floorMesh.rotation.x = -Math.PI / 2;
+      floorMesh.receiveShadow = true;
+      this.proceduralGroup.add(floorMesh);
+
+      const wallMat = new THREE.MeshStandardMaterial({
+        map: this.textures.wallColor,
+        bumpMap: this.textures.wallBump,
+        bumpScale: 0.1,
+        color: 0xffffff,
+        roughness: 0.82,
+        metalness: 0.08,
+      });
+      const wallLen = DUNGEON_HALF * 2 + 4;
+      const outerSpecs: [number, number, number, number, number][] = [
+        [0, -DUNGEON_HALF - 1.2, wallLen, 2.4, 5.2],
+        [0, DUNGEON_HALF + 1.2, wallLen, 2.4, 2.5],
+        [-DUNGEON_HALF - 1.2, 0, 2.4, wallLen, 5.2],
+        [DUNGEON_HALF + 1.2, 0, 2.4, wallLen, 5.2],
+      ];
+      for (const [wx, wz, ww, wd, wh] of outerSpecs) {
+        const wallGeo = new THREE.BoxGeometry(ww, wh, wd);
+        scaleBoxUVs(wallGeo, ww, wh, wd, 3.2);
+        const wall = new THREE.Mesh(wallGeo, wallMat.clone());
+        wall.position.set(wx, wh / 2, wz);
+        wall.receiveShadow = true;
+        wall.castShadow = true;
+        this.proceduralGroup.add(wall);
+        this.registerProceduralOcclusionGroup([wall]);
+      }
+    }
+
+    // Interior wall-mounted iron torches facing into walkable rooms & corridors
+    for (let i = 0; i < bp.torches.length; i++) {
+      const t = bp.torches[i];
+      const { group: sconce, flameMesh } = buildWallTorchSconce();
+      sconce.position.set(t.x, 1.72, t.z);
+      sconce.rotation.y = t.rotY;
+      this.proceduralGroup.add(sconce);
+      this.flameMeshes.push(flameMesh);
+      this.torchSpots.push({ x: t.lx, y: 2.27, z: t.lz, baseIntensity: 6.1 });
+    }
+
+    // Solid Room/Corridor Walls & Passable Stone Archways
+    const useBuiltinWallDetails = bp.torches.length === 0;
+    for (const w of bp.walls) {
+      this.addPartitionWall(w, useBuiltinWallDetails);
+    }
+    for (const a of bp.archways) {
+      this.addArchway(a);
+    }
+
+    // Floor Rune Circles in Chambers
+    for (const r of bp.runes) {
+      const rune = new THREE.Mesh(
+        new THREE.PlaneGeometry(r.size, r.size),
+        new THREE.MeshBasicMaterial({
+          map: this.textures.runeCircle,
+          color: r.color,
+          transparent: true,
+          opacity: 0.34,
+          depthWrite: false,
+        })
+      );
+      rune.rotation.x = -Math.PI / 2;
+      rune.position.set(r.x, 0.03, r.z);
+      this.proceduralGroup.add(rune);
+    }
+
+    // Gothic Pillars with flickering braziers
+    for (let i = 0; i < bp.pillars.length; i++) {
+      const [px, pz] = bp.pillars[i];
+      const { group, flameMesh } = buildGothicPillar(
+        this.textures.wallColor,
+        true,
+        this.textures.wallBump
+      );
+      group.position.set(px, 0, pz);
+      this.proceduralGroup.add(group);
+      this.obstacles.push({ x: px, z: pz, radius: 1.2 });
+      if (flameMesh) this.flameMeshes.push(flameMesh);
+      const pillarMeshes = group.children.filter(
+        (c): c is THREE.Mesh => (c as THREE.Mesh).isMesh && c !== flameMesh
+      );
+      this.registerProceduralOcclusionGroup(pillarMeshes);
+      this.torchSpots.push({ x: px, y: 3.15, z: pz + 1.1, baseIntensity: 6.0 });
+    }
+
+    this.proceduralGroup.visible = !this.loadedCustomMap;
+
+    // Destructible Barrel Clusters
+    for (const [bxRaw, bzRaw] of bp.barrels) {
+      const bx = bxRaw * coordScale;
+      const bz = bzRaw * coordScale;
+      const mesh = buildBarrelProp(this.textures);
+      mesh.position.set(bx, this.getGroundY(bx, bz), bz);
+      this.levelGroup.add(mesh);
+      this.barrels.push({
+        id: this.nextEntityId++,
+        x: bx,
+        z: bz,
+        radius: 0.6,
+        mesh,
+        destroyed: false,
+      });
+    }
+
+    // Treasure Chests in Mini-Boss Chambers
+    for (const ch of bp.chests) {
+      const cx = ch.x * coordScale;
+      const cz = ch.z * coordScale;
+      const rig = buildTreasureChest(this.textures);
+      rig.group.position.set(cx, this.getGroundY(cx, cz), cz);
+      rig.group.rotation.y = ch.rotY;
+      this.levelGroup.add(rig.group);
+      this.obstacles.push({ x: cx, z: cz, radius: 0.78 });
+      this.chests.push({
+        id: ch.id,
+        x: cx,
+        z: cz,
+        locked: true,
+        opened: false,
+        openProgress: 0,
+        rig,
+      });
+    }
+
+    // Interactive Dark Altars
+    for (const al of bp.altars) {
+      const ax = al.x * coordScale;
+      const az = al.z * coordScale;
+      const rig = buildAltarProp(this.textures, al.style);
+      rig.group.position.set(ax, this.getGroundY(ax, az), az);
+      rig.group.rotation.y = al.rotY;
+      this.levelGroup.add(rig.group);
+      this.obstacles.push({ x: ax, z: az, radius: 1.05 });
+      this.altars.push({
+        id: al.id,
+        x: ax,
+        z: az,
+        style: al.style,
+        name: al.name,
+        used: false,
+        rig,
+      });
+    }
+
+    // Tables (intact & broken)
+    for (let i = 0; i < bp.tables.length; i++) {
+      const t = bp.tables[i];
+      const tx = t.x * coordScale;
+      const tz = t.z * coordScale;
+      const tableMesh = buildTableProp(this.textures, t.broken, floorNum * 131 + i);
+      tableMesh.position.set(tx, this.getGroundY(tx, tz), tz);
+      tableMesh.rotation.y = t.rotY;
+      this.levelGroup.add(tableMesh);
+      this.obstacles.push({ x: tx, z: tz, radius: 0.85 });
+    }
+
+    // Dungeon Furniture (benches, racks, shelves, sarcophagi)
+    for (const f of bp.furniture) {
+      const fx = f.x * coordScale;
+      const fz = f.z * coordScale;
+      const fMesh = buildFurnitureProp(this.textures, f.kind);
+      fMesh.position.set(fx, this.getGroundY(fx, fz), fz);
+      fMesh.rotation.y = f.rotY;
+      this.levelGroup.add(fMesh);
+      this.obstacles.push({ x: fx, z: fz, radius: f.kind === 'sarcophagus' ? 0.96 : 0.72 });
+    }
+
+    // Scattered Rocks & Rubble Clusters
+    for (let i = 0; i < bp.rubble.length; i++) {
+      const rb = bp.rubble[i];
+      const rx = rb.x * coordScale;
+      const rz = rb.z * coordScale;
+      const rMesh = buildRubbleProp(this.textures, floorNum * 257 + i);
+      const sc = rb.scale ?? 1;
+      rMesh.scale.setScalar(sc);
+      rMesh.position.set(rx, this.getGroundY(rx, rz), rz);
+      rMesh.rotation.y = rb.rotY;
+      this.levelGroup.add(rMesh);
+      this.obstacles.push({ x: rx, z: rz, radius: 0.5 * sc });
+    }
+
+    // Broken Floorboards / Planks (walkable clutter, no obstacle collider)
+    for (let i = 0; i < bp.planks.length; i++) {
+      const pl = bp.planks[i];
+      const px = pl.x * coordScale;
+      const pz = pl.z * coordScale;
+      const pMesh = buildBrokenPlanksProp(this.textures, floorNum * 389 + i);
+      pMesh.scale.setScalar(pl.scale ?? 1);
+      pMesh.position.set(px, this.getGroundY(px, pz), pz);
+      pMesh.rotation.y = pl.rotY;
+      this.levelGroup.add(pMesh);
+    }
+
+    // Corner Aging Elements (cobwebs, moss, ferns, lichen, vines in real wall/pillar/arch corners)
+    for (const cw of bp.cobwebs) {
+      const cwx = cw.x * coordScale;
+      const cwz = cw.z * coordScale;
+      const cwMesh = buildCornerAgingProp(this.textures, {
+        kind: cw.kind ?? 'web',
+        variant: cw.variant ?? 0,
+        width: cw.width,
+        height: cw.height,
+        inwardX: cw.inwardX ?? 1,
+        inwardZ: cw.inwardZ ?? 1,
+        mode: cw.mode ?? 'wall_corner',
+      });
+      const baseY = this.getGroundY(cwx, cwz);
+      const mountY = cw.mode === 'arch' ? 2.7 : cw.mode === 'pillar' ? 2.38 : 2.38;
+      cwMesh.position.set(cwx, baseY + mountY, cwz);
+      this.proceduralGroup.add(cwMesh);
+    }
+
+    // Portal Gate at Northern Sanctum
+    const ptx = bp.portalPos[0] * coordScale;
+    const ptz = bp.portalPos[1] * coordScale;
+    this.portalPos.set(ptx, this.getGroundY(ptx, ptz), ptz);
+    this.portalObjects = buildPortalGate(
+      this.textures.wallColor,
+      this.textures.runeCircle,
+      this.textures.wallBump
+    );
+    this.portalObjects.group.position.copy(this.portalPos);
+    this.levelGroup.add(this.portalObjects.group);
+    const gateMeshes = this.portalObjects.group.children.filter(
+      (c): c is THREE.Mesh =>
+        (c as THREE.Mesh).isMesh &&
+        c !== this.portalObjects?.runeDisc &&
+        c !== this.portalObjects?.coreBeam
+    );
+    this.registerProceduralOcclusionGroup(gateMeshes);
+
+    // Place Player safely left-of-center at South Entrance facing North (-Z)
+    const [spawnX, spawnZ] = this.findSafeSpawnPosition(
+      bp.playerSpawn[0] * coordScale,
+      bp.playerSpawn[1] * coordScale
+    );
+    this.playerX = spawnX;
+    this.playerZ = spawnZ;
+    this.playerYaw = Math.PI;
+    this.heroActor.root.position.set(this.playerX, this.getGroundY(this.playerX, this.playerZ), this.playerZ);
+    this.heroActor.root.rotation.y = this.playerYaw;
+    this.updateCamera(1.0);
+
+    // Spawn Enemies, Mini-Bosses & Main Boss from procedural room-and-corridor blueprint
+    for (const s of bp.spawns) {
+      this.spawnEnemyFromSpec(s, coordScale, floorNum);
+    }
+    this.totalFloorEnemies = this.enemies.length;
+
+    const zoneName = this.customMapConfig
+      ? this.customMapConfig.name
+      : ZONE_NAMES[(floorNum - 1) % ZONE_NAMES.length];
+    this.showBanner(`Этаж ${floorNum}: ${zoneName}`, 3.0);
+  }
+
+  private addPartitionWall(w: WallRectSpec, withBuiltinDetails = true): void {
+    const { group, flameMeshes, torchLocalPositions } = buildPartitionWall(
+      w.w,
+      w.d,
+      this.textures.wallColor,
+      this.textures.wallBump,
+      withBuiltinDetails
+    );
+    group.position.set(w.x, 0, w.z);
+    this.proceduralGroup.add(group);
+    this.flameMeshes.push(...flameMeshes);
+    const flameSet = new Set<THREE.Object3D>(flameMeshes);
+    const wallMeshes: THREE.Mesh[] = [];
+    group.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (mesh.isMesh && !flameSet.has(mesh) && !(mesh.parent && flameSet.has(mesh.parent))) {
+        wallMeshes.push(mesh);
+      }
+    });
+    this.registerProceduralOcclusionGroup(wallMeshes);
+
+    for (let t = 0; t < torchLocalPositions.length; t++) {
+      const lp = torchLocalPositions[t];
+      this.torchSpots.push({
+        x: w.x + lp.x,
+        y: lp.y,
+        z: w.z + lp.z,
+        baseIntensity: 5.9,
+      });
+    }
+
+    this.wallBoxes.push({
+      minX: w.x - w.w / 2,
+      maxX: w.x + w.w / 2,
+      minZ: w.z - w.d / 2,
+      maxZ: w.z + w.d / 2,
+    });
+    this.minimapWalls.push({
+      x: w.x / DUNGEON_HALF,
+      z: w.z / DUNGEON_HALF,
+      w: w.w / DUNGEON_HALF,
+      d: w.d / DUNGEON_HALF,
+      kind: 'wall',
+    });
+  }
+
+  private addArchway(a: ArchwaySpec): void {
+    const thickness = a.thickness ?? 1.9;
+    const { group, flameMeshes, torchLocalPositions } = buildArchway(
+      a.openingWidth,
+      thickness,
+      this.textures.wallColor,
+      this.textures.wallBump
+    );
+    group.position.set(a.x, 0, a.z);
+    if (a.axis === 'z') {
+      group.rotation.y = Math.PI / 2;
+    }
+    this.proceduralGroup.add(group);
+    this.flameMeshes.push(...flameMeshes);
+
+    const flameSet = new Set<THREE.Object3D>(flameMeshes);
+    const archMeshes: THREE.Mesh[] = [];
+    group.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (mesh.isMesh && !flameSet.has(mesh) && !(mesh.parent && flameSet.has(mesh.parent))) {
+        archMeshes.push(mesh);
+      }
+    });
+    this.registerProceduralOcclusionGroup(archMeshes);
+
+    for (let t = 0; t < torchLocalPositions.length; t++) {
+      const lp = torchLocalPositions[t];
+      const worldX = a.axis === 'z' ? a.x + lp.z : a.x + lp.x;
+      const worldZ = a.axis === 'z' ? a.z - lp.x : a.z + lp.z;
+      this.torchSpots.push({
+        x: worldX,
+        y: lp.y,
+        z: worldZ,
+        baseIntensity: 6.4,
+      });
+    }
+
+    // Add collision boxes ONLY for the two flanking jamb pillars so central opening is passable
+    const jambWidth = 1.3;
+    const jambDepth = thickness + 0.28;
+    const jambCenterOffset = a.openingWidth * 0.5 + jambWidth * 0.5;
+    for (const sign of [-1, 1]) {
+      const cx = a.axis === 'x' ? a.x + sign * jambCenterOffset : a.x;
+      const cz = a.axis === 'z' ? a.z - sign * jambCenterOffset : a.z;
+      const bw = a.axis === 'x' ? jambWidth : jambDepth;
+      const bd = a.axis === 'x' ? jambDepth : jambWidth;
+      this.wallBoxes.push({
+        minX: cx - bw / 2,
+        maxX: cx + bw / 2,
+        minZ: cz - bd / 2,
+        maxZ: cz + bd / 2,
+      });
+      this.minimapWalls.push({
+        x: cx / DUNGEON_HALF,
+        z: cz / DUNGEON_HALF,
+        w: bw / DUNGEON_HALF,
+        d: bd / DUNGEON_HALF,
+        kind: 'wall',
+      });
+    }
+    this.minimapWalls.push({
+      x: a.x / DUNGEON_HALF,
+      z: a.z / DUNGEON_HALF,
+      w: (a.axis === 'x' ? a.openingWidth : thickness) / DUNGEON_HALF,
+      d: (a.axis === 'x' ? thickness : a.openingWidth) / DUNGEON_HALF,
+      kind: 'passage',
+    });
+  }
+
+  private findWallHit(hits: THREE.Intersection[], maxDist: number): THREE.Intersection | null {
+    for (let i = 0; i < hits.length; i++) {
+      const hit = hits[i];
+      if (hit.distance >= maxDist) break;
+      if (hit.face) {
+        _normalMatrix.getNormalMatrix(hit.object.matrixWorld);
+        _hitNormal.copy(hit.face.normal).applyMatrix3(_normalMatrix).normalize();
+        // Ignore walkable horizontal/sloped floor surfaces so only vertical walls/pillars block
+        if (_hitNormal.y > 0.55) continue;
+      }
+      return hit;
+    }
+    return null;
+  }
+
+  private isPointInsideWall(x: number, z: number, pad = 0.6): boolean {
+    if (this.loadedCustomMap) {
+      if (
+        this.customMapConfig?.collisionMode !== 'auto' ||
+        this.loadedCustomMap.colliderMeshes.length === 0 ||
+        this.loadedCustomMap.triCount > 140000
+      ) {
+        return false;
+      }
+      const gy = this.getGroundY(x, z);
+      _wallOrigin.set(x, gy + 0.95, z);
+      _wallRay.far = pad + 0.05;
+      for (const [rx, rz] of _CARDINAL_DIRS) {
+        _wallDir.set(rx, 0, rz);
+        _wallRay.set(_wallOrigin, _wallDir);
+        const hits = _wallRay.intersectObjects(this.loadedCustomMap.colliderMeshes, false);
+        if (this.findWallHit(hits, pad)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    for (const wb of this.wallBoxes) {
+      if (
+        x >= wb.minX - pad &&
+        x <= wb.maxX + pad &&
+        z >= wb.minZ - pad &&
+        z <= wb.maxZ + pad
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private isEnemySpotClear(cx: number, cz: number, radius: number): boolean {
+    const half = this.getArenaHalf();
+    if (Math.abs(cx) > half - 1.5 || Math.abs(cz) > half - 1.5) return false;
+    if (this.isPointInsideWall(cx, cz, radius + 0.35)) return false;
+    if (this.getGroundY(cx, cz) > 2.4) return false;
+
+    if (Math.hypot(cx - this.playerX, cz - this.playerZ) < radius + 2.3) return false;
+    if (Math.hypot(cx - this.portalPos.x, cz - this.portalPos.z) < radius + 1.4) return false;
+
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const obs = this.obstacles[i];
+      if (Math.hypot(cx - obs.x, cz - obs.z) < obs.radius + radius + 0.25) return false;
+    }
+    for (let i = 0; i < this.barrels.length; i++) {
+      const b = this.barrels[i];
+      if (!b.destroyed && Math.hypot(cx - b.x, cz - b.z) < b.radius + radius + 0.25) return false;
+    }
+    for (let i = 0; i < this.enemies.length; i++) {
+      const other = this.enemies[i];
+      if (other.dead) continue;
+      if (Math.hypot(cx - other.x, cz - other.z) < other.radius + radius + 0.28) return false;
+    }
+    return true;
+  }
+
+  private findSafeEnemySpawn(preferredX: number, preferredZ: number, radius: number): [number, number] {
+    if (this.isEnemySpotClear(preferredX, preferredZ, radius)) {
+      return [preferredX, preferredZ];
+    }
+
+    const originValid = !this.isPointInsideWall(preferredX, preferredZ, 0.2);
+    for (let ring = 0.9; ring <= 8.4; ring += 0.9) {
+      for (let step = 0; step < 12; step++) {
+        const ang = (step / 12) * Math.PI * 2;
+        const cx = preferredX + Math.cos(ang) * ring;
+        const cz = preferredZ + Math.sin(ang) * ring;
+        if (!this.isEnemySpotClear(cx, cz, radius)) continue;
+        if (originValid && !this.hasLineOfSight(preferredX, preferredZ, cx, cz)) continue;
+        return [cx, cz];
+      }
+    }
+
+    const fallback = { x: preferredX, z: preferredZ, radius };
+    this.constrainToArena(fallback);
+    return [fallback.x, fallback.z];
+  }
+
+  private spawnEnemyFromSpec(spec: EnemySpawnSpec, coordScale: number, floorNum: number): void {
+    const rawX = spec.x * coordScale;
+    const rawZ = spec.z * coordScale;
+    const kind = spec.kind;
+    const isElite = Boolean(spec.elite);
+    const isBoss = Boolean(spec.boss);
+    const isMiniBoss = Boolean(spec.miniBoss);
+    const bossTier: BossTier = spec.bossTier ?? 'standard';
+    const bossArch: BossArchetypeId | undefined = spec.bossArchetype;
+
+    const tierScaleMult =
+      kind === 'boss'
+        ? (isMiniBoss ? 0.8 : 1.0) * (bossTier === 'dread' ? 1.1 : bossTier === 'lesser' ? 0.88 : 1.0)
+        : 1.0;
+
+    const baseStats = MONSTER_COMBAT_SPECS[kind] ?? MONSTER_COMBAT_SPECS.skeleton;
+    const entityRadius = Math.min(isBoss ? 1.45 : 1.02, baseStats.radius * tierScaleMult);
+    const [x, z] = isBoss && !isMiniBoss
+      ? [rawX, rawZ]
+      : this.findSafeEnemySpawn(rawX, rawZ, entityRadius);
+
+    const actor = buildEnemyModel(
+      kind,
+      this.textures,
+      isElite,
+      bossArch,
+      tierScaleMult,
+      true
+    );
+    const groundY = this.getGroundY(x, z);
+    actor.root.position.set(x, groundY, z);
+    this.levelGroup.add(actor.root);
+
+    const floorScale = 1 + (floorNum - 1) * 0.35;
+    const tierHpMult = bossTier === 'dread' ? 1.48 : bossTier === 'lesser' ? 0.72 : 1.0;
+    const tierDmgMult = bossTier === 'dread' ? 1.28 : bossTier === 'lesser' ? 0.82 : 1.0;
+    const tierSpdMult = bossTier === 'dread' ? 0.94 : bossTier === 'lesser' ? 1.15 : 1.0;
+    const miniBossHpMult = isMiniBoss ? 0.36 : 1.0;
+    const miniBossDmgMult = isMiniBoss ? 0.72 : 1.0;
+
+    const heavySlam = isBoss || Boolean(baseStats.heavySlam);
+    const toxicTheme = Boolean(baseStats.toxicTheme) || bossArch === 'plague_colossus';
+
+    let telegraphRing: THREE.Mesh | null = null;
+    if (heavySlam) {
+      telegraphRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.45, isBoss && !isMiniBoss ? 4.2 : 2.9, 24),
+        new THREE.MeshBasicMaterial({
+          color: toxicTheme ? 0x22c55e : 0xef4444,
+          transparent: true,
+          opacity: 0.0,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      telegraphRing.rotation.x = -Math.PI / 2;
+      telegraphRing.position.set(x, groundY + 0.04, z);
+      this.levelGroup.add(telegraphRing);
+    }
+
+    const tierPrefix =
+      isBoss && bossTier === 'dread' ? 'Свирепый ' : isBoss && bossTier === 'lesser' ? 'Младший ' : '';
+    const name = isBoss
+      ? spec.bossTitle
+        ? `${tierPrefix}${spec.bossTitle}`
+        : BOSS_NAMES[(floorNum - 1) % BOSS_NAMES.length]
+      : baseStats.name;
+
+    const maxHp = Math.round(
+      baseStats.hp *
+        floorScale *
+        (isElite && !isBoss ? 1.25 : 1) *
+        (isBoss ? tierHpMult * miniBossHpMult : 1)
+    );
+    const dmg = Math.round(
+      baseStats.dmg * (1 + (floorNum - 1) * 0.24) * (isBoss ? tierDmgMult * miniBossDmgMult : 1)
+    );
+
+    const enemy: EnemyEntity = {
+      id: this.nextEntityId++,
+      kind,
+      name,
+      actor,
+      x,
+      z,
+      yaw: 0,
+      radius: entityRadius,
+      hp: maxHp,
+      maxHp,
+      damage: dmg,
+      speed: baseStats.spd * (isBoss ? tierSpdMult * (isMiniBoss ? 0.85 : 1.0) : 1),
+      attackRange: baseStats.range * (isMiniBoss ? 0.85 : 1),
+      isRanged: baseStats.ranged,
+      heavySlam,
+      toxicTheme,
+      projectileColor: baseStats.projectileColor ?? 0xa855f7,
+      attackCooldown: baseStats.cd,
+      attackTimer: Math.random() * 0.2,
+      windupTimer: 0,
+      windupDuration: isBoss ? 0.28 : 0.23,
+      isWindingUp: false,
+      hitFlashTimer: 0,
+      stunTimer: 0,
+      slowTimer: 0,
+      alertTimer: 0,
+      walkPhase: Math.random() * Math.PI * 2,
+      baseScale: actor.bodyGroup.scale.x,
+      jumpTimer: 0,
+      jumpDuration: 0.46,
+      jumpHeight: 0,
+      jumpCooldown: 1.0 + Math.random() * 1.4,
+      attackAnimTimer: 0,
+      moveBlend: 0,
+      telegraphRing,
+      xpValue: Math.round(baseStats.xp * floorScale * (isMiniBoss ? 0.65 : isBoss ? tierHpMult : 1)),
+      isElite,
+      isBoss,
+      isMiniBoss,
+      bossTier,
+      linkedChestId: spec.linkedChestId,
+      dead: false,
+      deathTimer: 0,
+    };
+    this.constrainToArena(enemy);
+    actor.root.position.set(enemy.x, this.getGroundY(enemy.x, enemy.z), enemy.z);
+    this.enemies.push(enemy);
+  }
+
+  // Computed RPG Stats
+  public getMaxHp(): number {
+    const cls = HERO_CLASSES[this.heroClass];
+    let gearHp = 0;
+    Object.values(this.equipped).forEach((item) => {
+      if (item?.stats.maxHp) gearHp += item.stats.maxHp;
+    });
+    return Math.round(
+      cls.baseHp + (this.level - 1) * 22 + (this.attributes.vitality - 10) * 12 + gearHp
+    );
+  }
+
+  public getMaxMana(): number {
+    const cls = HERO_CLASSES[this.heroClass];
+    return Math.round(cls.baseMana + (this.level - 1) * 8 + (this.attributes.wisdom - 10) * 6);
+  }
+
+  public getTotalDamage(): number {
+    const cls = HERO_CLASSES[this.heroClass];
+    let gearDmg = 0;
+    Object.values(this.equipped).forEach((item) => {
+      if (item?.stats.damage) gearDmg += item.stats.damage;
+    });
+    const primaryAttr =
+      this.heroClass === 'warrior'
+        ? this.attributes.strength
+        : this.heroClass === 'rogue'
+        ? this.attributes.agility
+        : this.attributes.wisdom;
+    return Math.round(
+      cls.baseDamage + (this.level - 1) * 3.5 + (primaryAttr - 10) * 2.2 + gearDmg
+    );
+  }
+
+  public getTotalMagicDamage(): number {
+    const cls = HERO_CLASSES[this.heroClass];
+    let gearMagic = 0;
+    Object.values(this.equipped).forEach((item) => {
+      if (item?.stats.magicDamage) gearMagic += item.stats.magicDamage;
+    });
+    if (this.heroClass === 'mage' || this.heroClass === 'necromancer') {
+      return Math.round(
+        cls.baseDamage * 0.9 +
+          (this.level - 1) * 3.6 +
+          (this.attributes.wisdom - 10) * 2.6 +
+          gearMagic
+      );
+    }
+    return Math.round(gearMagic);
+  }
+
+  private getEffectiveAttackDamage(): number {
+    if (this.heroClass === 'mage' || this.heroClass === 'necromancer') {
+      let gearPhys = 0;
+      Object.values(this.equipped).forEach((item) => {
+        if (item?.stats.damage) gearPhys += item.stats.damage;
+      });
+      return this.getTotalMagicDamage() + Math.round(gearPhys * 0.35);
+    }
+    return this.getTotalDamage();
+  }
+
+  public getTotalArmor(): number {
+    let armor = 4 + Math.floor((this.attributes.strength - 10) * 0.6);
+    Object.values(this.equipped).forEach((item) => {
+      if (item?.stats.armor) armor += item.stats.armor;
+    });
+    if (this.warriorShieldTimer > 0) {
+      armor *= 3;
+    }
+    return armor;
+  }
+
+  public getCritChance(): number {
+    let crit = 10 + (this.attributes.agility - 10) * 0.8;
+    if (this.heroClass === 'rogue') {
+      crit += 10 + (this.level - 1) * 2.2 + (this.skillLevels.skill1 - 1) * 3.5;
+    }
+    Object.values(this.equipped).forEach((item) => {
+      if (item?.stats.critChance) crit += item.stats.critChance;
+    });
+    return Math.min(80, Math.round(crit));
+  }
+
+  public getCritDamageMult(): number {
+    if (this.heroClass === 'rogue') {
+      return Number((1.85 + (this.level - 1) * 0.08 + (this.skillLevels.skill2 - 1) * 0.16).toFixed(2));
+    }
+    return 1.85;
+  }
+
+  public getWarriorStunChance(): number {
+    if (this.heroClass !== 'warrior') return 0;
+    return Math.min(60, Math.round(12 + (this.level - 1) * 2.5 + (this.skillLevels.skill1 - 1) * 5));
+  }
+
+  public getMageAoeBonusPct(): number {
+    if (this.heroClass !== 'mage') return 0;
+    return Math.round((this.level - 1) * 6 + (this.skillLevels.skill1 + this.skillLevels.skill2 - 2) * 10);
+  }
+
+  public getMaxSkeletons(): number {
+    if (this.heroClass !== 'necromancer') return 0;
+    return Math.min(6, 1 + Math.floor((this.level - 1) / 2) + (this.skillLevels.skill2 - 1));
+  }
+
+  public getLifeSteal(): number {
+    let ls = 0;
+    Object.values(this.equipped).forEach((item) => {
+      if (item?.stats.lifeSteal) ls += item.stats.lifeSteal;
+    });
+    return Math.min(35, ls);
+  }
+
+  public getMoveSpeed(): number {
+    const cls = HERO_CLASSES[this.heroClass];
+    let bonusPct = 0;
+    Object.values(this.equipped).forEach((item) => {
+      if (item?.stats.moveSpeed) bonusPct += item.stats.moveSpeed;
+    });
+    return cls.baseSpeed * (1 + bonusPct / 100);
+  }
+
+  // Public Imperative Controls
+  public setMoveVector(x: number, y: number): void {
+    this.moveInputX = THREE.MathUtils.clamp(x, -1, 1);
+    this.moveInputY = THREE.MathUtils.clamp(y, -1, 1);
+  }
+
+  public setCursorAim(clientX: number, clientY: number, active?: boolean): void {
+    this.cursorClientX = clientX;
+    this.cursorClientY = clientY;
+    if (active !== undefined) {
+      this.cursorAimActive = active;
+    }
+  }
+
+  public setAttackHeld(held: boolean, fromMouse = false): void {
+    if (!held) {
+      this.attackHeld = false;
+      this.cursorAimActive = false;
+      return;
+    }
+    this.cursorAimActive = fromMouse;
+    this.attackHeld = true;
+    if (this.attackCooldown <= 0) {
+      this.triggerAttack();
+    }
+  }
+
+  public setCameraMode(mode: CameraMode): void {
+    this.cameraMode = mode;
+    this.pushHudSnapshot();
+  }
+
+  public setPaused(paused: boolean): void {
+    this.isPaused = paused;
+    if (paused) {
+      this.attackHeld = false;
+      this.cursorAimActive = false;
+    }
+    this.pushHudSnapshot();
+  }
+
+  private getArenaHalf(): number {
+    return this.loadedCustomMap ? this.loadedCustomMap.arenaHalf : DUNGEON_HALF;
+  }
+
+  private getGroundY(x: number, z: number): number {
+    if (!this.loadedCustomMap) return 0;
+    return sampleLoadedMapHeight(this.loadedCustomMap, x, z);
+  }
+
+  private createOcclusionUnit(meshes: THREE.Mesh[], isMergedCutaway: boolean): OcclusionUnit {
+    const seen = new Set<THREE.Material>();
+    const materials: OcclusionMaterialState[] = [];
+    for (let i = 0; i < meshes.length; i++) {
+      const m = meshes[i];
+      const list = Array.isArray(m.material) ? m.material : [m.material];
+      for (let j = 0; j < list.length; j++) {
+        const mat = list[j];
+        if (!mat || seen.has(mat)) continue;
+        seen.add(mat);
+        materials.push({
+          mat,
+          origOpacity: mat.opacity,
+          origTransparent: mat.transparent,
+          origDepthWrite: mat.depthWrite,
+          wasFading: false,
+        });
+      }
+    }
+    const unit: OcclusionUnit = {
+      meshes,
+      materials,
+      fadeFactor: 1.0,
+      occludedThisFrame: false,
+      isMergedCutaway,
+    };
+    for (let i = 0; i < meshes.length; i++) {
+      meshes[i].userData._occUnit = unit;
+    }
+    return unit;
+  }
+
+  private registerProceduralOcclusionGroup(meshes: THREE.Mesh[]): void {
+    if (meshes.length === 0) return;
+    const unit = this.createOcclusionUnit(meshes, false);
+    this.proceduralOcclusionUnits.push(unit);
+    for (let i = 0; i < meshes.length; i++) {
+      this.proceduralOccludables.push(meshes[i]);
+    }
+  }
+
+  private restoreOcclusionUnits(units: OcclusionUnit[]): void {
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      u.fadeFactor = 1.0;
+      u.occludedThisFrame = false;
+      for (let m = 0; m < u.materials.length; m++) {
+        const ms = u.materials[m];
+        ms.mat.opacity = ms.origOpacity;
+        if (ms.wasFading) {
+          ms.wasFading = false;
+          ms.mat.transparent = ms.origTransparent;
+          ms.mat.depthWrite = ms.origDepthWrite;
+          ms.mat.needsUpdate = true;
+        }
+      }
+      for (let k = 0; k < u.meshes.length; k++) {
+        u.meshes[k].renderOrder = 0;
+      }
+    }
+  }
+
+  private rebuildCustomOcclusionUnits(loaded: LoadedCustomMap): void {
+    this.restoreOcclusionUnits(this.customOcclusionUnits);
+    this.customOcclusionUnits = [];
+    const mergedSet = new Set(loaded.mergedOccludableMeshes);
+    for (let i = 0; i < loaded.occludableMeshes.length; i++) {
+      const mesh = loaded.occludableMeshes[i];
+      const unit = this.createOcclusionUnit([mesh], mergedSet.has(mesh));
+      this.customOcclusionUnits.push(unit);
+    }
+  }
+
+  private rebuildCustomMapTorches(loaded: LoadedCustomMap): void {
+    disposeObject3D(this.customTorchGroup);
+    this.clearGroup(this.customTorchGroup);
+    this.customFlameMeshes = [];
+    this.customTorchSpots = [];
+
+    const placements = computeCustomMapWallTorches(loaded, 24);
+    for (let i = 0; i < placements.length; i++) {
+      const p = placements[i];
+      const { group: sconce, flameMesh } = buildWallTorchSconce();
+      sconce.position.copy(p.position);
+      sconce.rotation.y = Math.atan2(p.normal.x, p.normal.z);
+      this.customTorchGroup.add(sconce);
+      this.customFlameMeshes.push(flameMesh);
+
+      this.customTorchSpots.push({
+        x: p.position.x + p.normal.x * 0.68,
+        y: p.position.y + 0.55,
+        z: p.position.z + p.normal.z * 0.68,
+        baseIntensity: 6.4,
+      });
+    }
+
+    if (!this.customTorchGroup.parent) {
+      this.customMapGroup.add(this.customTorchGroup);
+    }
+  }
+
+  public async loadCustomMap(config: CustomMapConfig): Promise<CustomMapMetrics> {
+    const parsed = await parseCustomMapAsset(
+      config.url,
+      config.format,
+      this.isSoftwareGl,
+      this.textures
+    );
+    applyCustomMapTransform(parsed, config);
+
+    this.restoreOcclusionUnits(this.proceduralOcclusionUnits);
+    this.restoreOcclusionUnits(this.customOcclusionUnits);
+    disposeObject3D(this.customTorchGroup);
+    this.clearGroup(this.customTorchGroup);
+    this.customFlameMeshes = [];
+    this.customTorchSpots = [];
+    this.clearGroup(this.customMapGroup);
+    if (this.loadedCustomMap) {
+      disposeObject3D(this.loadedCustomMap.root);
+    }
+
+    this.loadedCustomMap = parsed;
+    this.customMapConfig = { ...config };
+    this.rebuildCustomOcclusionUnits(parsed);
+    this.customMapGroup.add(parsed.root);
+    this.rebuildCustomMapTorches(parsed);
+    this.proceduralGroup.visible = false;
+
+    this.setEnvironmentSettings(config.envPreset, config.fogDensity, config.exposure);
+    if (config.envMapUrl && config.envMapExt) {
+      await this.loadCustomEnvMap(config.envMapUrl, config.envMapExt);
+    }
+
+    const half = parsed.arenaHalf;
+    const [sx, sz] = this.findSafeSpawnPosition(
+      -Math.min(6.0, half * 0.16),
+      Math.min(20, half * 0.45)
+    );
+    this.playerX = sx;
+    this.playerZ = sz;
+
+    this.regroundActiveEntities(true);
+    this.showBanner(`Карта загружена: ${config.name}`, 2.6);
+    this.pushHudSnapshot();
+    return parsed.metrics;
+  }
+
+  public updateCustomMapTransform(
+    patch: Partial<
+      Pick<CustomMapConfig, 'autoFit' | 'scale' | 'offsetY' | 'rotationDeg' | 'collisionMode'>
+    >
+  ): CustomMapMetrics | null {
+    if (!this.loadedCustomMap || !this.customMapConfig) return null;
+    this.customMapConfig = { ...this.customMapConfig, ...patch };
+    applyCustomMapTransform(this.loadedCustomMap, this.customMapConfig);
+    this.rebuildCustomOcclusionUnits(this.loadedCustomMap);
+    this.rebuildCustomMapTorches(this.loadedCustomMap);
+    this.regroundActiveEntities(false);
+    this.pushHudSnapshot();
+    return this.loadedCustomMap.metrics;
+  }
+
+  public setEnvironmentSettings(
+    presetId: EnvironmentPresetId,
+    fogDensity: number,
+    exposure: number
+  ): void {
+    this.envPreset = presetId;
+    if (this.customMapConfig) {
+      this.customMapConfig.envPreset = presetId;
+      this.customMapConfig.fogDensity = fogDensity;
+      this.customMapConfig.exposure = exposure;
+    }
+
+    const spec = ENVIRONMENT_PRESETS[presetId];
+    this.scene.background = new THREE.Color(spec.bgHex);
+    this.scene.fog = new THREE.FogExp2(spec.bgHex, Math.max(0, fogDensity));
+    this.scene.environmentIntensity =
+      presetId === 'crypt' ? 0.28 : presetId === 'ashen_day' ? 1.0 : 0.52;
+    this.hemiLight.color.setHex(spec.hemiSky);
+    this.hemiLight.groundColor.setHex(spec.hemiGround);
+    this.hemiLight.intensity = spec.hemiIntensity;
+    this.keyLight.color.setHex(spec.keyColor);
+    this.keyLight.intensity = spec.keyIntensity;
+    this.rimLight.color.setHex(spec.rimColor);
+    this.rimLight.intensity = spec.rimIntensity;
+    this.playerLight.intensity = presetId === 'crypt' ? 2.55 : 3.0;
+    this.renderer.toneMappingExposure = exposure;
+    this.pushHudSnapshot();
+  }
+
+  public async loadCustomEnvMap(url: string, ext: 'hdr' | 'exr'): Promise<void> {
+    const tex = await loadEnvironmentTexture(url, ext, this.renderer);
+    if (this.customEnvTexture) {
+      this.customEnvTexture.dispose();
+    }
+    this.customEnvTexture = tex;
+    this.scene.environment = tex;
+  }
+
+  public clearCustomEnvMap(): void {
+    if (this.customEnvTexture) {
+      this.customEnvTexture.dispose();
+      this.customEnvTexture = null;
+    }
+    this.scene.environment = this.defaultEnvTexture;
+  }
+
+  public clearCustomMap(): void {
+    this.restoreOcclusionUnits(this.customOcclusionUnits);
+    this.customOcclusionUnits = [];
+    disposeObject3D(this.customTorchGroup);
+    this.clearGroup(this.customTorchGroup);
+    this.customFlameMeshes = [];
+    this.customTorchSpots = [];
+    this.clearGroup(this.customMapGroup);
+    if (this.loadedCustomMap) {
+      disposeObject3D(this.loadedCustomMap.root);
+      this.loadedCustomMap = null;
+    }
+    this.customMapConfig = null;
+    this.proceduralGroup.visible = true;
+    const bp = getFloorBlueprint(this.floor);
+    const [sx, sz] = this.findSafeSpawnPosition(bp.playerSpawn[0], bp.playerSpawn[1]);
+    this.playerX = sx;
+    this.playerZ = sz;
+    this.regroundActiveEntities(true);
+    this.showBanner('Восстановлена стандартная карта подземелья', 2.4);
+    this.pushHudSnapshot();
+  }
+
+  private findSafeSpawnPosition(preferredX: number, preferredZ: number): [number, number] {
+    const half = this.getArenaHalf();
+    const isSafe = (cx: number, cz: number): boolean => {
+      if (Math.abs(cx) > half - 1.6 || Math.abs(cz) > half - 1.6) return false;
+      if (this.isPointInsideWall(cx, cz, 0.95)) return false;
+      if (this.getGroundY(cx, cz) > 2.4) return false;
+      for (let i = 0; i < this.obstacles.length; i++) {
+        const obs = this.obstacles[i];
+        if (Math.hypot(cx - obs.x, cz - obs.z) < obs.radius + 1.05) return false;
+      }
+      return true;
+    };
+
+    if (isSafe(preferredX, preferredZ)) {
+      return [preferredX, preferredZ];
+    }
+
+    // Bias search to the left (-X) first so hero never lands in a central wall
+    const leftOffsets: [number, number][] = [
+      [-2.5, 0],
+      [-5.0, 0],
+      [-3.5, 3.5],
+      [-3.5, -3.5],
+      [-7.5, 0],
+      [-6.5, 4.0],
+      [-6.5, -4.0],
+      [-10.0, 0],
+      [-9.0, 5.0],
+      [-9.0, -5.0],
+    ];
+    for (let i = 0; i < leftOffsets.length; i++) {
+      const cx = preferredX + leftOffsets[i][0];
+      const cz = preferredZ + leftOffsets[i][1];
+      if (isSafe(cx, cz)) return [cx, cz];
+    }
+
+    const angles = [Math.PI, 2.5, -2.5, 2.0, -2.0, Math.PI / 2, -Math.PI / 2, 0.8, -0.8, 0];
+    for (let r = 2.5; r <= 24; r += 2.5) {
+      for (let a = 0; a < angles.length; a++) {
+        const cx = preferredX + Math.cos(angles[a]) * r;
+        const cz = preferredZ + Math.sin(angles[a]) * r;
+        if (isSafe(cx, cz)) return [cx, cz];
+      }
+    }
+
+    const fallback = { x: preferredX - 4.0, z: preferredZ, radius: 0.72 };
+    this.constrainToArena(fallback, true);
+    return [fallback.x, fallback.z];
+  }
+
+  public recenterHeroOnMap(): void {
+    const half = this.getArenaHalf();
+    const [sx, sz] = this.findSafeSpawnPosition(
+      -Math.min(6.0, half * 0.16),
+      Math.min(18, half * 0.45)
+    );
+    this.playerX = sx;
+    this.playerZ = sz;
+    this.heroActor.root.position.set(this.playerX, this.getGroundY(this.playerX, this.playerZ), this.playerZ);
+    for (let i = 0; i < this.allies.length; i++) {
+      const a = this.allies[i];
+      if (a.dead) continue;
+      a.x = this.playerX + Math.cos(a.orbitAngle) * 2.1;
+      a.z = this.playerZ + Math.sin(a.orbitAngle) * 2.1;
+      this.constrainToArena(a);
+      a.actor.root.position.set(a.x, this.getGroundY(a.x, a.z), a.z);
+    }
+    this.updateCamera(1.0);
+    this.updateOcclusionTransparency(1.0);
+  }
+
+  private regroundActiveEntities(repositionToBounds: boolean): void {
+    const half = this.getArenaHalf();
+    if (repositionToBounds) {
+      const pBox = { x: this.playerX, z: this.playerZ, radius: 0.72 };
+      this.constrainToArena(pBox, true);
+      this.playerX = pBox.x;
+      this.playerZ = pBox.z;
+    }
+    this.heroActor.root.position.set(
+      this.playerX,
+      this.getGroundY(this.playerX, this.playerZ),
+      this.playerZ
+    );
+
+    const ptx = THREE.MathUtils.clamp(this.portalPos.x, -half + 3, half - 3);
+    const ptz = THREE.MathUtils.clamp(this.portalPos.z, -half + 3, half - 3);
+    this.portalPos.set(ptx, this.getGroundY(ptx, ptz), ptz);
+    if (this.portalObjects) {
+      this.portalObjects.group.position.copy(this.portalPos);
+    }
+
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      if (repositionToBounds) {
+        this.constrainToArena(e);
+      }
+      const gy = this.getGroundY(e.x, e.z);
+      e.actor.root.position.set(e.x, gy, e.z);
+      if (e.telegraphRing) e.telegraphRing.position.set(e.x, gy + 0.04, e.z);
+    }
+
+    for (const a of this.allies) {
+      if (a.dead) continue;
+      if (repositionToBounds) {
+        this.constrainToArena(a);
+      }
+      a.actor.root.position.set(a.x, this.getGroundY(a.x, a.z), a.z);
+    }
+
+    for (const b of this.barrels) {
+      if (b.destroyed) continue;
+      b.x = THREE.MathUtils.clamp(b.x, -half + 1.5, half - 1.5);
+      b.z = THREE.MathUtils.clamp(b.z, -half + 1.5, half - 1.5);
+      b.mesh.position.set(b.x, this.getGroundY(b.x, b.z), b.z);
+    }
+
+    for (const d of this.drops) {
+      d.x = THREE.MathUtils.clamp(d.x, -half + 1.5, half - 1.5);
+      d.z = THREE.MathUtils.clamp(d.z, -half + 1.5, half - 1.5);
+      d.group.position.set(d.x, this.getGroundY(d.x, d.z), d.z);
+    }
+    this.updateCamera(1.0);
+    this.updateOcclusionTransparency(1.0);
+  }
+
+  private aimTowardCursor(): boolean {
+    const canvas = this.renderer?.domElement;
+    if (!canvas) return false;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+
+    _aimNdc.x = ((this.cursorClientX - rect.left) / rect.width) * 2 - 1;
+    _aimNdc.y = -((this.cursorClientY - rect.top) / rect.height) * 2 + 1;
+    _aimRay.setFromCamera(_aimNdc, this.camera);
+
+    const groundY = this.getGroundY(this.playerX, this.playerZ);
+    _aimPlane.constant = -groundY;
+    const hit = _aimRay.ray.intersectPlane(_aimPlane, _aimPoint);
+    if (!hit) return false;
+
+    const dx = _aimPoint.x - this.playerX;
+    const dz = _aimPoint.z - this.playerZ;
+    if (dx * dx + dz * dz < 0.0025) return false;
+
+    this.playerYaw = Math.atan2(dx, dz);
+    if (this.heroActor) {
+      this.heroActor.root.rotation.y = this.playerYaw;
+    }
+    return true;
+  }
+
+  private faceNearestTarget(maxDist = 11): EnemyEntity | null {
+    let best: EnemyEntity | null = null;
+    let bestDist = maxDist;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const d = Math.hypot(e.x - this.playerX, e.z - this.playerZ);
+      if (d < bestDist && this.hasLineOfSight(this.playerX, this.playerZ, e.x, e.z)) {
+        bestDist = d;
+        best = e;
+      }
+    }
+    if (best) {
+      this.playerYaw = Math.atan2(best.x - this.playerX, best.z - this.playerZ);
+    }
+    return best;
+  }
+
+  public triggerAttack(): void {
+    if (this.isDead || this.isPaused || this.attackCooldown > 0) return;
+
+    const cls = HERO_CLASSES[this.heroClass];
+    this.attackCooldown =
+      this.heroClass === 'mage'
+        ? 0.13
+        : this.heroClass === 'necromancer'
+        ? 0.22
+        : this.heroClass === 'rogue'
+        ? 0.26
+        : 0.36;
+    this.attackSwingTimer =
+      this.heroClass === 'mage' ? 0.12 : this.heroClass === 'necromancer' ? 0.18 : 0.24;
+    this.attackCombo = (this.attackCombo + 1) % 3;
+
+    if (this.cursorAimActive) {
+      this.aimTowardCursor();
+    } else {
+      this.faceNearestTarget(cls.isRanged ? 14 : 5.2);
+    }
+
+    const dirX = Math.sin(this.playerYaw);
+    const dirZ = Math.cos(this.playerYaw);
+
+    soundEngine.playSwing(this.attackCombo === 2 ? 0.85 : 1.05);
+
+    const py = this.getGroundY(this.playerX, this.playerZ);
+    const atkDmg = this.getEffectiveAttackDamage();
+
+    if (cls.isRanged) {
+      const speed = this.heroClass === 'mage' ? 25 : 21;
+      const color = this.heroClass === 'necromancer' ? 0x2dd4bf : 0xc084fc;
+      const drainPct = this.heroClass === 'necromancer' ? 10 : 0;
+      this.spawnProjectile(
+        this.playerX + dirX * 0.9,
+        py + 1.25,
+        this.playerZ + dirZ * 0.9,
+        dirX * speed,
+        dirZ * speed,
+        atkDmg,
+        0.72,
+        true,
+        false,
+        color,
+        drainPct,
+        true
+      );
+      this.spawnParticles(this.playerX + dirX * 1.1, py + 1.25, this.playerZ + dirZ * 1.1, color, 4, 3);
+    } else {
+      const slashColor =
+        this.heroClass === 'warrior'
+          ? this.attackCombo === 2
+            ? 0xf97316
+            : 0xfef3c7
+          : 0x34d399;
+      this.spawnSlashArc(
+        this.playerX + dirX * 1.1,
+        py + 1.1,
+        this.playerZ + dirZ * 1.1,
+        this.playerYaw,
+        cls.attackRange * 0.85,
+        slashColor
+      );
+
+      const dmgMult = this.attackCombo === 2 ? 1.35 : 1.0;
+      const baseDmg = atkDmg * dmgMult;
+      this.damageEnemiesInCone(
+        cls.attackRange,
+        Math.PI * 0.72,
+        baseDmg,
+        this.attackCombo === 2 ? 2.4 : 1.1
+      );
+      this.damageBarrelsInRadius(this.playerX + dirX * 1.4, this.playerZ + dirZ * 1.4, 2.2);
+    }
+  }
+
+  private spawnAlliedSkeleton(x: number, z: number, orbitAngle: number): void {
+    const actor = buildAlliedSkeletonModel(this.textures);
+    const body = { x, z, radius: 0.68 };
+    this.constrainToArena(body);
+    const gy = this.getGroundY(body.x, body.z);
+    actor.root.position.set(body.x, gy, body.z);
+    this.levelGroup.add(actor.root);
+
+    const skillRank = this.skillLevels.skill2;
+    const maxHp = Math.round(
+      (105 + this.level * 30 + (this.attributes.wisdom - 10) * 10) * (1 + (skillRank - 1) * 0.28)
+    );
+    const damage = Math.max(
+      12,
+      Math.round(this.getEffectiveAttackDamage() * (0.65 + (this.level - 1) * 0.04 + (skillRank - 1) * 0.18))
+    );
+    this.allies.push({
+      id: this.nextEntityId++,
+      actor,
+      x: body.x,
+      z: body.z,
+      yaw: this.playerYaw,
+      radius: 0.68,
+      hp: maxHp,
+      maxHp,
+      damage,
+      speed: 5.6 + (skillRank - 1) * 0.25,
+      attackRange: 2.15,
+      attackCooldown: 0.88,
+      attackTimer: 0.25,
+      hitFlashTimer: 0,
+      walkPhase: Math.random() * Math.PI * 2,
+      orbitAngle,
+      dead: false,
+      deathTimer: 0,
+    });
+    this.spawnRingWave(body.x, gy + 0.16, body.z, 1.9, 0x2dd4bf);
+    this.spawnParticles(body.x, gy + 0.9, body.z, 0x5eead4, 14, 4.5);
+  }
+
+  public triggerSkill(slot: SkillKey): void {
+    if (this.isDead || this.isPaused) return;
+    if (this.cooldowns[slot] > 0) return;
+
+    const cls = HERO_CLASSES[this.heroClass];
+    const spec = cls.skills[slot];
+    if (!spec) return;
+    if (this.mana < spec.mana) {
+      this.showBanner('Недостаточно маны!', 1.2);
+      return;
+    }
+
+    this.mana -= spec.mana;
+    this.cooldowns[slot] = spec.cooldown;
+    const baseDmg = this.getEffectiveAttackDamage();
+    const skillRank = this.skillLevels[slot];
+    const rankDmgMult = 1 + (skillRank - 1) * 0.22;
+    const mageAoeMult = this.heroClass === 'mage' ? 1 + this.getMageAoeBonusPct() / 100 : 1;
+    const mageLevelDmgMult = this.heroClass === 'mage' ? 1 + (this.level - 1) * 0.05 : 1;
+    const warriorLevelDmgMult = this.heroClass === 'warrior' ? 1 + (this.level - 1) * 0.04 : 1;
+    const py = this.getGroundY(this.playerX, this.playerZ);
+
+    if (slot === 'skill1') {
+      this.attackSwingTimer = 0.45;
+      if (this.heroClass === 'necromancer') {
+        soundEngine.playSpell('nova');
+        const radius = 5.8;
+        this.spawnRingWave(this.playerX, py + 0.25, this.playerZ, radius, 0x14b8a6);
+        this.spawnParticles(this.playerX, py + 1.1, this.playerZ, 0x2dd4bf, 24, 7);
+        this.damageEnemiesInRadius(this.playerX, this.playerZ, radius, baseDmg * 1.7 * rankDmgMult, 2.4, 0.35, 28);
+        this.damageBarrelsInRadius(this.playerX, this.playerZ, radius);
+      } else if (this.heroClass === 'warrior') {
+        soundEngine.playSpell('slam');
+        const radius = 5.0;
+        const stunDur = 2.0 + (skillRank - 1) * 0.3;
+        this.spawnRingWave(this.playerX, py + 0.25, this.playerZ, radius, 0xfbbf24);
+        this.spawnParticles(this.playerX, py + 1.1, this.playerZ, 0xf59e0b, 24, 7.5);
+        this.damageEnemiesInRadius(
+          this.playerX,
+          this.playerZ,
+          radius,
+          baseDmg * 1.35 * rankDmgMult * warriorLevelDmgMult,
+          2.2,
+          stunDur
+        );
+        this.damageBarrelsInRadius(this.playerX, this.playerZ, radius);
+      } else if (this.heroClass === 'mage') {
+        soundEngine.playSpell('nova');
+        const radius = 6.2 * mageAoeMult;
+        this.spawnRingWave(this.playerX, py + 0.25, this.playerZ, radius, 0x38bdf8);
+        this.spawnParticles(this.playerX, py + 1.05, this.playerZ, 0xbae6fd, 30, 8);
+        this.damageEnemiesInRadius(
+          this.playerX,
+          this.playerZ,
+          radius,
+          baseDmg * 0.65 * rankDmgMult * mageLevelDmgMult,
+          1.2,
+          0,
+          0,
+          4.5 + (skillRank - 1) * 0.5
+        );
+        this.damageBarrelsInRadius(this.playerX, this.playerZ, radius);
+      } else {
+        soundEngine.playSpell('nova');
+        this.spawnRingWave(this.playerX, py + 0.25, this.playerZ, 4.8, 0x10b981);
+        this.spawnParticles(this.playerX, py + 1.1, this.playerZ, 0x10b981, 20, 7);
+        this.damageEnemiesInRadius(this.playerX, this.playerZ, 4.8, baseDmg * 1.75 * rankDmgMult, 3.2, 0.3);
+        this.damageBarrelsInRadius(this.playerX, this.playerZ, 4.8);
+      }
+      this.triggerShake(0.18, 0.25);
+    } else if (slot === 'skill2') {
+      if (this.heroClass === 'necromancer') {
+        soundEngine.playSpell('nova');
+        const aliveAllies = this.allies.filter((a) => !a.dead);
+        const maxAllies = this.getMaxSkeletons();
+        if (aliveAllies.length < maxAllies) {
+          const summonBatch = Math.min(maxAllies - aliveAllies.length, skillRank >= 3 ? 2 : 1);
+          for (let s = 0; s < summonBatch; s++) {
+            const idx = aliveAllies.length + s;
+            const angle = this.playerYaw + (idx * Math.PI * 2) / Math.max(1, maxAllies);
+            const sx = this.playerX + Math.cos(angle) * 2.1;
+            const sz = this.playerZ + Math.sin(angle) * 2.1;
+            this.spawnAlliedSkeleton(sx, sz, angle);
+          }
+          this.showBanner(`Призваны скелеты-стражи (${aliveAllies.length + summonBatch}/${maxAllies})`, 1.6);
+        } else {
+          for (const a of aliveAllies) {
+            a.hp = a.maxHp;
+            const ay = this.getGroundY(a.x, a.z);
+            this.spawnRingWave(a.x, ay + 0.16, a.z, 2.0, 0x5eead4);
+            this.spawnParticles(a.x, ay + 1.0, a.z, 0x2dd4bf, 10, 4);
+          }
+          this.spawnRingWave(this.playerX, py + 0.2, this.playerZ, 4.0, 0x14b8a6);
+          this.showBanner(
+            `Лимит скелетов (${aliveAllies.length}/${maxAllies}) — стражи исцелены`,
+            1.5
+          );
+        }
+      } else {
+        soundEngine.playSpell('slam');
+        if (this.cursorAimActive) {
+          this.aimTowardCursor();
+        } else {
+          this.faceNearestTarget(7.5);
+        }
+        const dirX = Math.sin(this.playerYaw);
+        const dirZ = Math.cos(this.playerYaw);
+        const impactX = this.playerX + dirX * 2.2;
+        const impactZ = this.playerZ + dirZ * 2.2;
+        const impactY = this.getGroundY(impactX, impactZ);
+        const color =
+          this.heroClass === 'warrior' ? 0xf59e0b : this.heroClass === 'rogue' ? 0x14b8a6 : 0xa855f7;
+        const radius = 5.4 * mageAoeMult;
+        const stunDur = this.heroClass === 'warrior' ? 1.5 + (skillRank - 1) * 0.25 : 1.35;
+        const dmgVal = baseDmg * 2.35 * rankDmgMult * mageLevelDmgMult * warriorLevelDmgMult;
+        this.spawnRingWave(impactX, impactY + 0.2, impactZ, radius, color);
+        this.spawnParticles(impactX, impactY + 0.8, impactZ, color, 28, 9);
+        this.damageEnemiesInRadius(impactX, impactZ, radius, dmgVal, 5.0, stunDur);
+        this.damageBarrelsInRadius(impactX, impactZ, radius);
+        this.triggerShake(0.32, 0.42);
+      }
+    } else if (slot === 'skill3') {
+      soundEngine.playSpell('barrage');
+      if (this.cursorAimActive) {
+        this.aimTowardCursor();
+      } else {
+        this.faceNearestTarget(14);
+      }
+      const count =
+        this.heroClass === 'mage'
+          ? Math.min(9, 5 + Math.floor((this.level - 1) / 3) + Math.floor((skillRank - 1) / 2))
+          : 5;
+      const spread = this.heroClass === 'mage' ? 0.22 * Math.min(1.35, mageAoeMult) : 0.22;
+      const color =
+        this.heroClass === 'necromancer'
+          ? 0x2dd4bf
+          : this.heroClass === 'warrior'
+          ? 0xf87171
+          : this.heroClass === 'rogue'
+          ? 0x34d399
+          : 0x38bdf8;
+      const chaotic = this.heroClass === 'mage' || this.heroClass === 'necromancer';
+      const drainPct = this.heroClass === 'necromancer' ? 14 : 0;
+      const speed = this.heroClass === 'mage' ? 23 : 19;
+      const projDmg = baseDmg * 1.45 * rankDmgMult * mageLevelDmgMult * warriorLevelDmgMult;
+      for (let i = 0; i < count; i++) {
+        const angle = this.playerYaw + (i - (count - 1) / 2) * spread;
+        const vx = Math.sin(angle) * speed;
+        const vz = Math.cos(angle) * speed;
+        this.spawnProjectile(
+          this.playerX + Math.sin(angle) * 0.9,
+          py + 1.2,
+          this.playerZ + Math.cos(angle) * 0.9,
+          vx,
+          vz,
+          projDmg,
+          0.9,
+          true,
+          true,
+          color,
+          drainPct,
+          chaotic
+        );
+      }
+    } else if (slot === 'skill4') {
+      soundEngine.playSpell('nova');
+      const dur = 15.0 + (skillRank - 1) * 2.0;
+      this.warriorShieldTimer = dur;
+      this.spawnRingWave(this.playerX, py + 0.28, this.playerZ, 3.8, 0xf59e0b);
+      this.spawnParticles(this.playerX, py + 1.1, this.playerZ, 0xfbbf24, 24, 6.5);
+      this.showBanner(`Эгида Стали: броня ×3 (${Math.round(dur)} сек.)`, 2.2);
+      this.triggerShake(0.14, 0.2);
+    }
+    this.pushHudSnapshot();
+  }
+
+  public triggerDash(): void {
+    if (this.isDead || this.isPaused || this.cooldowns.dash > 0) return;
+    const cls = HERO_CLASSES[this.heroClass];
+    this.cooldowns.dash = cls.skills.dash.cooldown;
+    this.dashTimer = 0.2;
+    this.invulnTimer = 0.34;
+
+    if (Math.hypot(this.moveInputX, this.moveInputY) > 0.15) {
+      const len = Math.hypot(this.moveInputX, this.moveInputY);
+      this.dashDirX = this.moveInputX / len;
+      this.dashDirZ = this.moveInputY / len;
+      this.playerYaw = Math.atan2(this.dashDirX, this.dashDirZ);
+    } else {
+      this.dashDirX = Math.sin(this.playerYaw);
+      this.dashDirZ = Math.cos(this.playerYaw);
+    }
+
+    soundEngine.playSpell('dash');
+    const py = this.getGroundY(this.playerX, this.playerZ);
+    this.spawnParticles(this.playerX, py + 0.8, this.playerZ, 0x94a3b8, 12, 4);
+    this.pushHudSnapshot();
+  }
+
+  public usePotion(): void {
+    if (this.isDead || this.isPaused || this.potions <= 0 || this.potionCooldown > 0) return;
+    const maxHp = this.getMaxHp();
+    if (this.hp >= maxHp) return;
+
+    this.potions--;
+    this.potionCooldown = 2.0;
+    const heal = Math.round(maxHp * 0.45);
+    this.hp = Math.min(maxHp, this.hp + heal);
+    soundEngine.playPotion();
+    const py = this.getGroundY(this.playerX, this.playerZ);
+    this.spawnParticles(this.playerX, py + 1.0, this.playerZ, 0x22c55e, 18, 4.5);
+    this.emitFloatingText(this.playerX, py + 2.2, this.playerZ, `+${heal}`, 'heal');
+    this.pushHudSnapshot();
+  }
+
+  public pickupNearestLoot(): void {
+    let closestIdx = -1;
+    let closestDist = 3.8;
+    for (let i = 0; i < this.drops.length; i++) {
+      const d = this.drops[i];
+      if (d.kind !== 'item') continue;
+      const dist = Math.hypot(d.x - this.playerX, d.z - this.playerZ);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closestIdx = i;
+      }
+    }
+
+    if (closestIdx >= 0) {
+      const drop = this.drops[closestIdx];
+      if (drop.item) {
+        this.inventory.unshift(drop.item);
+        soundEngine.playLootDrop(drop.item.rarity === 'legendary');
+        this.emitFloatingText(drop.x, this.getGroundY(drop.x, drop.z) + 1.5, drop.z, drop.item.name, 'loot');
+        this.lootGroup.remove(drop.group);
+        this.drops.splice(closestIdx, 1);
+        this.pushHudSnapshot();
+        return;
+      }
+    }
+
+    // Check nearby Treasure Chest in mini-boss rooms
+    let nearChest: ChestEntity | null = null;
+    let nearChestDist = 3.8;
+    for (const c of this.chests) {
+      if (c.opened) continue;
+      const d = Math.hypot(c.x - this.playerX, c.z - this.playerZ);
+      if (d < nearChestDist) {
+        nearChestDist = d;
+        nearChest = c;
+      }
+    }
+    if (nearChest) {
+      if (nearChest.locked) {
+        this.showBanner('Сундук запечатан! Сперва победите хранителя комнаты', 2.2);
+        return;
+      }
+      nearChest.opened = true;
+      soundEngine.playLootDrop(true);
+      const cy = this.getGroundY(nearChest.x, nearChest.z);
+      this.spawnRingWave(nearChest.x, cy + 0.2, nearChest.z, 3.6, 0xfacc15);
+      this.spawnParticles(nearChest.x, cy + 0.85, nearChest.z, 0xfbbf24, 24, 6);
+      this.spawnGoldDrop(nearChest.x, nearChest.z + 1.1, 45 + this.floor * 25);
+      this.spawnOrbDrop(nearChest.x - 1.1, nearChest.z + 0.8);
+
+      const rareOrLeg1 = generateLootItem(this.floor + 1, this.heroClass, Math.random() < 0.45 ? 'legendary' : 'rare');
+      const rareOrLeg2 = generateLootItem(this.floor + 1, this.heroClass, Math.random() < 0.65 ? 'rare' : 'legendary');
+      this.spawnItemDrop(nearChest.x - 1.2, nearChest.z - 0.5, rareOrLeg1);
+      this.spawnItemDrop(nearChest.x + 1.2, nearChest.z - 0.5, rareOrLeg2);
+      if (Math.random() < 0.5) {
+        const bonusItem = generateLootItem(this.floor + 1, this.heroClass, 'rare');
+        this.spawnItemDrop(nearChest.x, nearChest.z + 1.4, bonusItem);
+      }
+      this.showBanner('Сундук открыт! Добыты ценные реликвии', 2.4);
+      this.pushHudSnapshot();
+      return;
+    }
+
+    // Check nearby Dark Altar
+    let nearAltar: AltarEntity | null = null;
+    let nearAltarDist = 3.8;
+    for (const a of this.altars) {
+      if (a.used) continue;
+      const d = Math.hypot(a.x - this.playerX, a.z - this.playerZ);
+      if (d < nearAltarDist) {
+        nearAltarDist = d;
+        nearAltar = a;
+      }
+    }
+    if (nearAltar) {
+      nearAltar.used = true;
+      (nearAltar.rig.auraRing.material as THREE.MeshBasicMaterial).opacity = 0.08;
+      (nearAltar.rig.crystalMesh.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.2;
+      const ay = this.getGroundY(nearAltar.x, nearAltar.z);
+      const healAmt = Math.round(this.getMaxHp() * 0.45);
+      const manaAmt = Math.round(this.getMaxMana() * 0.55);
+      this.hp = Math.min(this.getMaxHp(), this.hp + healAmt);
+      this.mana = Math.min(this.getMaxMana(), this.mana + manaAmt);
+      if (nearAltar.style === 'blood') {
+        this.potions = Math.min(this.maxPotions, this.potions + 1);
+      } else if (nearAltar.style === 'bone') {
+        this.gold += 30 + this.floor * 15;
+      } else {
+        this.cooldowns.skill1 = 0;
+        this.cooldowns.skill2 = 0;
+        this.cooldowns.skill3 = 0;
+      }
+      soundEngine.playLevelUp();
+      const fxCol = nearAltar.style === 'blood' ? 0xdc2626 : nearAltar.style === 'arcane' ? 0x38bdf8 : 0x2dd4bf;
+      this.spawnRingWave(nearAltar.x, ay + 0.25, nearAltar.z, 4.2, fxCol);
+      this.spawnParticles(nearAltar.x, ay + 1.3, nearAltar.z, fxCol, 22, 6);
+      this.emitFloatingText(this.playerX, this.getGroundY(this.playerX, this.playerZ) + 2.2, this.playerZ, `+${healAmt}`, 'heal');
+      this.showBanner(`${nearAltar.name}: силы восстановлены!`, 2.2);
+      this.pushHudSnapshot();
+      return;
+    }
+
+    if (
+      this.portalOpen &&
+      Math.hypot(this.portalPos.x - this.playerX, this.portalPos.z - this.playerZ) < 3.8
+    ) {
+      this.descendNextFloor();
+    }
+  }
+
+  public descendNextFloor(): void {
+    if (!this.portalOpen || this.isDead) return;
+    soundEngine.playLevelUp();
+    this.hp = Math.min(this.getMaxHp(), this.hp + Math.round(this.getMaxHp() * 0.35));
+    this.mana = this.getMaxMana();
+    this.loadFloor(this.floor + 1);
+    this.pushHudSnapshot();
+  }
+
+  public equipItem(itemId: string, preferredSlot?: EquipSlotKey): void {
+    const idx = this.inventory.findIndex((i) => i.id === itemId);
+    if (idx === -1) return;
+    const item = this.inventory[idx];
+
+    let targetSlot: EquipSlotKey;
+    if (item.slot === 'ring') {
+      if (preferredSlot === 'ring1' || preferredSlot === 'ring2') {
+        targetSlot = preferredSlot;
+      } else if (!this.equipped.ring1) {
+        targetSlot = 'ring1';
+      } else if (!this.equipped.ring2) {
+        targetSlot = 'ring2';
+      } else {
+        targetSlot = this.equipped.ring2.value <= this.equipped.ring1.value ? 'ring2' : 'ring1';
+      }
+    } else {
+      targetSlot = item.slot;
+    }
+
+    const current = this.equipped[targetSlot];
+    this.equipped[targetSlot] = item;
+    this.inventory.splice(idx, 1);
+    if (current) {
+      this.inventory.unshift(current);
+    }
+    this.hp = Math.min(this.getMaxHp(), this.hp);
+    if (this.heroActor) {
+      syncHeroEquipmentAppearance(this.heroActor, this.equipped, this.heroClass, this.textures);
+      applyEquipmentRarityGlow(this.heroActor, this.equipped, 0);
+    }
+    soundEngine.playCoin();
+    this.pushHudSnapshot();
+  }
+
+  public unequipSlot(slot: EquipSlotKey): void {
+    const current = this.equipped[slot];
+    if (!current) return;
+    this.equipped[slot] = null;
+    this.inventory.unshift(current);
+    this.hp = Math.min(this.getMaxHp(), this.hp);
+    if (this.heroActor) {
+      syncHeroEquipmentAppearance(this.heroActor, this.equipped, this.heroClass, this.textures);
+      applyEquipmentRarityGlow(this.heroActor, this.equipped, 0);
+    }
+    soundEngine.playCoin();
+    this.pushHudSnapshot();
+  }
+
+  public salvageItem(itemId: string): void {
+    const idx = this.inventory.findIndex((i) => i.id === itemId);
+    if (idx === -1) return;
+    const item = this.inventory[idx];
+    this.gold += item.value;
+    this.inventory.splice(idx, 1);
+    soundEngine.playCoin();
+    this.pushHudSnapshot();
+  }
+
+  public spendStatPoint(stat: keyof HeroAttributes): void {
+    if (this.statPoints <= 0) return;
+    this.statPoints--;
+    this.attributes[stat]++;
+    if (stat === 'vitality') {
+      this.hp = Math.min(this.getMaxHp(), this.hp + 12);
+    }
+    if (stat === 'wisdom') {
+      this.mana = Math.min(this.getMaxMana(), this.mana + 6);
+    }
+    soundEngine.playCoin();
+    this.pushHudSnapshot();
+  }
+
+  public upgradeSkill(slot: SkillKey): void {
+    if (this.skillPoints <= 0) return;
+    if (slot === 'skill4' && !HERO_CLASSES[this.heroClass].skills.skill4) return;
+    if (this.skillLevels[slot] >= 5) return;
+    this.skillPoints--;
+    this.skillLevels[slot]++;
+    soundEngine.playLevelUp();
+    this.pushHudSnapshot();
+  }
+
+  public restartGame(): void {
+    this.isDead = false;
+    this.isPaused = false;
+    this.level = 1;
+    this.xp = 0;
+    this.xpToNext = 100;
+    this.gold = 0;
+    this.potions = 3;
+    this.kills = 0;
+    this.statPoints = 0;
+    this.skillPoints = 0;
+    this.skillLevels = { skill1: 1, skill2: 1, skill3: 1, skill4: 1 };
+    this.attributes = { strength: 10, agility: 10, vitality: 10, wisdom: 10 };
+    this.equipped = {
+      weapon: createStarterWeapon(this.heroClass),
+      helmet: null,
+      armor: null,
+      greaves: null,
+      boots: null,
+      belt: null,
+      ring1: null,
+      ring2: null,
+      amulet: null,
+    };
+    this.inventory = [];
+    this.hp = this.getMaxHp();
+    this.mana = this.getMaxMana();
+    this.cooldowns = { skill1: 0, skill2: 0, skill3: 0, skill4: 0, dash: 0 };
+    this.warriorShieldTimer = 0;
+    if (this.warriorShieldGroup) {
+      this.warriorShieldGroup.visible = false;
+    }
+    if (this.heroActor) {
+      syncHeroEquipmentAppearance(this.heroActor, this.equipped, this.heroClass, this.textures);
+      applyEquipmentRarityGlow(this.heroActor, this.equipped, 0);
+    }
+    this.loadFloor(1);
+    this.pushHudSnapshot();
+  }
+
+  // Combat & VFX Helpers
+  private damageEnemiesInCone(
+    range: number,
+    arcAngle: number,
+    rawDmg: number,
+    knockback: number
+  ): void {
+    const fwdX = Math.sin(this.playerYaw);
+    const fwdZ = Math.cos(this.playerYaw);
+    const halfCos = Math.cos(arcAngle / 2);
+
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const dx = e.x - this.playerX;
+      const dz = e.z - this.playerZ;
+      const dist = Math.hypot(dx, dz);
+      if (dist > range + e.radius) continue;
+      if (dist > 0.1) {
+        const dot = (dx * fwdX + dz * fwdZ) / dist;
+        if (dot < halfCos && dist > 1.35) continue;
+      }
+      if (dist > 0.9 && !this.hasLineOfSight(this.playerX, this.playerZ, e.x, e.z)) {
+        continue;
+      }
+      this.applyDamageToEnemy(e, rawDmg, knockback, 0);
+    }
+  }
+
+  private damageEnemiesInRadius(
+    cx: number,
+    cz: number,
+    radius: number,
+    rawDmg: number,
+    knockback: number,
+    stun: number,
+    extraDrainPct = 0,
+    slowDuration = 0
+  ): void {
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const dist = Math.hypot(e.x - cx, e.z - cz);
+      if (dist <= radius + e.radius) {
+        this.applyDamageToEnemy(e, rawDmg, knockback, stun, extraDrainPct, true, slowDuration);
+      }
+    }
+  }
+
+  private applyDamageToEnemy(
+    e: EnemyEntity,
+    rawDmg: number,
+    knockback: number,
+    stun: number,
+    extraDrainPct = 0,
+    allowLifeDrain = true,
+    slowDuration = 0
+  ): void {
+    const isCrit = Math.random() * 100 < this.getCritChance();
+    const critMult = isCrit ? this.getCritDamageMult() : 1.0;
+    const variance = 0.9 + Math.random() * 0.2;
+    const dmg = Math.max(1, Math.round(rawDmg * variance * critMult));
+
+    e.hp -= dmg;
+    e.hitFlashTimer = 0.12;
+    e.alertTimer = 3.2;
+
+    if (e.actor.hpBarGroup && e.actor.hpBarFill) {
+      e.actor.hpBarGroup.visible = true;
+      _invQuat.copy(e.actor.root.quaternion).invert();
+      e.actor.hpBarGroup.quaternion.multiplyQuaternions(_invQuat, this.camera.quaternion);
+      const pct = Math.max(0.01, e.hp / Math.max(1, e.maxHp));
+      e.actor.hpBarFill.scale.x = pct;
+    }
+
+    let effectiveStun = stun;
+    if (effectiveStun <= 0 && this.heroClass === 'warrior') {
+      const stunChance = this.getWarriorStunChance();
+      if (Math.random() * 100 < stunChance) {
+        effectiveStun = 1.25;
+      }
+    }
+
+    if (effectiveStun > 0) {
+      const appliedStun = e.isBoss && !e.isMiniBoss ? effectiveStun * 0.5 : effectiveStun;
+      e.stunTimer = Math.max(e.stunTimer, appliedStun);
+      e.isWindingUp = false;
+      if (e.telegraphRing) (e.telegraphRing.material as THREE.MeshBasicMaterial).opacity = 0;
+    }
+
+    if (slowDuration > 0) {
+      e.slowTimer = Math.max(e.slowTimer, slowDuration);
+    }
+
+    if (knockback > 0) {
+      const dx = e.x - this.playerX;
+      const dz = e.z - this.playerZ;
+      const len = Math.max(0.01, Math.hypot(dx, dz));
+      const kbFactor = e.isBoss && !e.isMiniBoss ? 0.22 : e.isMiniBoss || e.kind === 'brute' ? 0.32 : 0.65;
+      e.x += (dx / len) * knockback * kbFactor;
+      e.z += (dz / len) * knockback * kbFactor;
+      this.constrainToArena(e);
+    }
+
+    const ey = this.getGroundY(e.x, e.z);
+    if (allowLifeDrain) {
+      const passiveNecroDrain = this.heroClass === 'necromancer' ? 12 : 0;
+      const ls = Math.min(65, this.getLifeSteal() + passiveNecroDrain + extraDrainPct);
+      if (ls > 0) {
+        const healAmt = Math.max(1, Math.round((dmg * ls) / 100));
+        const beforeHp = this.hp;
+        this.hp = Math.min(this.getMaxHp(), this.hp + healAmt);
+        if ((this.heroClass === 'necromancer' || extraDrainPct > 0) && this.hp > beforeHp && healAmt >= 3) {
+          this.emitFloatingText(
+            this.playerX,
+            this.getGroundY(this.playerX, this.playerZ) + 2.1,
+            this.playerZ,
+            `+${healAmt}`,
+            'heal'
+          );
+          this.spawnParticles(e.x, ey + 1.1, e.z, 0x2dd4bf, 4, 4.2);
+        }
+      }
+    }
+
+    soundEngine.playHit(isCrit);
+    this.spawnParticles(e.x, ey + 1.1, e.z, isCrit ? 0xfbbf24 : 0xdc2626, isCrit ? 12 : 7, 5);
+    this.emitFloatingText(
+      e.x,
+      ey + (e.isBoss ? 3.2 : 1.9),
+      e.z,
+      isCrit ? `${dmg}!` : `${dmg}`,
+      isCrit ? 'crit' : 'normal'
+    );
+    if (isCrit) this.triggerShake(0.09, 0.14);
+
+    if (e.hp <= 0) {
+      this.killEnemy(e);
+    }
+  }
+
+  private killEnemy(e: EnemyEntity): void {
+    e.dead = true;
+    e.deathTimer = 0.45;
+    this.kills++;
+    if (e.telegraphRing) {
+      this.levelGroup.remove(e.telegraphRing);
+    }
+    if (e.actor.hpBarGroup) {
+      e.actor.hpBarGroup.visible = false;
+    }
+
+    this.gainXp(e.xpValue);
+    this.spawnParticles(
+      e.x,
+      this.getGroundY(e.x, e.z) + 1.0,
+      e.z,
+      e.isBoss ? 0xf97316 : 0x991b1b,
+      e.isBoss ? 36 : 16,
+      6.5
+    );
+
+    this.spawnGoldDrop(
+      e.x,
+      e.z,
+      Math.round((8 + this.floor * 5) * (e.isBoss && !e.isMiniBoss ? 8 : e.isMiniBoss ? 4 : e.isElite ? 2 : 1))
+    );
+
+    const isMainBoss = e.isBoss && !e.isMiniBoss;
+    if (isMainBoss) {
+      this.spawnOrbDrop(e.x - 1.1, e.z + 0.9);
+      this.spawnOrbDrop(e.x + 1.1, e.z + 0.9);
+
+      // Guaranteed high-tier legendary & rare loot from floor boss
+      const legWeapon = generateLootItem(this.floor + 1, this.heroClass, 'legendary', 'weapon');
+      const legGear = generateLootItem(this.floor + 1, this.heroClass, 'legendary');
+      const bonusRare = generateLootItem(
+        this.floor + 1,
+        this.heroClass,
+        Math.random() < 0.35 ? 'legendary' : 'rare'
+      );
+      this.spawnItemDrop(e.x - 1.2, e.z - 0.6, legWeapon);
+      this.spawnItemDrop(e.x + 1.3, e.z - 0.7, legGear);
+      this.spawnItemDrop(e.x, e.z + 1.3, bonusRare);
+    } else if (e.isMiniBoss) {
+      this.spawnOrbDrop(e.x, e.z + 0.9);
+      const mbLoot = generateLootItem(
+        this.floor,
+        this.heroClass,
+        Math.random() < 0.32 ? 'legendary' : 'rare'
+      );
+      this.spawnItemDrop(e.x, e.z - 0.7, mbLoot);
+
+      if (e.linkedChestId !== undefined) {
+        const linked = this.chests.find((c) => c.id === e.linkedChestId);
+        if (linked && linked.locked) {
+          linked.locked = false;
+          (linked.rig.sealRing.material as THREE.MeshBasicMaterial).color.setHex(0xfacc15);
+          (linked.rig.lockMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0xfacc15);
+          this.showBanner('Хранитель повержен! Сундук комнаты разблокирован', 2.6);
+        }
+      }
+    } else {
+      if (Math.random() < 0.22) {
+        this.spawnOrbDrop(e.x + (Math.random() - 0.5) * 1.4, e.z + (Math.random() - 0.5) * 1.4);
+      }
+      const dropChance = e.isElite ? 0.85 : 0.22;
+      if (Math.random() < dropChance) {
+        const item = generateLootItem(this.floor, this.heroClass);
+        this.spawnItemDrop(e.x + (Math.random() - 0.5) * 1.3, e.z + (Math.random() - 0.5) * 1.3, item);
+      }
+    }
+
+    const aliveMainBossExists = this.enemies.some((m) => !m.dead && m.isBoss && !m.isMiniBoss);
+    const allDead = this.enemies.every((m) => m.dead);
+    if (!this.portalOpen && ((isMainBoss && !aliveMainBossExists) || allDead)) {
+      this.portalOpen = true;
+      soundEngine.playLevelUp();
+      this.showBanner(
+        isMainBoss
+          ? 'Босс повержен! Портал на следующий уровень открыт'
+          : 'Этаж зачищен! Портал на северном алтаре открыт',
+        3.8
+      );
+    }
+  }
+
+  private damageBarrelsInRadius(cx: number, cz: number, radius: number): void {
+    for (const b of this.barrels) {
+      if (b.destroyed) continue;
+      if (Math.hypot(b.x - cx, b.z - cz) <= radius + b.radius) {
+        b.destroyed = true;
+        this.levelGroup.remove(b.mesh);
+        soundEngine.playHit(false);
+        this.spawnParticles(b.x, this.getGroundY(b.x, b.z) + 0.6, b.z, 0x854d0e, 14, 5.5);
+        if (Math.random() < 0.65) {
+          this.spawnGoldDrop(b.x, b.z, 6 + this.floor * 3);
+        } else {
+          this.spawnOrbDrop(b.x, b.z);
+        }
+      }
+    }
+  }
+
+  private gainXp(amount: number): void {
+    this.xp += amount;
+    while (this.xp >= this.xpToNext) {
+      this.xp -= this.xpToNext;
+      this.level++;
+      this.statPoints += 3;
+      const earnedSkillPt = this.level % 3 === 0;
+      if (earnedSkillPt) {
+        this.skillPoints += 1;
+      }
+      this.xpToNext = Math.round(this.xpToNext * 1.38);
+      this.hp = this.getMaxHp();
+      this.mana = this.getMaxMana();
+      soundEngine.playLevelUp();
+      const py = this.getGroundY(this.playerX, this.playerZ);
+      this.spawnRingWave(this.playerX, py + 0.2, this.playerZ, 4.5, 0xfacc15);
+      this.spawnParticles(this.playerX, py + 1.2, this.playerZ, 0xfacc15, 28, 7);
+      this.showBanner(
+        earnedSkillPt
+          ? `Уровень ${this.level}! +3 хар. и +1 очко умения!`
+          : `Уровень ${this.level}! +3 очка характеристик`,
+        2.8
+      );
+    }
+  }
+
+  private spawnGoldDrop(x: number, z: number, amount: number): void {
+    const group = new THREE.Group();
+    const coin = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.24, 0.08, 10),
+      new THREE.MeshStandardMaterial({
+        color: 0xfbbf24,
+        emissive: 0x92400e,
+        emissiveIntensity: 0.6,
+        metalness: 0.9,
+        roughness: 0.2,
+      })
+    );
+    coin.position.y = 0.28;
+    coin.rotation.x = Math.PI / 2;
+    group.add(coin);
+    group.position.set(x, this.getGroundY(x, z), z);
+    this.lootGroup.add(group);
+    this.drops.push({ id: `g_${++this.nextEntityId}`, kind: 'gold', x, z, amount, group, age: 0 });
+  }
+
+  private spawnOrbDrop(x: number, z: number): void {
+    const group = new THREE.Group();
+    const orb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.26, 10, 10),
+      new THREE.MeshStandardMaterial({
+        color: 0xef4444,
+        emissive: 0xdc2626,
+        emissiveIntensity: 1.8,
+        roughness: 0.2,
+      })
+    );
+    orb.position.y = 0.42;
+    group.add(orb);
+    group.position.set(x, this.getGroundY(x, z), z);
+    this.lootGroup.add(group);
+    this.drops.push({ id: `o_${++this.nextEntityId}`, kind: 'orb', x, z, amount: 35, group, age: 0 });
+  }
+
+  private spawnItemDrop(x: number, z: number, item: LootItem): void {
+    const meta = RARITY_META[item.rarity];
+    const group = new THREE.Group();
+
+    const chest = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.32, 0),
+      new THREE.MeshStandardMaterial({
+        color: meta.glowHex,
+        emissive: meta.glowHex,
+        emissiveIntensity: 1.4,
+        metalness: 0.7,
+        roughness: 0.2,
+      })
+    );
+    chest.position.y = 0.48;
+    group.add(chest);
+
+    const beamHeight = item.rarity === 'legendary' ? 6.5 : item.rarity === 'rare' ? 4.2 : 2.6;
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.26, beamHeight, 10, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: meta.glowHex,
+        transparent: true,
+        opacity: item.rarity === 'legendary' ? 0.58 : 0.34,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    beam.position.y = beamHeight * 0.5;
+    group.add(beam);
+
+    group.position.set(x, this.getGroundY(x, z), z);
+    this.lootGroup.add(group);
+    soundEngine.playLootDrop(item.rarity === 'legendary');
+
+    this.drops.push({ id: item.id, kind: 'item', x, z, amount: 0, item, group, beam, age: 0 });
+  }
+
+  private spawnProjectile(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vz: number,
+    damage: number,
+    life: number,
+    fromPlayer: boolean,
+    piercing: boolean,
+    colorHex: number,
+    drainPct = 0,
+    chaotic = fromPlayer
+  ): void {
+    const subParticles: ProjectileSubParticle[] = [];
+    let mesh: THREE.Object3D;
+
+    if (chaotic) {
+      const group = new THREE.Group();
+      const baseColor = new THREE.Color(colorHex);
+      const hsl = { h: 0, s: 0, l: 0 };
+      baseColor.getHSL(hsl);
+
+      // Bright energetic core
+      const coreMesh = new THREE.Mesh(
+        this.magicCoreGeo,
+        new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+      );
+      group.add(coreMesh);
+      subParticles.push({
+        mesh: coreMesh,
+        amp: 0.04,
+        fx: 28,
+        fy: 24,
+        fz: 30,
+        phase: Math.random() * Math.PI * 2,
+        spinX: 10,
+        spinY: -12,
+      });
+
+      const geos = [this.magicCoreGeo, this.magicShardGeo, this.magicCubeGeo];
+      const count = 8;
+      for (let i = 0; i < count; i++) {
+        const hueShift = (Math.random() - 0.5) * 0.14;
+        const lightShift = (Math.random() - 0.35) * 0.22;
+        const c = new THREE.Color().setHSL(
+          (hsl.h + hueShift + 1) % 1,
+          Math.min(1, hsl.s + 0.1),
+          THREE.MathUtils.clamp(hsl.l + lightShift, 0.38, 0.85)
+        );
+        const geo = geos[i % geos.length];
+        const part = new THREE.Mesh(
+          geo,
+          new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.92 })
+        );
+        const s = 0.65 + Math.random() * 0.85;
+        part.scale.setScalar(s);
+        group.add(part);
+        subParticles.push({
+          mesh: part,
+          amp: 0.14 + Math.random() * 0.22,
+          fx: 14 + Math.random() * 20,
+          fy: 15 + Math.random() * 20,
+          fz: 14 + Math.random() * 20,
+          phase: Math.random() * Math.PI * 2,
+          spinX: (Math.random() - 0.5) * 24,
+          spinY: (Math.random() - 0.5) * 24,
+        });
+      }
+      group.position.set(x, y, z);
+      mesh = group;
+    } else {
+      const orb = new THREE.Mesh(this.projGeo, new THREE.MeshBasicMaterial({ color: colorHex }));
+      orb.position.set(x, y, z);
+      mesh = orb;
+    }
+
+    this.vfxGroup.add(mesh);
+    this.projectiles.push({
+      mesh,
+      subParticles,
+      trailColor: colorHex,
+      age: 0,
+      trailTimer: 0.015,
+      drainPct,
+      x,
+      y,
+      z,
+      vx,
+      vz,
+      damage,
+      life,
+      fromPlayer,
+      piercing,
+      hitIds: new Set(),
+      radius: 0.45,
+    });
+  }
+
+  private spawnSlashArc(
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    radius: number,
+    colorHex: number
+  ): void {
+    const geo = new THREE.RingGeometry(
+      radius * 0.45,
+      radius,
+      16,
+      1,
+      -Math.PI * 0.42,
+      Math.PI * 0.84
+    );
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = yaw - Math.PI / 2;
+    this.vfxGroup.add(mesh);
+    this.slashes.push({ mesh, life: 0.16, maxLife: 0.16, expandSpeed: 1.8, spinSpeed: 0 });
+  }
+
+  private spawnRingWave(x: number, y: number, z: number, maxRadius: number, colorHex: number): void {
+    const geo = new THREE.RingGeometry(0.35, 0.85, 24);
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.x = -Math.PI / 2;
+    this.vfxGroup.add(mesh);
+    this.slashes.push({
+      mesh,
+      life: 0.34,
+      maxLife: 0.34,
+      expandSpeed: maxRadius * 2.6,
+      spinSpeed: 4,
+    });
+  }
+
+  private spawnParticles(
+    x: number,
+    y: number,
+    z: number,
+    colorHex: number,
+    count: number,
+    speed: number
+  ): void {
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 });
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Mesh(this.particleGeo, mat.clone());
+      mesh.position.set(x, y, z);
+      this.vfxGroup.add(mesh);
+      const a = Math.random() * Math.PI * 2;
+      const spd = (0.3 + Math.random() * 0.7) * speed;
+      this.particles.push({
+        mesh,
+        vx: Math.cos(a) * spd,
+        vy: 1.8 + Math.random() * 3.8,
+        vz: Math.sin(a) * spd,
+        life: 0.32 + Math.random() * 0.25,
+        maxLife: 0.55,
+        gravity: 11,
+      });
+    }
+  }
+
+  private emitFloatingText(
+    wx: number,
+    wy: number,
+    wz: number,
+    text: string,
+    kind: FloatingDamageEvent['kind']
+  ): void {
+    _proj.set(wx, wy, wz);
+    _proj.project(this.camera);
+    if (_proj.z > 1) return;
+    const xPct = ((_proj.x + 1) / 2) * 100;
+    const yPct = ((-_proj.y + 1) / 2) * 100;
+    this.callbacks.onFloatingDamage({
+      id: ++this.nextDamageId,
+      x: THREE.MathUtils.clamp(xPct, 6, 94),
+      y: THREE.MathUtils.clamp(yPct, 8, 86),
+      text,
+      kind,
+    });
+  }
+
+  private triggerShake(intensity: number, duration: number): void {
+    this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+    this.shakeTimer = Math.max(this.shakeTimer, duration);
+  }
+
+  private showBanner(msg: string, duration = 2.2): void {
+    this.bannerMessage = msg;
+    this.bannerTimer = duration;
+  }
+
+  // Physics & Collision: Arena bounds + AABB Partition Walls / Custom Map Colliders
+  private constrainToArena(actor: { x: number; z: number; radius: number }, isPlayer = false): boolean {
+    let hitWall = false;
+    const limit = this.getArenaHalf() - actor.radius;
+    actor.x = THREE.MathUtils.clamp(actor.x, -limit, limit);
+    actor.z = THREE.MathUtils.clamp(actor.z, -limit, limit);
+
+    if (this.loadedCustomMap) {
+      if (
+        this.customMapConfig?.collisionMode === 'auto' &&
+        this.loadedCustomMap.colliderMeshes.length > 0 &&
+        (isPlayer
+          ? this.loadedCustomMap.triCount <= 180000
+          : this.loadedCustomMap.triCount <= 90000)
+      ) {
+        // Slim radius on custom maps lets heroes & monsters pass through narrow arches cleanly
+        const effectiveRadius = isPlayer
+          ? Math.min(actor.radius, 0.54)
+          : Math.min(actor.radius, 0.58);
+        const gy = this.getGroundY(actor.x, actor.z);
+        _wallOrigin.set(actor.x, gy + 0.95, actor.z);
+        _wallRay.far = effectiveRadius + 0.12;
+        const dirs = isPlayer ? _RADIAL_DIRS : _CARDINAL_DIRS;
+        for (const [rx, rz] of dirs) {
+          _wallDir.set(rx, 0, rz);
+          _wallRay.set(_wallOrigin, _wallDir);
+          const hits = _wallRay.intersectObjects(this.loadedCustomMap.colliderMeshes, false);
+          const wallHit = this.findWallHit(hits, effectiveRadius);
+          if (wallHit) {
+            hitWall = true;
+            const push = effectiveRadius - wallHit.distance;
+            actor.x -= rx * push;
+            actor.z -= rz * push;
+            _wallOrigin.set(actor.x, gy + 0.95, actor.z);
+          }
+        }
+      }
+      return hitWall;
+    }
+
+    // Resolve circle vs AABB partition walls
+    for (const wb of this.wallBoxes) {
+      const closestX = THREE.MathUtils.clamp(actor.x, wb.minX, wb.maxX);
+      const closestZ = THREE.MathUtils.clamp(actor.z, wb.minZ, wb.maxZ);
+      const dx = actor.x - closestX;
+      const dz = actor.z - closestZ;
+      const distSq = dx * dx + dz * dz;
+
+      if (distSq < actor.radius * actor.radius) {
+        hitWall = true;
+        if (distSq > 0.00001) {
+          const dist = Math.sqrt(distSq);
+          const overlap = actor.radius - dist;
+          actor.x += (dx / dist) * overlap;
+          actor.z += (dz / dist) * overlap;
+        } else {
+          // Center inside AABB: push out along nearest edge
+          const penLeft = Math.abs(actor.x - wb.minX);
+          const penRight = Math.abs(wb.maxX - actor.x);
+          const penTop = Math.abs(actor.z - wb.minZ);
+          const penBot = Math.abs(wb.maxZ - actor.z);
+          const m = Math.min(penLeft, penRight, penTop, penBot);
+          if (m === penLeft) actor.x = wb.minX - actor.radius;
+          else if (m === penRight) actor.x = wb.maxX + actor.radius;
+          else if (m === penTop) actor.z = wb.minZ - actor.radius;
+          else actor.z = wb.maxZ + actor.radius;
+        }
+      }
+    }
+
+    // Resolve circle vs Pillar / Furniture / Prop circles
+    for (const obs of this.obstacles) {
+      const dx = actor.x - obs.x;
+      const dz = actor.z - obs.z;
+      const minD = obs.radius + actor.radius;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < minD * minD) {
+        hitWall = true;
+        const dist = Math.max(0.001, Math.sqrt(distSq));
+        actor.x = obs.x + (dx / dist) * minD;
+        actor.z = obs.z + (dz / dist) * minD;
+      }
+    }
+
+    // Resolve circle vs Intact Barrel circles
+    for (const b of this.barrels) {
+      if (b.destroyed) continue;
+      const dx = actor.x - b.x;
+      const dz = actor.z - b.z;
+      const minD = b.radius + actor.radius;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < minD * minD) {
+        hitWall = true;
+        const dist = Math.max(0.001, Math.sqrt(distSq));
+        actor.x = b.x + (dx / dist) * minD;
+        actor.z = b.z + (dz / dist) * minD;
+      }
+    }
+    return hitWall;
+  }
+
+  // Main Game Loop
+  private startLoop(): void {
+    const tick = () => {
+      if (this.disposed) return;
+
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+      this.lastTime = now;
+
+      if (!this.isPaused && !this.isDead) {
+        this.update(dt, now * 0.001);
+      }
+
+      this.renderer.render(this.scene, this.camera);
+
+      if (this.isSoftwareGl) {
+        this.afterDraw(tick);
+      } else {
+        this.frameId = requestAnimationFrame(tick);
+      }
+    };
+
+    if (this.isSoftwareGl) {
+      this.afterDraw(tick);
+    } else {
+      this.frameId = requestAnimationFrame(tick);
+    }
+  }
+
+  private afterDraw(cb: () => void): void {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    const poll = () => {
+      if (this.disposed) return;
+      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      if (state === gl.UNSIGNALED) {
+        this.frameId = window.setTimeout(poll, 5);
+      } else {
+        if (sync) gl.deleteSync(sync);
+        this.frameId = window.setTimeout(cb, 80);
+      }
+    };
+    this.frameId = window.setTimeout(poll, 5);
+  }
+
+  private update(dt: number, elapsed: number): void {
+    this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+    this.potionCooldown = Math.max(0, this.potionCooldown - dt);
+    this.cooldowns.skill1 = Math.max(0, this.cooldowns.skill1 - dt);
+    this.cooldowns.skill2 = Math.max(0, this.cooldowns.skill2 - dt);
+    this.cooldowns.skill3 = Math.max(0, this.cooldowns.skill3 - dt);
+    this.cooldowns.skill4 = Math.max(0, this.cooldowns.skill4 - dt);
+    this.cooldowns.dash = Math.max(0, this.cooldowns.dash - dt);
+    this.warriorShieldTimer = Math.max(0, this.warriorShieldTimer - dt);
+    this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
+    this.mana = Math.min(this.getMaxMana(), this.mana + (6.5 + this.attributes.wisdom * 0.3) * dt);
+
+    if (this.attackHeld && this.attackCooldown <= 0) {
+      this.triggerAttack();
+    }
+
+    if (this.bannerTimer > 0) {
+      this.bannerTimer -= dt;
+      if (this.bannerTimer <= 0) this.bannerMessage = null;
+    }
+
+    this.updateHeroMovement(dt, elapsed);
+    if (this.heroActor) {
+      applyEquipmentRarityGlow(this.heroActor, this.equipped, elapsed);
+    }
+    this.updateAllies(dt, elapsed);
+    this.updateEnemies(dt, elapsed);
+    this.updateProjectiles(dt);
+    this.updateVfx(dt);
+    this.updateDrops(dt, elapsed);
+    this.updateProps(dt, elapsed);
+    this.updatePortalAndFlames(elapsed);
+    this.updateCamera(dt);
+    this.updateOcclusionTransparency(dt);
+
+    if (this.warriorShieldGroup) {
+      if (this.warriorShieldTimer > 0 && !this.isDead) {
+        this.warriorShieldGroup.visible = true;
+        const py = this.heroActor
+          ? this.heroActor.root.position.y
+          : this.getGroundY(this.playerX, this.playerZ);
+        this.warriorShieldGroup.position.set(this.playerX, py, this.playerZ);
+        this.warriorShieldGroup.rotation.y = elapsed * 2.25;
+        for (let i = 0; i < this.warriorShieldUnits.length; i++) {
+          this.warriorShieldUnits[i].position.y = 1.2 + Math.sin(elapsed * 4.5 + i * 2.1) * 0.09;
+        }
+      } else {
+        this.warriorShieldGroup.visible = false;
+      }
+    }
+
+    this.hudSyncTimer += dt;
+    if (this.hudSyncTimer >= 0.055) {
+      this.hudSyncTimer = 0;
+      this.pushHudSnapshot();
+    }
+  }
+
+  private updateOcclusionTransparency(dt: number): void {
+    const isCustom = Boolean(this.loadedCustomMap);
+    const units = isCustom ? this.customOcclusionUnits : this.proceduralOcclusionUnits;
+    const targetMeshes = this.loadedCustomMap
+      ? this.loadedCustomMap.occludableMeshes
+      : this.proceduralOccludables;
+
+    if (units.length === 0 || targetMeshes.length === 0) return;
+
+    for (let i = 0; i < units.length; i++) {
+      units[i].occludedThisFrame = false;
+    }
+
+    const playerY = this.getGroundY(this.playerX, this.playerZ);
+    _occDir.set(this.playerX, playerY + 1.05, this.playerZ).sub(this.camera.position);
+    const camDist = _occDir.length();
+    let mergedCutTriggered = false;
+
+    if (camDist >= 0.8) {
+      _occSide.crossVectors(_occDir, _OCC_UP);
+      if (_occSide.lengthSq() > 0.0001) _occSide.normalize();
+      else _occSide.set(1, 0, 0);
+
+      const rayCount = isCustom && (this.loadedCustomMap?.triCount ?? 0) > 90000 ? 3 : 5;
+      for (let r = 0; r < rayCount; r++) {
+        if (r === 0) _occTarget.set(this.playerX, playerY + 1.05, this.playerZ);
+        else if (r === 1) _occTarget.set(this.playerX, playerY + 1.75, this.playerZ);
+        else if (r === 2) _occTarget.set(this.playerX, playerY + 0.55, this.playerZ);
+        else if (r === 3) {
+          _occTarget.set(
+            this.playerX - _occSide.x * 0.45,
+            playerY + 1.15,
+            this.playerZ - _occSide.z * 0.45
+          );
+        } else {
+          _occTarget.set(
+            this.playerX + _occSide.x * 0.45,
+            playerY + 1.15,
+            this.playerZ + _occSide.z * 0.45
+          );
+        }
+
+        _occDir.copy(_occTarget).sub(this.camera.position);
+        const rayDist = _occDir.length();
+        if (rayDist <= 0.5) continue;
+        _occDir.divideScalar(rayDist);
+        _occRay.set(this.camera.position, _occDir);
+        _occRay.far = rayDist - 0.35;
+
+        const hits = _occRay.intersectObjects(targetMeshes, false);
+        for (let h = 0; h < hits.length; h++) {
+          const hit = hits[h];
+          // Ignore floor surfaces near/below the hero's feet
+          if (hit.point.y <= playerY + 0.25) continue;
+          const unit = hit.object.userData._occUnit as OcclusionUnit | undefined;
+          if (!unit) continue;
+          if (unit.isMergedCutaway) {
+            mergedCutTriggered = true;
+          } else {
+            unit.occludedThisFrame = true;
+          }
+        }
+      }
+    }
+
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (u.isMergedCutaway) continue;
+      const targetFade = u.occludedThisFrame ? 0.26 : 1.0;
+      if (Math.abs(u.fadeFactor - targetFade) > 0.004) {
+        u.fadeFactor = THREE.MathUtils.damp(u.fadeFactor, targetFade, 14, dt);
+        if (targetFade === 1.0 && u.fadeFactor > 0.992) {
+          u.fadeFactor = 1.0;
+        }
+        const isFading = u.fadeFactor < 0.985;
+        for (let m = 0; m < u.materials.length; m++) {
+          const ms = u.materials[m];
+          const mat = ms.mat;
+          mat.opacity = ms.origOpacity * u.fadeFactor;
+          if (isFading !== ms.wasFading) {
+            ms.wasFading = isFading;
+            mat.transparent = ms.origTransparent || isFading;
+            mat.depthWrite = isFading ? false : ms.origDepthWrite;
+            mat.needsUpdate = true;
+          }
+        }
+        for (let k = 0; k < u.meshes.length; k++) {
+          u.meshes[k].renderOrder = isFading ? 2 : 0;
+        }
+      }
+    }
+
+    if (this.loadedCustomMap) {
+      const uni = this.loadedCustomMap.occlusionUniforms;
+      uni.uCamPos.value.copy(this.camera.position);
+      uni.uHeroPos.value.set(this.playerX, playerY + 1.15, this.playerZ);
+      uni.uCutActive.value = THREE.MathUtils.damp(
+        uni.uCutActive.value,
+        mergedCutTriggered ? 1.0 : 0.0,
+        14,
+        dt
+      );
+    }
+  }
+
+  private updateHeroMovement(dt: number, elapsed: number): void {
+    let moving = false;
+
+    if (this.dashTimer > 0) {
+      this.dashTimer -= dt;
+      const dashSpeed = 20.5;
+      this.playerX += this.dashDirX * dashSpeed * dt;
+      this.playerZ += this.dashDirZ * dashSpeed * dt;
+      moving = true;
+    } else {
+      const mag = Math.hypot(this.moveInputX, this.moveInputY);
+      if (mag > 0.08) {
+        const nx = this.moveInputX / Math.max(1, mag);
+        const nz = this.moveInputY / Math.max(1, mag);
+        const speed = this.getMoveSpeed() * Math.min(1, mag);
+        this.playerX += nx * speed * dt;
+        this.playerZ += nz * speed * dt;
+        if (this.attackHeld && this.cursorAimActive) {
+          this.aimTowardCursor();
+        } else {
+          const targetYaw = Math.atan2(nx, nz);
+          let diff = targetYaw - this.playerYaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          this.playerYaw += diff * Math.min(1, dt * 14);
+        }
+        moving = true;
+      }
+    }
+
+    const pBox = { x: this.playerX, z: this.playerZ, radius: 0.72 };
+    this.constrainToArena(pBox, true);
+    this.playerX = pBox.x;
+    this.playerZ = pBox.z;
+    const playerY = this.getGroundY(this.playerX, this.playerZ);
+
+    this.heroActor.root.position.set(this.playerX, playerY, this.playerZ);
+    this.heroActor.root.rotation.y = this.playerYaw;
+
+    if (moving) {
+      // Distinct per-class gait cadence, knee articulation (positive X bends shin backward), lean & sway
+      let freq = 11.5;
+      let hipAmp = 0.62;
+      let kneeBase = 0.1;
+      let kneeSwing = 0.66;
+      let kneePush = 0.28;
+      let leanFwd = 0.08;
+      let rollAmp = 0.04;
+      let bobAmp = 0.065;
+      let armMul = 0.55;
+      let leftArmBias = 0;
+
+      if (this.heroClass === 'warrior') {
+        freq = 10.2;
+        hipAmp = 0.56;
+        kneeBase = 0.1;
+        kneeSwing = 0.68;
+        kneePush = 0.3;
+        leanFwd = 0.09;
+        rollAmp = 0.055;
+        bobAmp = 0.058;
+        armMul = 0.32;
+        leftArmBias = -0.35; // shield braced forward
+      } else if (this.heroClass === 'rogue') {
+        freq = 14.8;
+        hipAmp = 0.78;
+        kneeBase = 0.22;
+        kneeSwing = 0.94;
+        kneePush = 0.36;
+        leanFwd = 0.24; // crouched sprint
+        rollAmp = 0.035;
+        bobAmp = 0.082;
+        armMul = 0.76;
+        leftArmBias = 0.12;
+      } else if (this.heroClass === 'mage') {
+        freq = 10.8;
+        hipAmp = 0.44;
+        kneeBase = 0.08;
+        kneeSwing = 0.48;
+        kneePush = 0.2;
+        leanFwd = 0.03; // upright gliding stance
+        rollAmp = 0.015;
+        bobAmp = 0.034;
+        armMul = 0.38;
+        leftArmBias = -0.14;
+      } else {
+        // Necromancer: eerie creeping stalk with asymmetric sway and raised focus arm
+        freq = 9.4;
+        hipAmp = 0.5;
+        kneeBase = 0.14;
+        kneeSwing = 0.6;
+        kneePush = 0.42;
+        leanFwd = 0.15;
+        rollAmp = 0.082;
+        bobAmp = 0.045;
+        armMul = 0.22;
+        leftArmBias = -0.58;
+      }
+
+      this.walkPhase += dt * freq;
+      const pL = this.walkPhase;
+      const pR = this.walkPhase + Math.PI;
+      const hipL = -Math.sin(pL) * hipAmp;
+      const hipR = -Math.sin(pR) * hipAmp;
+      const kneeL = THREE.MathUtils.clamp(
+        kneeBase + Math.max(0, Math.cos(pL)) * kneeSwing + Math.max(0, -Math.sin(pL)) * kneePush,
+        0.04,
+        1.25
+      );
+      const kneeR = THREE.MathUtils.clamp(
+        kneeBase + Math.max(0, Math.cos(pR)) * kneeSwing + Math.max(0, -Math.sin(pR)) * kneePush,
+        0.04,
+        1.25
+      );
+
+      this.heroActor.leftLeg.rotation.x = hipL;
+      this.heroActor.rightLeg.rotation.x = hipR;
+      if (this.heroActor.leftKnee) this.heroActor.leftKnee.rotation.x = kneeL;
+      if (this.heroActor.rightKnee) this.heroActor.rightKnee.rotation.x = kneeR;
+
+      this.heroActor.leftArm.rotation.x = leftArmBias - hipL * armMul;
+      this.heroActor.bodyGroup.position.y = Math.abs(Math.sin(this.walkPhase)) * bobAmp;
+      this.heroActor.bodyGroup.rotation.x = THREE.MathUtils.damp(
+        this.heroActor.bodyGroup.rotation.x,
+        leanFwd,
+        10,
+        dt
+      );
+      this.heroActor.bodyGroup.rotation.z = Math.sin(this.walkPhase) * rollAmp;
+      if (this.heroActor.cape) {
+        this.heroActor.cape.rotation.x =
+          (this.heroClass === 'rogue' ? 0.36 : 0.24) + Math.sin(elapsed * 9) * 0.08;
+      }
+    } else {
+      this.heroActor.leftLeg.rotation.x = THREE.MathUtils.damp(this.heroActor.leftLeg.rotation.x, 0, 10, dt);
+      this.heroActor.rightLeg.rotation.x = THREE.MathUtils.damp(this.heroActor.rightLeg.rotation.x, 0, 10, dt);
+      if (this.heroActor.leftKnee) {
+        this.heroActor.leftKnee.rotation.x = THREE.MathUtils.damp(this.heroActor.leftKnee.rotation.x, 0.05, 10, dt);
+      }
+      if (this.heroActor.rightKnee) {
+        this.heroActor.rightKnee.rotation.x = THREE.MathUtils.damp(this.heroActor.rightKnee.rotation.x, 0.05, 10, dt);
+      }
+      this.heroActor.leftArm.rotation.x = THREE.MathUtils.damp(this.heroActor.leftArm.rotation.x, 0, 10, dt);
+      this.heroActor.bodyGroup.position.y = Math.sin(elapsed * 2.6) * 0.025;
+      this.heroActor.bodyGroup.rotation.x = THREE.MathUtils.damp(this.heroActor.bodyGroup.rotation.x, 0, 10, dt);
+      this.heroActor.bodyGroup.rotation.z = THREE.MathUtils.damp(this.heroActor.bodyGroup.rotation.z, 0, 10, dt);
+      if (this.heroActor.cape) {
+        this.heroActor.cape.rotation.x = 0.08 + Math.sin(elapsed * 2.5) * 0.03;
+      }
+    }
+
+    if (this.attackSwingTimer > 0) {
+      this.attackSwingTimer -= dt;
+      const t = 1 - this.attackSwingTimer / 0.24;
+      const dir = this.attackCombo % 2 === 0 ? 1 : -1;
+      this.heroActor.rightArm.rotation.x = -1.15 + Math.sin(t * Math.PI) * 1.6;
+      this.heroActor.rightArm.rotation.y = dir * (-0.9 + t * 1.8);
+      if (
+        this.attackSwingTimer <= 0.02 &&
+        this.cooldowns.skill1 > HERO_CLASSES[this.heroClass].skills.skill1.cooldown - 0.45
+      ) {
+        this.heroActor.bodyGroup.rotation.y += dt * 18;
+      }
+    } else {
+      this.heroActor.rightArm.rotation.x = THREE.MathUtils.damp(this.heroActor.rightArm.rotation.x, 0, 12, dt);
+      this.heroActor.rightArm.rotation.y = THREE.MathUtils.damp(this.heroActor.rightArm.rotation.y, 0, 12, dt);
+      this.heroActor.bodyGroup.rotation.y = THREE.MathUtils.damp(this.heroActor.bodyGroup.rotation.y, 0, 12, dt);
+    }
+
+    this.playerLight.position.set(this.playerX, playerY + 3.4, this.playerZ);
+    this.keyLight.position.set(this.playerX + 14, playerY + 24, this.playerZ + 12);
+    this.keyLight.target.position.set(this.playerX, playerY, this.playerZ);
+  }
+
+  private hasLineOfSight(x1: number, z1: number, x2: number, z2: number): boolean {
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const lenSq = dx * dx + dz * dz;
+    if (lenSq < 0.04) return true;
+
+    if (this.loadedCustomMap) {
+      if (
+        this.loadedCustomMap.colliderMeshes.length === 0 ||
+        this.loadedCustomMap.triCount > 160000
+      ) {
+        return true;
+      }
+      const dist = Math.sqrt(lenSq);
+      const gy1 = this.getGroundY(x1, z1);
+      const gy2 = this.getGroundY(x2, z2);
+      _wallOrigin.set(x1, gy1 + 1.1, z1);
+      _wallDir.set(dx, gy2 - gy1, dz).normalize();
+      _wallRay.set(_wallOrigin, _wallDir);
+      _wallRay.far = Math.max(0.1, dist - 0.35);
+      const hits = _wallRay.intersectObjects(this.loadedCustomMap.colliderMeshes, false);
+      return this.findWallHit(hits, _wallRay.far) === null;
+    }
+
+    // Analytical 2D slab test against procedural partition walls & arch jambs
+    for (let i = 0; i < this.wallBoxes.length; i++) {
+      const wb = this.wallBoxes[i];
+      let tMin = 0;
+      let tMax = 1;
+
+      if (Math.abs(dx) < 1e-6) {
+        if (x1 < wb.minX || x1 > wb.maxX) continue;
+      } else {
+        const invX = 1 / dx;
+        let t1 = (wb.minX - x1) * invX;
+        let t2 = (wb.maxX - x1) * invX;
+        if (t1 > t2) {
+          const tmp = t1;
+          t1 = t2;
+          t2 = tmp;
+        }
+        tMin = Math.max(tMin, t1);
+        tMax = Math.min(tMax, t2);
+        if (tMin > tMax) continue;
+      }
+
+      if (Math.abs(dz) < 1e-6) {
+        if (z1 < wb.minZ || z1 > wb.maxZ) continue;
+      } else {
+        const invZ = 1 / dz;
+        let t1 = (wb.minZ - z1) * invZ;
+        let t2 = (wb.maxZ - z1) * invZ;
+        if (t1 > t2) {
+          const tmp = t1;
+          t1 = t2;
+          t2 = tmp;
+        }
+        tMin = Math.max(tMin, t1);
+        tMax = Math.min(tMax, t2);
+        if (tMin > tMax) continue;
+      }
+
+      if (tMin < tMax) return false;
+    }
+
+    // 2D segment vs gothic pillar obstacles
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const obs = this.obstacles[i];
+      const t = THREE.MathUtils.clamp(((obs.x - x1) * dx + (obs.z - z1) * dz) / lenSq, 0, 1);
+      const cx = x1 + dx * t - obs.x;
+      const cz = z1 + dz * t - obs.z;
+      const r = obs.radius * 0.85;
+      if (cx * cx + cz * cz < r * r) return false;
+    }
+
+    return true;
+  }
+
+  private damageAlly(ally: AllyEntity, rawDmg: number): void {
+    if (ally.dead) return;
+    const dmg = Math.max(2, Math.round(rawDmg));
+    ally.hp = Math.max(0, ally.hp - dmg);
+    ally.hitFlashTimer = 0.14;
+    if (ally.actor.hpBarGroup && ally.actor.hpBarFill) {
+      ally.actor.hpBarGroup.visible = true;
+      _invQuat.copy(ally.actor.root.quaternion).invert();
+      ally.actor.hpBarGroup.quaternion.multiplyQuaternions(_invQuat, this.camera.quaternion);
+      ally.actor.hpBarFill.scale.x = Math.max(0.01, ally.hp / Math.max(1, ally.maxHp));
+    }
+    const ay = this.getGroundY(ally.x, ally.z);
+    this.spawnParticles(ally.x, ay + 1.0, ally.z, 0x5eead4, 5, 3.8);
+    if (ally.hp <= 0) {
+      ally.dead = true;
+      ally.deathTimer = 0.4;
+      if (ally.actor.hpBarGroup) ally.actor.hpBarGroup.visible = false;
+      this.spawnParticles(ally.x, ay + 1.0, ally.z, 0x14b8a6, 16, 5.5);
+    }
+  }
+
+  private updateAllies(dt: number, elapsed: number): void {
+    for (let i = this.allies.length - 1; i >= 0; i--) {
+      const a = this.allies[i];
+      if (a.dead) {
+        a.deathTimer -= dt;
+        const p = Math.max(0, a.deathTimer / 0.4);
+        a.actor.root.scale.setScalar(p);
+        a.actor.root.rotation.x += dt * 2.5;
+        if (a.deathTimer <= 0) {
+          this.levelGroup.remove(a.actor.root);
+          this.allies.splice(i, 1);
+        }
+        continue;
+      }
+
+      if (a.actor.hpBarGroup && a.actor.hpBarGroup.visible) {
+        _invQuat.copy(a.actor.root.quaternion).invert();
+        a.actor.hpBarGroup.quaternion.multiplyQuaternions(_invQuat, this.camera.quaternion);
+      }
+
+      if (a.hitFlashTimer > 0) {
+        a.hitFlashTimer -= dt;
+        for (const m of a.actor.hitMeshes) {
+          const mat = m.material as THREE.MeshStandardMaterial;
+          if (mat.emissiveIntensity < 1.5) {
+            mat.emissive.setHex(a.hitFlashTimer > 0 ? 0x5eead4 : 0x000000);
+          }
+        }
+      }
+
+      a.attackTimer = Math.max(0, a.attackTimer - dt);
+
+      // Find nearest alive enemy in sight (or nearby)
+      let target: EnemyEntity | null = null;
+      let bestDist = 15.5;
+      for (let k = 0; k < this.enemies.length; k++) {
+        const e = this.enemies[k];
+        if (e.dead) continue;
+        const d = Math.hypot(e.x - a.x, e.z - a.z);
+        if (d < bestDist && (d < 6.5 || this.hasLineOfSight(a.x, a.z, e.x, e.z))) {
+          bestDist = d;
+          target = e;
+        }
+      }
+
+      if (target) {
+        const dx = target.x - a.x;
+        const dz = target.z - a.z;
+        const dist = Math.max(0.01, Math.hypot(dx, dz));
+        a.yaw = Math.atan2(dx, dz);
+        a.actor.root.rotation.y = a.yaw;
+
+        if (dist > a.attackRange + target.radius * 0.6) {
+          const nx = dx / dist;
+          const nz = dz / dist;
+          const prevX = a.x;
+          const prevZ = a.z;
+          a.x += nx * a.speed * dt;
+          a.z += nz * a.speed * dt;
+          for (const other of this.allies) {
+            if (other === a || other.dead) continue;
+            const ox = a.x - other.x;
+            const oz = a.z - other.z;
+            const minD = a.radius + other.radius;
+            const dSq = ox * ox + oz * oz;
+            if (dSq < minD * minD && dSq > 0.0001) {
+              const d = Math.sqrt(dSq);
+              a.x += (ox / d) * (minD - d) * 0.5;
+              a.z += (oz / d) * (minD - d) * 0.5;
+            }
+          }
+          const hitWall = this.constrainToArena(a);
+          if (hitWall && Math.hypot(a.x - prevX, a.z - prevZ) < a.speed * dt * 0.25) {
+            const perpSign = a.id % 2 === 0 ? 1 : -1;
+            a.x += -nz * perpSign * a.speed * dt * 0.85;
+            a.z += nx * perpSign * a.speed * dt * 0.85;
+            this.constrainToArena(a);
+          }
+
+          a.walkPhase += dt * a.speed * 2.5;
+          const sw = Math.sin(a.walkPhase) * 0.65;
+          a.actor.leftLeg.rotation.x = sw;
+          a.actor.rightLeg.rotation.x = -sw;
+          a.actor.leftArm.rotation.x = -sw * 0.5;
+          a.actor.rightArm.rotation.x = sw * 0.5;
+        } else if (a.attackTimer <= 0) {
+          a.attackTimer = a.attackCooldown;
+          a.actor.rightArm.rotation.x = -1.45;
+          const ay = this.getGroundY(a.x, a.z);
+          this.spawnParticles(target.x, ay + 1.0, target.z, 0x2dd4bf, 5, 3.8);
+          this.applyDamageToEnemy(target, a.damage, 0.75, 0, 0, false);
+        }
+      } else {
+        // Follow in formation around hero
+        const ang = a.orbitAngle + elapsed * 0.45;
+        const goalX = this.playerX + Math.cos(ang) * 2.6;
+        const goalZ = this.playerZ + Math.sin(ang) * 2.6;
+        const dx = goalX - a.x;
+        const dz = goalZ - a.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.55) {
+          const moveSpd = Math.min(a.speed * 1.15, dist * 4.5);
+          a.yaw = Math.atan2(dx, dz);
+          a.actor.root.rotation.y = a.yaw;
+          a.x += (dx / dist) * moveSpd * dt;
+          a.z += (dz / dist) * moveSpd * dt;
+          this.constrainToArena(a);
+          a.walkPhase += dt * moveSpd * 2.4;
+          const sw = Math.sin(a.walkPhase) * 0.58;
+          a.actor.leftLeg.rotation.x = sw;
+          a.actor.rightLeg.rotation.x = -sw;
+          a.actor.leftArm.rotation.x = -sw * 0.45;
+          a.actor.rightArm.rotation.x = sw * 0.45;
+        } else {
+          a.actor.leftLeg.rotation.x = THREE.MathUtils.damp(a.actor.leftLeg.rotation.x, 0, 8, dt);
+          a.actor.rightLeg.rotation.x = THREE.MathUtils.damp(a.actor.rightLeg.rotation.x, 0, 8, dt);
+          a.actor.leftArm.rotation.x = THREE.MathUtils.damp(a.actor.leftArm.rotation.x, 0, 8, dt);
+          a.actor.rightArm.rotation.x = THREE.MathUtils.damp(a.actor.rightArm.rotation.x, 0, 8, dt);
+          a.actor.bodyGroup.position.y = Math.sin(elapsed * 2.3 + a.id) * 0.025;
+        }
+      }
+
+      a.actor.root.position.set(a.x, this.getGroundY(a.x, a.z), a.z);
+    }
+  }
+
+  private updateEnemies(dt: number, elapsed: number): void {
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.dead) {
+        e.deathTimer -= dt;
+        const p = Math.max(0, e.deathTimer / 0.45);
+        e.actor.root.scale.setScalar(p);
+        e.actor.root.rotation.x += dt * 2.5;
+        if (e.deathTimer <= 0) {
+          this.levelGroup.remove(e.actor.root);
+          this.enemies.splice(i, 1);
+        }
+        continue;
+      }
+
+      // Billboard overhead HP bar strictly parallel to screen (compensating parent yaw)
+      if (e.actor.hpBarGroup && e.actor.hpBarGroup.visible) {
+        _invQuat.copy(e.actor.root.quaternion).invert();
+        e.actor.hpBarGroup.quaternion.multiplyQuaternions(_invQuat, this.camera.quaternion);
+      }
+
+      if (e.slowTimer > 0) {
+        e.slowTimer = Math.max(0, e.slowTimer - dt);
+      }
+
+      if (e.hitFlashTimer > 0) {
+        e.hitFlashTimer -= dt;
+        for (const m of e.actor.hitMeshes) {
+          const mat = m.material as THREE.MeshStandardMaterial;
+          if (mat.emissiveIntensity < 1.5) {
+            mat.emissive.setHex(
+              e.hitFlashTimer > 0
+                ? 0xffffff
+                : e.stunTimer > 0
+                ? 0x5c3d00
+                : e.slowTimer > 0
+                ? 0x0b5275
+                : 0x000000
+            );
+          }
+        }
+      } else {
+        const statusEmissive =
+          e.stunTimer > 0 ? 0x5c3d00 : e.slowTimer > 0 ? 0x0b5275 : 0x000000;
+        for (const m of e.actor.hitMeshes) {
+          const mat = m.material as THREE.MeshStandardMaterial;
+          if (mat.emissiveIntensity < 1.5 && mat.emissive.getHex() !== statusEmissive) {
+            mat.emissive.setHex(statusEmissive);
+          }
+        }
+      }
+
+      if (e.stunTimer > 0) {
+        e.stunTimer -= dt;
+        e.actor.bodyGroup.rotation.z = Math.sin(elapsed * 14 + e.id) * 0.14;
+        continue;
+      }
+
+      const isSlowed = e.slowTimer > 0;
+      const slowMoveMul = isSlowed ? 0.25 : 1.0;
+      const slowActionMul = isSlowed ? 0.35 : 1.0;
+
+      e.attackTimer = Math.max(0, e.attackTimer - dt * slowActionMul);
+      e.attackAnimTimer = Math.max(0, e.attackAnimTimer - dt * slowActionMul);
+      e.jumpCooldown = Math.max(0, e.jumpCooldown - dt * slowActionMul);
+      e.alertTimer = Math.max(0, e.alertTimer - dt);
+
+      // Target closest visible among hero and allied skeletons (increased aggro radius)
+      const aggroRadius = e.isBoss ? 14.5 : 11.5;
+      const sightRadius = e.alertTimer > 0 ? aggroRadius + 4.5 : aggroRadius;
+
+      let targetX = this.playerX;
+      let targetZ = this.playerZ;
+      let targetAlly: AllyEntity | null = null;
+      let dist = Math.hypot(this.playerX - e.x, this.playerZ - e.z);
+      let hasTargetLos =
+        dist <= sightRadius && this.hasLineOfSight(e.x, e.z, this.playerX, this.playerZ);
+
+      for (let k = 0; k < this.allies.length; k++) {
+        const al = this.allies[k];
+        if (al.dead) continue;
+        const ad = Math.hypot(al.x - e.x, al.z - e.z);
+        if (
+          ad <= sightRadius &&
+          (!hasTargetLos || ad < dist - 0.6) &&
+          this.hasLineOfSight(e.x, e.z, al.x, al.z)
+        ) {
+          dist = ad;
+          targetX = al.x;
+          targetZ = al.z;
+          targetAlly = al;
+          hasTargetLos = true;
+        }
+      }
+
+      const dx = targetX - e.x;
+      const dz = targetZ - e.z;
+      const canAggro = hasTargetLos && dist <= sightRadius;
+
+      if (canAggro) {
+        const desiredYaw = Math.atan2(dx, dz);
+        const yawDiff = Math.atan2(Math.sin(desiredYaw - e.yaw), Math.cos(desiredYaw - e.yaw));
+        e.yaw += yawDiff * (1 - Math.exp(-11 * dt));
+        e.actor.root.rotation.y = e.yaw;
+      }
+
+      const enemyGroundY = this.getGroundY(e.x, e.z);
+      let isChasingMove = false;
+      const prevJumpTimer = e.jumpTimer;
+
+      // Dynamic tactical pounce / leap trigger for jumping monster types
+      if (
+        canAggro &&
+        !e.isRanged &&
+        !e.isWindingUp &&
+        e.jumpTimer <= 0 &&
+        e.jumpCooldown <= 0 &&
+        !isSlowed &&
+        dist > Math.max(2.35, e.attackRange + 0.7) &&
+        dist < 7.0
+      ) {
+        if (e.kind === 'toad') {
+          e.jumpDuration = 0.52;
+          e.jumpHeight = 0.96;
+          e.jumpTimer = e.jumpDuration;
+          e.jumpCooldown = 0.95;
+        } else if (e.kind === 'wolf') {
+          e.jumpDuration = 0.44;
+          e.jumpHeight = 0.74;
+          e.jumpTimer = e.jumpDuration;
+          e.jumpCooldown = 2.2;
+        } else if (e.kind === 'spider') {
+          e.jumpDuration = 0.36;
+          e.jumpHeight = 0.68;
+          e.jumpTimer = e.jumpDuration;
+          e.jumpCooldown = 2.4;
+        } else if (e.kind === 'goblin') {
+          e.jumpDuration = 0.4;
+          e.jumpHeight = 0.65;
+          e.jumpTimer = e.jumpDuration;
+          e.jumpCooldown = 2.9;
+        } else if (e.kind === 'gargoyle') {
+          e.jumpDuration = 0.54;
+          e.jumpHeight = 1.08;
+          e.jumpTimer = e.jumpDuration;
+          e.jumpCooldown = 2.8;
+        } else if (e.kind === 'mimic') {
+          e.jumpDuration = 0.44;
+          e.jumpHeight = 0.64;
+          e.jumpTimer = e.jumpDuration;
+          e.jumpCooldown = 1.75;
+        } else if (e.isBoss && dist > 3.6) {
+          e.jumpDuration = 0.58;
+          e.jumpHeight = 1.18;
+          e.jumpTimer = e.jumpDuration;
+          e.jumpCooldown = 5.2;
+        }
+      }
+
+      if (e.jumpTimer > 0) {
+        e.jumpTimer = Math.max(0, e.jumpTimer - dt * slowActionMul);
+        if (prevJumpTimer > 0 && e.jumpTimer === 0 && (e.isBoss || e.kind === 'toad' || e.kind === 'gargoyle')) {
+          this.spawnParticles(e.x, enemyGroundY + 0.14, e.z, 0x9ca3af, 5, 2.2);
+        }
+      }
+
+      if (e.isWindingUp) {
+        e.windupTimer -= dt * slowActionMul;
+        if (e.telegraphRing) {
+          const mat = e.telegraphRing.material as THREE.MeshBasicMaterial;
+          mat.opacity = 0.25 + 0.45 * (1 - Math.max(0, e.windupTimer) / e.windupDuration);
+          e.telegraphRing.position.set(e.x, enemyGroundY + 0.05, e.z);
+        }
+        if (e.windupTimer <= 0) {
+          e.isWindingUp = false;
+          e.attackTimer = e.attackCooldown;
+          e.attackAnimTimer = 0.42;
+          if (e.telegraphRing) (e.telegraphRing.material as THREE.MeshBasicMaterial).opacity = 0;
+
+          const hitRadius = e.isBoss ? 4.2 : 2.9;
+          this.spawnRingWave(
+            e.x,
+            enemyGroundY + 0.18,
+            e.z,
+            hitRadius,
+            e.toxicTheme ? 0x22c55e : 0xef4444
+          );
+          this.spawnParticles(
+            e.x,
+            enemyGroundY + 0.8,
+            e.z,
+            e.toxicTheme ? 0x4ade80 : 0xf97316,
+            14,
+            5
+          );
+          const dmgVal = e.damage * (e.isBoss ? 1.45 : 1.25);
+          if (Math.hypot(this.playerX - e.x, this.playerZ - e.z) <= hitRadius + 0.6) {
+            this.damagePlayer(dmgVal);
+          }
+          for (const al of this.allies) {
+            if (!al.dead && Math.hypot(al.x - e.x, al.z - e.z) <= hitRadius + 0.6) {
+              this.damageAlly(al, dmgVal);
+            }
+          }
+          if (e.isBoss) {
+            for (let k = 0; k < 6; k++) {
+              const a = e.yaw + (k * Math.PI * 2) / 6;
+              this.spawnProjectile(
+                e.x,
+                enemyGroundY + 1.4,
+                e.z,
+                Math.sin(a) * 11.5,
+                Math.cos(a) * 11.5,
+                e.damage * 0.85,
+                1.9,
+                false,
+                false,
+                0xf97316,
+                0,
+                true
+              );
+            }
+          }
+        }
+      } else if (e.isRanged && canAggro && dist <= e.attackRange && e.attackTimer <= 0) {
+        // Ranged casters fire themed bolt/flask only with direct LOS
+        e.attackTimer = e.attackCooldown;
+        e.attackAnimTimer = 0.4;
+        const dirX = dx / Math.max(0.01, dist);
+        const dirZ = dz / Math.max(0.01, dist);
+        this.spawnProjectile(
+          e.x + dirX * 0.7,
+          enemyGroundY + 1.35,
+          e.z + dirZ * 0.7,
+          dirX * 12.5,
+          dirZ * 12.5,
+          e.damage,
+          1.7,
+          false,
+          false,
+          e.projectileColor,
+          0,
+          true
+        );
+      } else if (
+        (canAggro && dist > e.attackRange * (e.isRanged ? 0.75 : 0.85)) ||
+        e.jumpTimer > 0
+      ) {
+        isChasingMove = true;
+        const leapBoost = e.jumpTimer > 0 ? 1.72 : 1.0;
+        // Toads surge during airborne hop phase and pause briefly while crouching
+        const toadStrideMod =
+          e.kind === 'toad' && e.jumpTimer <= 0
+            ? 0.45 + 1.25 * Math.max(0, Math.sin(e.walkPhase))
+            : 1.0;
+        const moveSpeed = e.speed * slowMoveMul * leapBoost * toadStrideMod;
+        const stepDist = moveSpeed * dt;
+        const nx = dx / Math.max(0.01, dist);
+        const nz = dz / Math.max(0.01, dist);
+        const prevX = e.x;
+        const prevZ = e.z;
+        e.x += nx * stepDist;
+        e.z += nz * stepDist;
+
+        for (const other of this.enemies) {
+          if (other === e || other.dead) continue;
+          const ox = e.x - other.x;
+          const oz = e.z - other.z;
+          const minD = e.radius + other.radius;
+          const dSq = ox * ox + oz * oz;
+          if (dSq < minD * minD && dSq > 0.0001) {
+            const d = Math.sqrt(dSq);
+            e.x += (ox / d) * (minD - d) * 0.5;
+            e.z += (oz / d) * (minD - d) * 0.5;
+          }
+        }
+
+        const hitWall = this.constrainToArena(e);
+        // Multi-angle obstacle & wall-sliding steering so enemies glide smoothly around doorways, pillars & props
+        const progressed = Math.hypot(e.x - prevX, e.z - prevZ);
+        if (hitWall && progressed < stepDist * 0.45) {
+          const baseBias = e.id % 2 === 0 ? 1 : -1;
+          const steerAngles = [0.62, -0.62, 1.18, -1.18, 1.65, -1.65];
+          let bestX = e.x;
+          let bestZ = e.z;
+          let bestScore = -Infinity;
+          for (let s = 0; s < steerAngles.length; s++) {
+            const ang = steerAngles[s] * baseBias;
+            const c = Math.cos(ang);
+            const sn = Math.sin(ang);
+            const sx = nx * c - nz * sn;
+            const sz = nx * sn + nz * c;
+            const probe = { x: prevX + sx * stepDist, z: prevZ + sz * stepDist, radius: e.radius };
+            this.constrainToArena(probe);
+            const moved = Math.hypot(probe.x - prevX, probe.z - prevZ);
+            const towardDot = (probe.x - prevX) * nx + (probe.z - prevZ) * nz;
+            const score = moved * 1.4 + towardDot * 0.8;
+            if (moved > stepDist * 0.3 && score > bestScore) {
+              bestScore = score;
+              bestX = probe.x;
+              bestZ = probe.z;
+            }
+          }
+          if (bestScore > -Infinity) {
+            e.x = bestX;
+            e.z = bestZ;
+          }
+        }
+      } else if (!e.isRanged && canAggro && dist <= e.attackRange + 0.5 && e.attackTimer <= 0) {
+        if (e.heavySlam) {
+          e.isWindingUp = true;
+          e.windupTimer = e.windupDuration;
+        } else {
+          e.attackTimer = e.attackCooldown;
+          e.attackAnimTimer = 0.38;
+          if (targetAlly) {
+            this.damageAlly(targetAlly, e.damage);
+          } else {
+            this.damagePlayer(e.damage);
+          }
+        }
+      }
+
+      // Smoothly blend procedural locomotion, articulated knees, jumps, wingbeats, and 3-phase attack arcs
+      e.moveBlend = THREE.MathUtils.damp(e.moveBlend, isChasingMove ? 1 : 0, 10, dt);
+      const isJumping = e.jumpTimer > 0;
+      const jumpProg = isJumping ? 1 - e.jumpTimer / Math.max(0.05, e.jumpDuration) : 0;
+      const jumpArcY = isJumping ? Math.sin(jumpProg * Math.PI) * e.jumpHeight : 0;
+
+      if (isChasingMove) {
+        const cadenceScale =
+          e.kind === 'spider'
+            ? 3.3
+            : e.kind === 'wolf'
+            ? 2.85
+            : e.kind === 'goblin' || e.kind === 'ratman'
+            ? 2.65
+            : e.kind === 'toad'
+            ? 1.95
+            : e.kind === 'ogre' || e.kind === 'golem' || e.kind === 'brute' || e.kind === 'mushroom'
+            ? 2.25
+            : 2.55;
+        e.walkPhase += dt * Math.max(2.2, e.speed * slowMoveMul) * cadenceScale;
+      }
+
+      const mb = e.moveBlend;
+      const ph = e.walkPhase;
+      const idleBreath = Math.sin(elapsed * 2.5 + e.id * 0.7);
+      let targetLeftLegX = 0;
+      let targetRightLegX = 0;
+      let targetLeftKneeX = 0.06;
+      let targetRightKneeX = 0.06;
+      let targetLeftArmX = 0;
+      let targetRightArmX = 0;
+      let targetLeftArmZ = 0;
+      let targetRightArmZ = 0;
+      let targetLeftLegZ = 0;
+      let targetRightLegZ = 0;
+      let targetBodyY = idleBreath * 0.025;
+      let targetBodyPitch = 0;
+      let targetBodyRoll = 0;
+      let targetBodyYaw = 0;
+      let scaleY = 1.0;
+      let scaleXZ = 1.0;
+
+      if (e.kind === 'toad') {
+        // Rhythmic hopping gait + squash-and-stretch on gather & landing
+        const hopSin = Math.sin(ph);
+        const hopArc = Math.max(0, hopSin);
+        const gather = Math.max(0, -hopSin);
+        targetBodyY = (hopArc * 0.56 - gather * 0.08) * mb + idleBreath * 0.02 * (1 - mb);
+        targetLeftLegX = (hopArc * 1.1 - gather * 0.65) * mb;
+        targetRightLegX = targetLeftLegX;
+        targetLeftArmX = (-hopArc * 0.9 + gather * 0.25) * mb;
+        targetRightArmX = targetLeftArmX;
+        targetBodyPitch = (gather * 0.22 - Math.cos(ph) * 0.28) * mb;
+        scaleY = 1 + (hopArc * 0.14 - gather * 0.16) * mb + idleBreath * 0.03 * (1 - mb);
+        scaleXZ = 1 / Math.sqrt(Math.max(0.7, scaleY));
+      } else if (e.kind === 'spider') {
+        // High-frequency tripod skitter with outward leg lifting
+        const sw = Math.sin(ph);
+        const liftA = Math.max(0, Math.cos(ph));
+        const liftB = Math.max(0, -Math.cos(ph));
+        targetLeftArmX = sw * 0.72 * mb;
+        targetRightLegX = sw * 0.72 * mb;
+        targetRightArmX = -sw * 0.72 * mb;
+        targetLeftLegX = -sw * 0.72 * mb;
+        targetLeftArmZ = liftA * 0.34 * mb;
+        targetRightLegZ = -liftA * 0.34 * mb;
+        targetRightArmZ = -liftB * 0.34 * mb;
+        targetLeftLegZ = liftB * 0.34 * mb;
+        targetBodyY = (Math.abs(Math.sin(ph * 2)) * 0.075) * mb + idleBreath * 0.02;
+        targetBodyRoll = Math.sin(ph) * 0.12 * mb;
+        targetBodyPitch = 0.08 * mb;
+      } else if (e.kind === 'beetle') {
+        // Armored 6-leg marching scuttle
+        const sw = Math.sin(ph);
+        const liftA = Math.max(0, Math.cos(ph));
+        const liftB = Math.max(0, -Math.cos(ph));
+        targetLeftArmX = sw * 0.56 * mb;
+        targetRightLegX = sw * 0.56 * mb;
+        targetRightArmX = -sw * 0.56 * mb;
+        targetLeftLegX = -sw * 0.56 * mb;
+        targetLeftArmZ = liftA * 0.25 * mb;
+        targetRightLegZ = -liftA * 0.25 * mb;
+        targetRightArmZ = -liftB * 0.25 * mb;
+        targetLeftLegZ = liftB * 0.25 * mb;
+        targetBodyY = Math.abs(Math.sin(ph)) * 0.06 * mb + idleBreath * 0.015;
+        targetBodyRoll = sw * 0.09 * mb;
+        targetBodyPitch = 0.06 * mb;
+      } else if (e.kind === 'wolf') {
+        // Authentic bounding canine gallop (front legs lead hind pair)
+        const frontL = Math.sin(ph);
+        const frontR = Math.sin(ph + 0.45);
+        const hindL = Math.sin(ph + Math.PI + 0.15);
+        const hindR = Math.sin(ph + Math.PI + 0.6);
+        targetLeftArmX = frontL * 0.96 * mb;
+        targetRightArmX = frontR * 0.96 * mb;
+        targetLeftLegX = hindL * 0.96 * mb;
+        targetRightLegX = hindR * 0.96 * mb;
+        targetBodyY = Math.max(0, Math.sin(ph + 0.5)) * 0.32 * mb + idleBreath * 0.02;
+        targetBodyPitch = Math.cos(ph) * 0.22 * mb;
+        targetBodyRoll = Math.sin(ph) * 0.06 * mb;
+        if (e.actor.tailPivot) {
+          e.actor.tailPivot.rotation.y = Math.sin(elapsed * 8.5 + e.id) * (0.22 + 0.3 * mb);
+          e.actor.tailPivot.rotation.x = 0.18 * mb + Math.cos(ph) * 0.18 * mb;
+        }
+      } else if (e.kind === 'mimic') {
+        // Heavy hopping chest + chomping hinged lid
+        const hop = Math.abs(Math.sin(ph));
+        const sw = Math.sin(ph);
+        targetBodyY = hop * 0.44 * mb + idleBreath * 0.03;
+        targetLeftLegX = sw * 0.88 * mb;
+        targetRightLegX = -sw * 0.88 * mb;
+        targetBodyRoll = sw * 0.16 * mb;
+        targetBodyPitch = (0.14 - Math.cos(ph * 2) * 0.12) * mb;
+        scaleY = 1 + (hop * 0.12 - 0.06) * mb;
+        scaleXZ = 1 / Math.sqrt(scaleY);
+        if (e.actor.jawPivot) {
+          const chomp = -0.35 - Math.abs(Math.sin(elapsed * 4.5 + e.id)) * (0.28 + 0.48 * mb);
+          e.actor.jawPivot.rotation.x = THREE.MathUtils.damp(e.actor.jawPivot.rotation.x, chomp, 14, dt);
+        }
+      } else if (e.kind === 'imp') {
+        // Airborne Vampire Bat hover & forward swoop
+        targetBodyY = 0.42 + Math.sin(elapsed * 6.5 + e.id) * 0.16;
+        targetBodyPitch = 0.38 * mb + Math.sin(elapsed * 4 + e.id) * 0.08;
+        targetLeftLegX = 0.48 * mb + Math.sin(elapsed * 6) * 0.12;
+        targetRightLegX = 0.48 * mb - Math.sin(elapsed * 6) * 0.12;
+        targetLeftArmX = -0.35 * mb;
+        targetRightArmX = -0.35 * mb;
+      } else if (e.kind === 'wraith') {
+        // Fluid hovering spectral glide with trailing shroud hems
+        targetBodyY = 0.28 + Math.sin(elapsed * 3.4 + e.id) * 0.13;
+        targetBodyPitch = 0.34 * mb;
+        targetBodyRoll = Math.sin(elapsed * 2.2 + e.id) * 0.09;
+        targetLeftLegX = (0.45 + Math.sin(ph) * 0.25) * mb;
+        targetRightLegX = (0.45 - Math.sin(ph) * 0.25) * mb;
+        targetLeftArmX = (-0.52 + Math.sin(elapsed * 3.1 + e.id) * 0.16) * mb - 0.22 * (1 - mb);
+        targetRightArmX = (-0.42 - Math.sin(elapsed * 3.1 + e.id) * 0.16) * mb - 0.22 * (1 - mb);
+      } else {
+        // Bipeds & Gargoyle: high-amplitude stride + articulated knee bend + torso counter-twist
+        const isHeavy =
+          e.kind === 'knight' ||
+          e.kind === 'sentinel' ||
+          e.kind === 'brute' ||
+          e.kind === 'ogre' ||
+          e.kind === 'golem' ||
+          e.kind === 'mushroom' ||
+          e.kind === 'leshy' ||
+          e.isBoss;
+        const isAgile = e.kind === 'goblin' || e.kind === 'ratman' || e.kind === 'gargoyle';
+        const hipAmp = isAgile ? 0.95 : isHeavy ? 0.82 : 0.9;
+        const kneeSwing = isAgile ? 0.95 : isHeavy ? 0.74 : 0.84;
+        const pL = ph;
+        const pR = ph + Math.PI;
+        targetLeftLegX = -Math.sin(pL) * hipAmp * mb;
+        targetRightLegX = -Math.sin(pR) * hipAmp * mb;
+        targetLeftKneeX =
+          (0.12 + Math.max(0, Math.cos(pL)) * kneeSwing + Math.max(0, -Math.sin(pL)) * 0.32) * mb +
+          0.06 * (1 - mb);
+        targetRightKneeX =
+          (0.12 + Math.max(0, Math.cos(pR)) * kneeSwing + Math.max(0, -Math.sin(pR)) * 0.32) * mb +
+          0.06 * (1 - mb);
+
+        const armAmp = isAgile ? 0.86 : isHeavy ? 0.68 : 0.78;
+        targetLeftArmX = Math.sin(pL) * armAmp * mb;
+        targetRightArmX = Math.sin(pR) * armAmp * mb;
+        targetBodyY = Math.abs(Math.sin(ph)) * (isHeavy ? 0.115 : 0.1) * mb + idleBreath * 0.025 * (1 - mb);
+        targetBodyPitch = (isAgile ? 0.28 : isHeavy ? 0.14 : 0.16) * mb;
+        targetBodyRoll = Math.sin(ph) * (isHeavy ? 0.11 : 0.065) * mb;
+        targetBodyYaw = Math.sin(ph) * (isAgile ? 0.15 : 0.11) * mb;
+      }
+
+      // Airborne leap posture overlay (works smoothly atop any species gait)
+      if (isJumping) {
+        const takeoff = 1 - Math.min(1, jumpProg * 2.2);
+        const landing = Math.max(0, (jumpProg - 0.65) / 0.35);
+        targetBodyPitch += -0.34 * takeoff + 0.32 * landing;
+        scaleY *= 1 + Math.sin(jumpProg * Math.PI) * 0.14 - landing * 0.12;
+        scaleXZ = 1 / Math.sqrt(Math.max(0.75, scaleY));
+        if (e.kind !== 'toad') {
+          targetLeftLegX = THREE.MathUtils.lerp(targetLeftLegX, 0.72, 0.75);
+          targetRightLegX = THREE.MathUtils.lerp(targetRightLegX, 0.55, 0.75);
+          targetLeftKneeX = THREE.MathUtils.lerp(targetLeftKneeX, 1.05, 0.8);
+          targetRightKneeX = THREE.MathUtils.lerp(targetRightKneeX, 0.95, 0.8);
+          targetLeftArmX = THREE.MathUtils.lerp(targetLeftArmX, -1.05, 0.8);
+          targetRightArmX = THREE.MathUtils.lerp(targetRightArmX, -1.05, 0.8);
+        }
+      }
+
+      // Heavy slam windup telegraph pose
+      if (e.isWindingUp) {
+        const wFrac = 1 - Math.max(0, e.windupTimer) / Math.max(0.05, e.windupDuration);
+        targetRightArmX = THREE.MathUtils.lerp(-0.9, -2.05, wFrac);
+        targetLeftArmX = THREE.MathUtils.lerp(-0.5, -1.35, wFrac);
+        targetBodyPitch = -0.22 * wFrac;
+        targetBodyY += 0.14 * wFrac;
+      }
+
+      // 3-phase smooth melee strike / cast arc
+      let weaponPitch = Math.sin(ph) * 0.14 * mb;
+      if (e.attackAnimTimer > 0) {
+        const ap = 1 - e.attackAnimTimer / 0.4;
+        if (ap < 0.28) {
+          const u = ap / 0.28;
+          targetRightArmX = THREE.MathUtils.lerp(targetRightArmX, -1.75, u);
+          targetBodyYaw += -0.28 * u;
+          targetBodyPitch += -0.14 * u;
+        } else if (ap < 0.62) {
+          const u = (ap - 0.28) / 0.34;
+          const strikeSin = Math.sin(u * Math.PI * 0.5);
+          targetRightArmX = THREE.MathUtils.lerp(-1.75, 0.82, strikeSin);
+          targetLeftArmX = THREE.MathUtils.lerp(targetLeftArmX, 0.45, strikeSin);
+          targetBodyYaw += 0.38 * strikeSin;
+          targetBodyPitch += 0.26 * strikeSin;
+          weaponPitch = 0.58 * strikeSin;
+          if (e.kind === 'mimic' && e.actor.jawPivot) {
+            e.actor.jawPivot.rotation.x = -1.35 + strikeSin * 1.1;
+          }
+        } else {
+          const u = 1 - (ap - 0.62) / 0.38;
+          targetRightArmX = THREE.MathUtils.lerp(targetRightArmX, 0.55, u);
+          targetBodyPitch += 0.16 * u;
+        }
+      }
+
+      // Wing flapping (stronger during leaps & chasing)
+      if (e.actor.wings) {
+        const wingFreq = e.isBoss ? 6.5 : e.kind === 'gargoyle' ? (isJumping ? 14 : 4.2) : 15;
+        const wingAmp = e.kind === 'gargoyle' ? (isJumping ? 0.78 : 0.22 + 0.18 * mb) : 0.64;
+        const flap = Math.sin(elapsed * wingFreq + e.id) * wingAmp;
+        e.actor.wings.left.rotation.y = THREE.MathUtils.damp(e.actor.wings.left.rotation.y, flap, 14, dt);
+        e.actor.wings.right.rotation.y = THREE.MathUtils.damp(e.actor.wings.right.rotation.y, -flap, 14, dt);
+      }
+
+      // Billowing cape on knights & bosses
+      if (e.actor.cape) {
+        const targetCape = 0.12 + 0.26 * mb + Math.sin(ph * 1.5 + elapsed * 3) * (0.04 + 0.12 * mb) + (isJumping ? 0.32 : 0);
+        e.actor.cape.rotation.x = THREE.MathUtils.damp(e.actor.cape.rotation.x, targetCape, 10, dt);
+      }
+
+      // Apply exponentially damped transforms to limbs, knees, weapon & body
+      const limbDamp = 15;
+      e.actor.leftLeg.rotation.x = THREE.MathUtils.damp(e.actor.leftLeg.rotation.x, targetLeftLegX, limbDamp, dt);
+      e.actor.rightLeg.rotation.x = THREE.MathUtils.damp(e.actor.rightLeg.rotation.x, targetRightLegX, limbDamp, dt);
+      e.actor.leftLeg.rotation.z = THREE.MathUtils.damp(e.actor.leftLeg.rotation.z, targetLeftLegZ, limbDamp, dt);
+      e.actor.rightLeg.rotation.z = THREE.MathUtils.damp(e.actor.rightLeg.rotation.z, targetRightLegZ, limbDamp, dt);
+
+      if (e.actor.leftKnee) {
+        e.actor.leftKnee.rotation.x = THREE.MathUtils.damp(e.actor.leftKnee.rotation.x, targetLeftKneeX, limbDamp, dt);
+      }
+      if (e.actor.rightKnee) {
+        e.actor.rightKnee.rotation.x = THREE.MathUtils.damp(e.actor.rightKnee.rotation.x, targetRightKneeX, limbDamp, dt);
+      }
+
+      e.actor.leftArm.rotation.x = THREE.MathUtils.damp(e.actor.leftArm.rotation.x, targetLeftArmX, limbDamp, dt);
+      e.actor.rightArm.rotation.x = THREE.MathUtils.damp(e.actor.rightArm.rotation.x, targetRightArmX, limbDamp, dt);
+      e.actor.leftArm.rotation.z = THREE.MathUtils.damp(e.actor.leftArm.rotation.z, targetLeftArmZ, limbDamp, dt);
+      e.actor.rightArm.rotation.z = THREE.MathUtils.damp(e.actor.rightArm.rotation.z, targetRightArmZ, limbDamp, dt);
+
+      e.actor.weaponPivot.rotation.x = THREE.MathUtils.damp(e.actor.weaponPivot.rotation.x, weaponPitch, 14, dt);
+
+      e.actor.bodyGroup.position.y = THREE.MathUtils.damp(
+        e.actor.bodyGroup.position.y,
+        targetBodyY + jumpArcY,
+        16,
+        dt
+      );
+      e.actor.bodyGroup.rotation.x = THREE.MathUtils.damp(e.actor.bodyGroup.rotation.x, targetBodyPitch, 12, dt);
+      e.actor.bodyGroup.rotation.z = THREE.MathUtils.damp(e.actor.bodyGroup.rotation.z, targetBodyRoll, 12, dt);
+      e.actor.bodyGroup.rotation.y = THREE.MathUtils.damp(e.actor.bodyGroup.rotation.y, targetBodyYaw, 12, dt);
+
+      const bs = e.baseScale;
+      e.actor.bodyGroup.scale.set(
+        THREE.MathUtils.damp(e.actor.bodyGroup.scale.x, bs * scaleXZ, 14, dt),
+        THREE.MathUtils.damp(e.actor.bodyGroup.scale.y, bs * scaleY, 14, dt),
+        THREE.MathUtils.damp(e.actor.bodyGroup.scale.z, bs * scaleXZ, 14, dt)
+      );
+
+      e.actor.root.position.set(e.x, this.getGroundY(e.x, e.z), e.z);
+    }
+  }
+
+  private damagePlayer(rawDmg: number): void {
+    if (this.invulnTimer > 0 || this.isDead) return;
+    const armor = this.getTotalArmor();
+    const mitigation = 100 / (100 + armor * 2.2);
+    const dmg = Math.max(2, Math.round(rawDmg * mitigation));
+    this.hp = Math.max(0, this.hp - dmg);
+    this.hitFlashTimer = 0.16;
+    this.triggerShake(0.15, 0.2);
+    soundEngine.playHit(false);
+    this.emitFloatingText(
+      this.playerX,
+      this.getGroundY(this.playerX, this.playerZ) + 2.2,
+      this.playerZ,
+      `-${dmg}`,
+      'player_hit'
+    );
+
+    if (this.hp <= 0) {
+      this.isDead = true;
+      this.pushHudSnapshot();
+    }
+  }
+
+  private updateProjectiles(dt: number): void {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.life -= dt;
+      p.age += dt;
+      p.trailTimer -= dt;
+      p.x += p.vx * dt;
+      p.z += p.vz * dt;
+      p.mesh.position.set(p.x, p.y, p.z);
+
+      // Animate chaotic sub-particles inside the bolt
+      if (p.subParticles.length > 0) {
+        const t = p.age;
+        for (let k = 0; k < p.subParticles.length; k++) {
+          const sp = p.subParticles[k];
+          sp.mesh.position.set(
+            Math.sin(t * sp.fx + sp.phase) * sp.amp,
+            Math.cos(t * sp.fy + sp.phase * 1.3) * sp.amp,
+            Math.sin(t * sp.fz + sp.phase * 0.7) * sp.amp
+          );
+          sp.mesh.rotation.x += sp.spinX * dt;
+          sp.mesh.rotation.y += sp.spinY * dt;
+        }
+        if (p.fromPlayer && p.trailTimer <= 0) {
+          p.trailTimer = 0.032;
+          const spark = new THREE.Mesh(
+            this.particleGeo,
+            new THREE.MeshBasicMaterial({ color: p.trailColor, transparent: true, opacity: 0.78 })
+          );
+          spark.scale.setScalar(0.55 + Math.random() * 0.45);
+          spark.position.set(
+            p.x + (Math.random() - 0.5) * 0.25,
+            p.y + (Math.random() - 0.5) * 0.25,
+            p.z + (Math.random() - 0.5) * 0.25
+          );
+          this.vfxGroup.add(spark);
+          this.particles.push({
+            mesh: spark,
+            vx: (Math.random() - 0.5) * 2.2,
+            vy: (Math.random() - 0.3) * 1.6,
+            vz: (Math.random() - 0.5) * 2.2,
+            life: 0.19,
+            maxLife: 0.19,
+            gravity: 0,
+          });
+        }
+      }
+
+      const arenaHalf = this.getArenaHalf();
+      let remove =
+        p.life <= 0 ||
+        Math.abs(p.x) > arenaHalf ||
+        Math.abs(p.z) > arenaHalf ||
+        this.isPointInsideWall(p.x, p.z, p.radius * 0.6);
+
+      if (!remove) {
+        for (const obs of this.obstacles) {
+          if (Math.hypot(p.x - obs.x, p.z - obs.z) < obs.radius + p.radius) {
+            remove = true;
+            break;
+          }
+        }
+      }
+
+      if (!remove && p.fromPlayer) {
+        this.damageBarrelsInRadius(p.x, p.z, 0.9);
+        for (const e of this.enemies) {
+          if (e.dead || p.hitIds.has(e.id)) continue;
+          if (Math.hypot(p.x - e.x, p.z - e.z) <= e.radius + p.radius) {
+            p.hitIds.add(e.id);
+            this.applyDamageToEnemy(e, p.damage, 1.0, 0, p.drainPct);
+            if (!p.piercing) {
+              remove = true;
+              break;
+            }
+          }
+        }
+      } else if (!remove && !p.fromPlayer) {
+        if (Math.hypot(p.x - this.playerX, p.z - this.playerZ) <= 0.8 + p.radius) {
+          this.damagePlayer(p.damage);
+          remove = true;
+        } else {
+          for (const al of this.allies) {
+            if (!al.dead && Math.hypot(p.x - al.x, p.z - al.z) <= al.radius + p.radius) {
+              this.damageAlly(al, p.damage);
+              remove = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (remove) {
+        this.vfxGroup.remove(p.mesh);
+        p.mesh.traverse((child) => {
+          const m = child as THREE.Mesh;
+          if (m.isMesh && m.material) {
+            if (Array.isArray(m.material)) m.material.forEach((mt) => mt.dispose());
+            else m.material.dispose();
+          }
+        });
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  private updateVfx(dt: number): void {
+    for (let i = this.slashes.length - 1; i >= 0; i--) {
+      const s = this.slashes[i];
+      s.life -= dt;
+      const ratio = Math.max(0, s.life / s.maxLife);
+      s.mesh.scale.addScalar(s.expandSpeed * dt);
+      s.mesh.rotation.z += s.spinSpeed * dt;
+      (s.mesh.material as THREE.MeshBasicMaterial).opacity = ratio * 0.85;
+      if (s.life <= 0) {
+        this.vfxGroup.remove(s.mesh);
+        s.mesh.geometry.dispose();
+        (s.mesh.material as THREE.Material).dispose();
+        this.slashes.splice(i, 1);
+      }
+    }
+
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
+      pt.life -= dt;
+      pt.vy -= pt.gravity * dt;
+      pt.mesh.position.x += pt.vx * dt;
+      const floorH = this.getGroundY(pt.mesh.position.x, pt.mesh.position.z);
+      pt.mesh.position.y = Math.max(floorH + 0.05, pt.mesh.position.y + pt.vy * dt);
+      pt.mesh.position.z += pt.vz * dt;
+      (pt.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, pt.life / pt.maxLife);
+      if (pt.life <= 0) {
+        this.vfxGroup.remove(pt.mesh);
+        (pt.mesh.material as THREE.Material).dispose();
+        this.particles.splice(i, 1);
+      }
+    }
+  }
+
+  private updateDrops(dt: number, elapsed: number): void {
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const d = this.drops[i];
+      d.age += dt;
+      d.group.children[0].rotation.y = elapsed * 2.6;
+      d.group.children[0].position.y = 0.38 + Math.sin(elapsed * 4 + i) * 0.08;
+
+      const dist = Math.hypot(d.x - this.playerX, d.z - this.playerZ);
+
+      if (d.kind === 'gold' || d.kind === 'orb') {
+        if (dist < 4.5) {
+          const pull = 12 * dt;
+          const dx = this.playerX - d.x;
+          const dz = this.playerZ - d.z;
+          const len = Math.max(0.01, dist);
+          d.x += (dx / len) * pull;
+          d.z += (dz / len) * pull;
+          d.group.position.set(d.x, this.getGroundY(d.x, d.z), d.z);
+        }
+        if (dist < 1.1) {
+          if (d.kind === 'gold') {
+            this.gold += d.amount;
+            soundEngine.playCoin();
+            this.emitFloatingText(this.playerX, 1.8, this.playerZ, `+${d.amount} з.`, 'gold');
+          } else {
+            const heal = Math.round(this.getMaxHp() * 0.16);
+            this.hp = Math.min(this.getMaxHp(), this.hp + heal);
+            if (this.potions < this.maxPotions && Math.random() < 0.35) {
+              this.potions++;
+            }
+            soundEngine.playPotion();
+            this.emitFloatingText(this.playerX, 1.9, this.playerZ, `+${heal}`, 'heal');
+          }
+          this.lootGroup.remove(d.group);
+          this.drops.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  private updateProps(dt: number, elapsed: number): void {
+    for (let i = 0; i < this.chests.length; i++) {
+      const c = this.chests[i];
+      if (c.opened && c.openProgress < 1) {
+        c.openProgress = Math.min(1, c.openProgress + dt * 3.2);
+        c.rig.lidPivot.rotation.x = -c.openProgress * 1.55;
+        (c.rig.sealRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.55 * (1 - c.openProgress));
+      } else if (!c.opened) {
+        const pulse = 0.45 + Math.sin(elapsed * 4 + i) * 0.16;
+        (c.rig.sealRing.material as THREE.MeshBasicMaterial).opacity = c.locked ? pulse * 0.85 : pulse + 0.18;
+      }
+    }
+    for (let i = 0; i < this.altars.length; i++) {
+      const a = this.altars[i];
+      if (!a.used) {
+        a.rig.crystalMesh.rotation.y = elapsed * 1.4 + i;
+        (a.rig.auraRing.material as THREE.MeshBasicMaterial).opacity = 0.35 + Math.sin(elapsed * 3.2 + i) * 0.12;
+      }
+    }
+  }
+
+  private updatePortalAndFlames(elapsed: number): void {
+    const activeFlames = this.loadedCustomMap ? this.customFlameMeshes : this.flameMeshes;
+    const activeSpots = this.loadedCustomMap ? this.customTorchSpots : this.torchSpots;
+    for (let i = 0; i < activeFlames.length; i++) {
+      const f = activeFlames[i];
+      f.scale.y = 0.85 + Math.sin(elapsed * 14 + i * 2.1) * 0.24;
+      f.scale.x = 0.9 + Math.cos(elapsed * 11 + i) * 0.12;
+    }
+
+    // Assign pooled PointLights to the nearest active torch spots around the hero (zero allocations)
+    const poolCount = this.torchLightPool.length;
+    for (let p = 0; p < poolCount; p++) {
+      this.nearestTorchIndices[p] = -1;
+      this.nearestTorchDists[p] = Infinity;
+    }
+
+    for (let i = 0; i < activeSpots.length; i++) {
+      const sp = activeSpots[i];
+      const dx = sp.x - this.playerX;
+      const dz = sp.z - this.playerZ;
+      const dSq = dx * dx + dz * dz;
+      if (dSq > 36 * 36) continue;
+
+      if (dSq < this.nearestTorchDists[poolCount - 1]) {
+        let insertAt = poolCount - 1;
+        while (insertAt > 0 && dSq < this.nearestTorchDists[insertAt - 1]) {
+          this.nearestTorchDists[insertAt] = this.nearestTorchDists[insertAt - 1];
+          this.nearestTorchIndices[insertAt] = this.nearestTorchIndices[insertAt - 1];
+          insertAt--;
+        }
+        this.nearestTorchDists[insertAt] = dSq;
+        this.nearestTorchIndices[insertAt] = i;
+      }
+    }
+
+    for (let p = 0; p < poolCount; p++) {
+      const tl = this.torchLightPool[p];
+      const spotIdx = this.nearestTorchIndices[p];
+      if (spotIdx < 0) {
+        tl.intensity = 0;
+        continue;
+      }
+      const sp = activeSpots[spotIdx];
+      const dist = Math.sqrt(this.nearestTorchDists[p]);
+      const fade = dist <= 22 ? 1 : Math.max(0, 1 - (dist - 22) / 14);
+      const pulse =
+        0.92 +
+        Math.sin(elapsed * 9.5 + spotIdx * 1.7) * 0.06 +
+        Math.cos(elapsed * 15.2 + spotIdx * 2.9) * 0.04;
+      tl.position.set(sp.x, sp.y, sp.z);
+      tl.intensity = sp.baseIntensity * pulse * fade;
+    }
+
+    if (this.portalObjects) {
+      this.portalObjects.runeDisc.rotation.z = elapsed * (this.portalOpen ? 1.4 : 0.25);
+      (this.portalObjects.runeDisc.material as THREE.MeshBasicMaterial).opacity = this.portalOpen
+        ? 0.72 + Math.sin(elapsed * 4) * 0.18
+        : 0.18;
+      (this.portalObjects.coreBeam.material as THREE.MeshBasicMaterial).opacity = this.portalOpen
+        ? 0.28 + Math.sin(elapsed * 6) * 0.1
+        : 0;
+    }
+  }
+
+  private updateCamera(dt: number): void {
+    const targetOffsetY = this.cameraMode === 'third_person' ? 9.4 : 17.5;
+    const targetOffsetZ = this.cameraMode === 'third_person' ? 10.0 : 14.5;
+    const targetFov = this.cameraMode === 'third_person' ? 52 : 40;
+
+    if (Math.abs(this.camera.fov - targetFov) > 0.1) {
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 7, dt);
+      this.camera.updateProjectionMatrix();
+    }
+
+    const playerY = this.getGroundY(this.playerX, this.playerZ);
+    _v1.set(this.playerX, playerY + targetOffsetY, this.playerZ + targetOffsetZ);
+    _v2.set(
+      this.playerX,
+      playerY + 1.15,
+      this.playerZ - (this.cameraMode === 'third_person' ? 1.8 : 0)
+    );
+
+    if (dt >= 0.9) {
+      this.camPos.copy(_v1);
+      this.camLook.copy(_v2);
+    } else {
+      this.camPos.x = THREE.MathUtils.damp(this.camPos.x, _v1.x, 7.5, dt);
+      this.camPos.y = THREE.MathUtils.damp(this.camPos.y, _v1.y, 7.5, dt);
+      this.camPos.z = THREE.MathUtils.damp(this.camPos.z, _v1.z, 7.5, dt);
+      this.camLook.x = THREE.MathUtils.damp(this.camLook.x, _v2.x, 9.5, dt);
+      this.camLook.y = THREE.MathUtils.damp(this.camLook.y, _v2.y, 9.5, dt);
+      this.camLook.z = THREE.MathUtils.damp(this.camLook.z, _v2.z, 9.5, dt);
+    }
+
+    _v3.copy(this.camPos);
+    if (this.shakeTimer > 0) {
+      this.shakeTimer -= dt;
+      _v3.x += (Math.random() - 0.5) * this.shakeIntensity;
+      _v3.y += (Math.random() - 0.5) * this.shakeIntensity;
+      if (this.shakeTimer <= 0) this.shakeIntensity = 0;
+    }
+
+    this.camera.position.copy(_v3);
+    this.camera.lookAt(this.camLook);
+  }
+
+  private pushHudSnapshot(): void {
+    const cls = HERO_CLASSES[this.heroClass];
+
+    let nearbyLoot: HudSnapshot['nearbyLoot'] = null;
+    let closestLootDist = 3.8;
+    for (const d of this.drops) {
+      if (d.kind !== 'item' || !d.item) continue;
+      const dist = Math.hypot(d.x - this.playerX, d.z - this.playerZ);
+      if (dist < closestLootDist) {
+        closestLootDist = dist;
+        nearbyLoot = {
+          id: d.item.id,
+          name: d.item.name,
+          rarity: d.item.rarity,
+          slot: d.item.slot,
+        };
+      }
+    }
+
+    let nearbyChest: HudSnapshot['nearbyChest'] = null;
+    if (!nearbyLoot) {
+      let bestCDist = 3.8;
+      for (const c of this.chests) {
+        if (c.opened) continue;
+        const d = Math.hypot(c.x - this.playerX, c.z - this.playerZ);
+        if (d < bestCDist) {
+          bestCDist = d;
+          nearbyChest = {
+            id: c.id,
+            name: c.locked ? 'Запечатанный сундук' : 'Сундук сокровищ',
+            locked: c.locked,
+          };
+        }
+      }
+    }
+
+    let nearbyAltar: HudSnapshot['nearbyAltar'] = null;
+    if (!nearbyLoot && !nearbyChest) {
+      let bestADist = 3.8;
+      for (const a of this.altars) {
+        if (a.used) continue;
+        const d = Math.hypot(a.x - this.playerX, a.z - this.playerZ);
+        if (d < bestADist) {
+          bestADist = d;
+          nearbyAltar = { id: a.id, name: a.name };
+        }
+      }
+    }
+
+    const nearPortal =
+      this.portalOpen &&
+      Math.hypot(this.portalPos.x - this.playerX, this.portalPos.z - this.playerZ) < 3.8;
+
+    const boss = this.enemies.find((e) => e.isBoss && !e.isMiniBoss && !e.dead) ?? null;
+
+    const arenaHalf = this.getArenaHalf();
+    const minimap: MinimapDot[] = [];
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      minimap.push({
+        x: e.x / arenaHalf,
+        z: e.z / arenaHalf,
+        kind: e.isMiniBoss ? 'miniboss' : e.isBoss ? 'boss' : e.isElite ? 'elite' : 'enemy',
+      });
+    }
+    for (const c of this.chests) {
+      if (c.opened) continue;
+      minimap.push({
+        x: c.x / arenaHalf,
+        z: c.z / arenaHalf,
+        kind: 'chest',
+      });
+    }
+    for (const a of this.allies) {
+      if (a.dead) continue;
+      minimap.push({
+        x: a.x / arenaHalf,
+        z: a.z / arenaHalf,
+        kind: 'ally',
+      });
+    }
+    for (const d of this.drops) {
+      if (d.kind === 'item') {
+        minimap.push({ x: d.x / arenaHalf, z: d.z / arenaHalf, kind: 'loot' });
+      }
+    }
+    if (this.portalOpen) {
+      minimap.push({
+        x: this.portalPos.x / arenaHalf,
+        z: this.portalPos.z / arenaHalf,
+        kind: 'portal',
+      });
+    }
+
+    this.callbacks.onHudUpdate({
+      heroClass: this.heroClass,
+      hp: Math.round(this.hp),
+      maxHp: this.getMaxHp(),
+      mana: Math.round(this.mana),
+      maxMana: this.getMaxMana(),
+      xp: Math.round(this.xp),
+      xpToNext: this.xpToNext,
+      level: this.level,
+      gold: this.gold,
+      potions: this.potions,
+      maxPotions: this.maxPotions,
+      statPoints: this.statPoints,
+      skillPoints: this.skillPoints,
+      skillLevels: { ...this.skillLevels },
+      attributes: { ...this.attributes },
+      totalDamage: this.getTotalDamage(),
+      totalMagicDamage: this.getTotalMagicDamage(),
+      totalArmor: this.getTotalArmor(),
+      critChance: this.getCritChance(),
+      critDamageMult: this.getCritDamageMult(),
+      stunChance: this.getWarriorStunChance(),
+      aoeBonusPct: this.getMageAoeBonusPct(),
+      maxSkeletons: this.getMaxSkeletons(),
+      lifeSteal: this.getLifeSteal(),
+      minionCount: this.allies.filter((a) => !a.dead).length,
+      kills: this.kills,
+      floorInfo: {
+        floor: this.floor,
+        zoneName: this.customMapConfig
+          ? this.customMapConfig.name
+          : ZONE_NAMES[(this.floor - 1) % ZONE_NAMES.length],
+        enemiesRemaining: this.enemies.filter((e) => !e.dead).length,
+        totalEnemies: this.totalFloorEnemies,
+        portalOpen: this.portalOpen,
+        bossName: boss ? boss.name : null,
+        bossHp: boss ? Math.max(0, Math.round(boss.hp)) : 0,
+        bossMaxHp: boss ? boss.maxHp : 0,
+      },
+      cooldowns: [
+        {
+          id: 'skill1',
+          name: cls.skills.skill1.name,
+          manaCost: cls.skills.skill1.mana,
+          cooldown: cls.skills.skill1.cooldown,
+          remaining: this.cooldowns.skill1,
+          keyHint: '1',
+          level: this.skillLevels.skill1,
+          maxLevel: 5,
+          desc: cls.skills.skill1.desc,
+        },
+        {
+          id: 'skill2',
+          name: cls.skills.skill2.name,
+          manaCost: cls.skills.skill2.mana,
+          cooldown: cls.skills.skill2.cooldown,
+          remaining: this.cooldowns.skill2,
+          keyHint: '2',
+          level: this.skillLevels.skill2,
+          maxLevel: 5,
+          desc: cls.skills.skill2.desc,
+        },
+        {
+          id: 'skill3',
+          name: cls.skills.skill3.name,
+          manaCost: cls.skills.skill3.mana,
+          cooldown: cls.skills.skill3.cooldown,
+          remaining: this.cooldowns.skill3,
+          keyHint: '3',
+          level: this.skillLevels.skill3,
+          maxLevel: 5,
+          desc: cls.skills.skill3.desc,
+        },
+        ...(cls.skills.skill4
+          ? [
+              {
+                id: 'skill4' as const,
+                name: cls.skills.skill4.name,
+                manaCost: cls.skills.skill4.mana,
+                cooldown: cls.skills.skill4.cooldown,
+                remaining: this.cooldowns.skill4,
+                keyHint: '4',
+                level: this.skillLevels.skill4,
+                maxLevel: 5,
+                desc: cls.skills.skill4.desc,
+              },
+            ]
+          : []),
+        {
+          id: 'dash',
+          name: cls.skills.dash.name,
+          manaCost: 0,
+          cooldown: cls.skills.dash.cooldown,
+          remaining: this.cooldowns.dash,
+          keyHint: 'Shift',
+          level: 1,
+          maxLevel: 1,
+          desc: cls.skills.dash.desc,
+        },
+      ],
+      shieldBuffRemaining: this.warriorShieldTimer,
+      potionCooldown: this.potionCooldown,
+      nearbyLoot,
+      nearbyChest,
+      nearbyAltar,
+      nearPortal,
+      inventory: [...this.inventory],
+      equipped: { ...this.equipped },
+      minimap,
+      minimapWalls: this.loadedCustomMap ? this.loadedCustomMap.minimapWalls : this.minimapWalls,
+      playerNormPos: {
+        x: this.playerX / arenaHalf,
+        z: this.playerZ / arenaHalf,
+        yaw: this.playerYaw,
+      },
+      cameraMode: this.cameraMode,
+      isDead: this.isDead,
+      isPaused: this.isPaused,
+      bannerMessage: this.bannerMessage,
+      customMapName: this.customMapConfig ? this.customMapConfig.name : null,
+      envPreset: this.envPreset,
+    });
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.frameId);
+    clearTimeout(this.frameId);
+    window.removeEventListener('resize', this.handleResize);
+
+    const canvas = this.renderer?.domElement;
+    if (canvas) {
+      canvas.removeEventListener('webglcontextlost', this.handleContextLost);
+      canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
+    }
+
+    this.scene?.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.geometry?.dispose();
+        if (Array.isArray(m.material)) m.material.forEach((mt) => mt.dispose());
+        else m.material?.dispose();
+      }
+    });
+
+    this.textures?.dispose();
+    this.defaultEnvTexture?.dispose();
+    this.customEnvTexture?.dispose();
+    this.particleGeo.dispose();
+    this.projGeo.dispose();
+    this.magicCoreGeo.dispose();
+    this.magicShardGeo.dispose();
+    this.magicCubeGeo.dispose();
+    this.renderer?.dispose();
+  }
+}

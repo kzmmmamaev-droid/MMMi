@@ -1,0 +1,602 @@
+import React, { useRef, useState } from 'react';
+import {
+  Backpack,
+  Camera,
+  Coins,
+  Flame,
+  FlaskConical,
+  Hand,
+  Hammer,
+  Map as MapIcon,
+  Pause,
+  Play,
+  Shield,
+  Snowflake,
+  Sparkles,
+  Sword,
+  Volume2,
+  VolumeX,
+  Wind,
+  Zap,
+} from 'lucide-react';
+import { RARITY_META } from '../game/loot';
+import { FloatingDamageEvent, HERO_CLASSES, HeroClassId, HudSnapshot } from '../game/types';
+
+interface GameHUDProps {
+  heroClass: HeroClassId;
+  hud: HudSnapshot;
+  floatingDamages: FloatingDamageEvent[];
+  muted: boolean;
+  onMove: (x: number, y: number) => void;
+  onAttackHoldChange: (held: boolean) => void;
+  onSkill: (slot: 'skill1' | 'skill2' | 'skill3' | 'skill4') => void;
+  onDash: () => void;
+  onPotion: () => void;
+  onPickup: () => void;
+  onDescend: () => void;
+  onToggleInventory: () => void;
+  onToggleMapLoader: () => void;
+  onToggleCamera: () => void;
+  onToggleMute: () => void;
+  onTogglePause: () => void;
+}
+
+export const GameHUD: React.FC<GameHUDProps> = ({
+  heroClass,
+  hud,
+  floatingDamages,
+  muted,
+  onMove,
+  onAttackHoldChange,
+  onSkill,
+  onDash,
+  onPotion,
+  onPickup,
+  onDescend,
+  onToggleInventory,
+  onToggleMapLoader,
+  onToggleCamera,
+  onToggleMute,
+  onTogglePause,
+}) => {
+  const cls = HERO_CLASSES[heroClass];
+
+  // Virtual Analog Stick State (multi-touch safe via pointerId)
+  const joyRef = useRef<HTMLDivElement | null>(null);
+  const activePointerId = useRef<number | null>(null);
+  const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
+  const maxRadius = 42;
+
+  const updateJoystick = (clientX: number, clientY: number) => {
+    const el = joyRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxRadius) {
+      dx = (dx / dist) * maxRadius;
+      dy = (dy / dist) * maxRadius;
+    }
+    setKnobOffset({ x: dx, y: dy });
+    onMove(dx / maxRadius, dy / maxRadius);
+  };
+
+  const resetJoystick = () => {
+    activePointerId.current = null;
+    setKnobOffset({ x: 0, y: 0 });
+    onMove(0, 0);
+  };
+
+  const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
+  const manaPct = Math.max(0, Math.min(100, (hud.mana / Math.max(1, hud.maxMana)) * 100));
+  const xpPct = Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100));
+
+  const dashCd = hud.cooldowns.find((c) => c.id === 'dash');
+  const activeSkillList = hud.cooldowns.filter(
+    (c): c is typeof c & { id: 'skill1' | 'skill2' | 'skill3' | 'skill4' } => c.id !== 'dash'
+  );
+  const skillIcons: Record<'skill1' | 'skill2' | 'skill3' | 'skill4', typeof Flame> = {
+    skill1: heroClass === 'mage' ? Snowflake : heroClass === 'warrior' ? Hammer : Flame,
+    skill2: Zap,
+    skill3: Sparkles,
+    skill4: Shield,
+  };
+  const floorRects = hud.minimapWalls.filter((w) => w.kind === 'floor');
+  const passageRects = hud.minimapWalls.filter((w) => w.kind === 'passage');
+  const wallRects = hud.minimapWalls.filter((w) => w.kind !== 'passage' && w.kind !== 'floor');
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-4">
+      {/* Floating Damage Numbers */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden z-20">
+        {floatingDamages.map((d) => (
+          <div
+            key={d.id}
+            style={{ left: `${d.x}%`, top: `${d.y}%` }}
+            className={`absolute animate-float-damage font-mono-num font-bold whitespace-nowrap drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] ${
+              d.kind === 'crit'
+                ? 'text-amber-300 text-xl sm:text-2xl'
+                : d.kind === 'player_hit'
+                ? 'text-red-500 text-base sm:text-lg'
+                : d.kind === 'heal'
+                ? 'text-emerald-400 text-sm sm:text-base'
+                : d.kind === 'gold'
+                ? 'text-yellow-300 text-xs sm:text-sm'
+                : d.kind === 'loot'
+                ? 'text-orange-300 text-xs sm:text-sm'
+                : 'text-stone-100 text-sm sm:text-base'
+            }`}
+          >
+            {d.text}
+          </div>
+        ))}
+      </div>
+
+      {/* TOP BAR: Hero Status (Left), Transient Banner (Center), Minimap + Actions (Right) */}
+      <div className="flex items-start justify-between gap-3">
+        {/* Top-Left: Hero Bars */}
+        <div
+          className="pointer-events-auto shrink-0 rounded-xl border border-stone-700/60 px-3 py-2.5 w-[210px] sm:w-[250px]"
+          style={{ backgroundColor: 'rgba(14, 11, 18, 0.88)' }}
+        >
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-6 h-6 rounded-md bg-amber-600/25 border border-amber-500/60 flex items-center justify-center font-mono-num text-xs font-bold text-amber-300 shrink-0">
+                {hud.level}
+              </span>
+              <span className="font-display text-xs sm:text-sm font-bold text-stone-100 truncate">
+                {cls.name}
+              </span>
+            </div>
+            <div className="flex items-center gap-1 font-mono-num text-xs text-amber-300 shrink-0">
+              <Coins className="w-3.5 h-3.5" />
+              <span>{hud.gold}</span>
+            </div>
+          </div>
+
+          {/* HP Bar */}
+          <div className="relative h-3.5 rounded bg-stone-900 border border-stone-700/70 overflow-hidden mb-1">
+            <div
+              className="h-full bg-gradient-to-r from-red-800 to-red-500 transition-[width] duration-150"
+              style={{ width: `${hpPct}%` }}
+            />
+            <span className="absolute inset-0 flex items-center justify-center text-[10px] font-mono-num font-bold text-white drop-shadow">
+              {hud.hp} / {hud.maxHp}
+            </span>
+          </div>
+
+          {/* Mana Bar */}
+          <div className="relative h-2.5 rounded bg-stone-900 border border-stone-700/70 overflow-hidden mb-1.5">
+            <div
+              className="h-full bg-gradient-to-r from-indigo-800 to-sky-500 transition-[width] duration-150"
+              style={{ width: `${manaPct}%` }}
+            />
+          </div>
+
+          {/* XP Hairline + Floor Metadata */}
+          <div className="h-1 rounded-full bg-stone-800 overflow-hidden mb-1.5">
+            <div className="h-full bg-amber-400" style={{ width: `${xpPct}%` }} />
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-stone-400 font-mono-num">
+            <span className="truncate">
+              Этаж {hud.floorInfo.floor} · {hud.floorInfo.zoneName}
+            </span>
+            <span className="shrink-0 ml-1 text-stone-300">
+              {hud.shieldBuffRemaining > 0 && (
+                <span className="text-amber-300 mr-1.5">
+                  Броня ×3 ({Math.ceil(hud.shieldBuffRemaining)}с)
+                </span>
+              )}
+              {hud.minionCount > 0 && (
+                <span className="text-teal-400 mr-1.5">Скел: {hud.minionCount}</span>
+              )}
+              Враги: {hud.floorInfo.enemiesRemaining}
+            </span>
+          </div>
+        </div>
+
+        {/* Top-Center: Transient Banner */}
+        {hud.bannerMessage && (
+          <div className="hidden md:flex flex-col items-center gap-2 flex-1 max-w-sm mx-auto">
+            <div
+              className="px-4 py-1.5 rounded-lg border border-amber-500/40 text-xs sm:text-sm font-display font-semibold text-amber-200 text-center"
+              style={{ backgroundColor: 'rgba(14, 11, 18, 0.88)' }}
+            >
+              {hud.bannerMessage}
+            </div>
+          </div>
+        )}
+
+        {/* Top-Right: Minimap & Compact Action Buttons */}
+        <div className="pointer-events-auto flex items-start gap-2 shrink-0">
+          {/* Action Icon Stack */}
+          <div className="flex flex-col sm:flex-row gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleInventory}
+              title="Инвентарь и характеристики (I)"
+              className="relative min-w-[44px] min-h-[44px] rounded-xl border border-stone-700/70 flex items-center justify-center text-stone-200 hover:border-amber-500/70 transition-colors"
+              style={{ backgroundColor: 'rgba(14, 11, 18, 0.88)' }}
+            >
+              <Backpack className="w-5 h-5" />
+              {(hud.inventory.length > 0 || hud.statPoints > 0 || hud.skillPoints > 0) && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-stone-950 font-mono-num text-[10px] font-bold flex items-center justify-center">
+                  {hud.statPoints + hud.skillPoints > 0
+                    ? `+${hud.statPoints + hud.skillPoints}`
+                    : hud.inventory.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleMapLoader}
+              title="Загрузить карту и окружение (M)"
+              className={`min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center transition-colors ${
+                hud.customMapName
+                  ? 'border-amber-500/80 text-amber-300'
+                  : 'border-stone-700/70 text-stone-200 hover:border-amber-500/70'
+              }`}
+              style={{ backgroundColor: 'rgba(14, 11, 18, 0.88)' }}
+            >
+              <MapIcon className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleCamera}
+              title={
+                hud.cameraMode === 'third_person'
+                  ? 'Камера: От третьего лица'
+                  : 'Камера: Изометрия'
+              }
+              className="min-w-[44px] min-h-[44px] rounded-xl border border-stone-700/70 flex items-center justify-center text-stone-200 hover:border-amber-500/70 transition-colors"
+              style={{ backgroundColor: 'rgba(14, 11, 18, 0.88)' }}
+            >
+              <Camera className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleMute}
+              title={muted ? 'Включить звук' : 'Выключить звук'}
+              className="min-w-[44px] min-h-[44px] rounded-xl border border-stone-700/70 flex items-center justify-center text-stone-200 hover:border-amber-500/70 transition-colors"
+              style={{ backgroundColor: 'rgba(14, 11, 18, 0.88)' }}
+            >
+              {muted ? <VolumeX className="w-5 h-5 text-stone-400" /> : <Volume2 className="w-5 h-5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={onTogglePause}
+              title="Пауза"
+              className="min-w-[44px] min-h-[44px] rounded-xl border border-stone-700/70 flex items-center justify-center text-stone-200 hover:border-amber-500/70 transition-colors"
+              style={{ backgroundColor: 'rgba(14, 11, 18, 0.88)' }}
+            >
+              {hud.isPaused ? <Play className="w-5 h-5 text-amber-400" /> : <Pause className="w-5 h-5" />}
+            </button>
+          </div>
+
+          {/* Minimap Radar */}
+          <div
+            className="hidden sm:block w-32 h-32 md:w-36 md:h-36 lg:w-40 lg:h-40 shrink-0 rounded-xl border border-stone-700/70 p-1.5 relative overflow-hidden"
+            style={{ backgroundColor: 'rgba(12, 10, 16, 0.88)' }}
+          >
+            <svg viewBox="-1.08 -1.08 2.16 2.16" className="w-full h-full">
+              <rect
+                x="-1"
+                y="-1"
+                width="2"
+                height="2"
+                fill="rgba(28, 22, 34, 0.72)"
+                stroke="rgba(168, 162, 158, 0.28)"
+                strokeWidth="0.04"
+              />
+              {floorRects.map((w, idx) => (
+                <rect
+                  key={`mf_${idx}`}
+                  x={w.x - w.w / 2}
+                  y={w.z - w.d / 2}
+                  width={w.w}
+                  height={w.d}
+                  fill="rgba(96, 84, 72, 0.56)"
+                />
+              ))}
+              {passageRects.map((w, idx) => (
+                <rect
+                  key={`mp_${idx}`}
+                  x={w.x - w.w / 2}
+                  y={w.z - w.d / 2}
+                  width={w.w}
+                  height={w.d}
+                  fill="rgba(245, 158, 11, 0.45)"
+                />
+              ))}
+              {wallRects.map((w, idx) => (
+                <rect
+                  key={`mw_${idx}`}
+                  x={w.x - w.w / 2}
+                  y={w.z - w.d / 2}
+                  width={w.w}
+                  height={w.d}
+                  fill="rgba(168, 162, 158, 0.78)"
+                />
+              ))}
+              {hud.minimap.map((dot, idx) =>
+                dot.kind === 'chest' ? (
+                  <rect
+                    key={idx}
+                    x={dot.x - 0.06}
+                    y={dot.z - 0.06}
+                    width="0.12"
+                    height="0.12"
+                    rx="0.02"
+                    fill="#fb923c"
+                  />
+                ) : (
+                  <circle
+                    key={idx}
+                    cx={dot.x}
+                    cy={dot.z}
+                    r={
+                      dot.kind === 'boss'
+                        ? 0.12
+                        : dot.kind === 'miniboss'
+                        ? 0.095
+                        : dot.kind === 'portal'
+                        ? 0.11
+                        : 0.062
+                    }
+                    fill={
+                      dot.kind === 'boss'
+                        ? '#f97316'
+                        : dot.kind === 'miniboss'
+                        ? '#f43f5e'
+                        : dot.kind === 'elite'
+                        ? '#facc15'
+                        : dot.kind === 'loot'
+                        ? '#fbbf24'
+                        : dot.kind === 'portal'
+                        ? '#38bdf8'
+                        : dot.kind === 'ally'
+                        ? '#2dd4bf'
+                        : '#ef4444'
+                    }
+                  />
+                )
+              )}
+              {/* Player Indicator */}
+              <circle
+                cx={hud.playerNormPos.x}
+                cy={hud.playerNormPos.z}
+                r="0.095"
+                fill="#ffffff"
+              />
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile Transient Banner */}
+      {hud.bannerMessage && (
+        <div className="md:hidden flex flex-col items-center gap-1.5 my-1">
+          <div
+            className="px-3 py-1 rounded-lg border border-amber-500/40 text-xs font-display text-amber-200 text-center"
+            style={{ backgroundColor: 'rgba(14, 11, 18, 0.88)' }}
+          >
+            {hud.bannerMessage}
+          </div>
+        </div>
+      )}
+
+      {/* CONTEXTUAL LOOT / CHEST / ALTAR / PORTAL PROMPT */}
+      {(hud.nearbyLoot || hud.nearbyChest || hud.nearbyAltar || hud.nearPortal) && (
+        <div className="pointer-events-auto self-center mb-2">
+          {hud.nearbyLoot ? (
+            <button
+              type="button"
+              onClick={onPickup}
+              className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl border shadow-lg active:scale-95 transition-transform min-h-[44px]"
+              style={{
+                backgroundColor: 'rgba(14, 11, 18, 0.94)',
+                borderColor: RARITY_META[hud.nearbyLoot.rarity].border,
+                color: RARITY_META[hud.nearbyLoot.rarity].color,
+              }}
+            >
+              <Hand className="w-4 h-4 shrink-0" />
+              <span className="text-xs sm:text-sm font-semibold whitespace-nowrap">
+                Подобрать: {hud.nearbyLoot.name} (E)
+              </span>
+            </button>
+          ) : hud.nearbyChest ? (
+            <button
+              type="button"
+              onClick={onPickup}
+              className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl border shadow-lg active:scale-95 transition-transform min-h-[44px] ${
+                hud.nearbyChest.locked
+                  ? 'border-rose-500/70 text-rose-200'
+                  : 'border-amber-400/80 text-amber-200'
+              }`}
+              style={{ backgroundColor: 'rgba(18, 13, 12, 0.94)' }}
+            >
+              <Hand className="w-4 h-4 shrink-0" />
+              <span className="text-xs sm:text-sm font-semibold whitespace-nowrap">
+                {hud.nearbyChest.locked
+                  ? `${hud.nearbyChest.name}: одолейте стража комнаты`
+                  : `Открыть: ${hud.nearbyChest.name} (E)`}
+              </span>
+            </button>
+          ) : hud.nearbyAltar ? (
+            <button
+              type="button"
+              onClick={onPickup}
+              className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl border border-teal-400/70 text-teal-200 shadow-lg active:scale-95 transition-transform min-h-[44px]"
+              style={{ backgroundColor: 'rgba(10, 20, 22, 0.94)' }}
+            >
+              <Sparkles className="w-4 h-4 shrink-0 text-teal-400" />
+              <span className="text-xs sm:text-sm font-semibold whitespace-nowrap">
+                Активировать: {hud.nearbyAltar.name} (E)
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onDescend}
+              className="flex items-center gap-2.5 px-5 py-2.5 rounded-xl border border-sky-400/70 text-sky-200 shadow-lg active:scale-95 transition-transform min-h-[44px]"
+              style={{ backgroundColor: 'rgba(12, 20, 32, 0.94)' }}
+            >
+              <Sparkles className="w-4 h-4 shrink-0 text-sky-400" />
+              <span className="text-xs sm:text-sm font-display font-bold whitespace-nowrap">
+                Спуститься на Этаж {hud.floorInfo.floor + 1}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* BOTTOM THUMB ZONE: Virtual Joystick (Left) & Diablo Skill Cluster (Right) */}
+      <div className="flex items-end justify-between gap-4 pb-1">
+        {/* Bottom-Left: Touch Analog Stick */}
+        <div className="pointer-events-auto touch-zone flex flex-col items-start gap-1">
+          <div
+            ref={joyRef}
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              activePointerId.current = e.pointerId;
+              updateJoystick(e.clientX, e.clientY);
+            }}
+            onPointerMove={(e) => {
+              if (activePointerId.current === e.pointerId) {
+                updateJoystick(e.clientX, e.clientY);
+              }
+            }}
+            onPointerUp={(e) => {
+              if (activePointerId.current === e.pointerId) {
+                resetJoystick();
+              }
+            }}
+            onPointerCancel={resetJoystick}
+            className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-full border border-stone-600/50 flex items-center justify-center cursor-pointer"
+            style={{ backgroundColor: 'rgba(16, 13, 21, 0.58)' }}
+          >
+            <div className="w-14 h-14 rounded-full border border-stone-600/30 pointer-events-none" />
+            <div
+              className="absolute w-12 h-12 rounded-full border border-amber-500/70 shadow-md pointer-events-none"
+              style={{
+                backgroundColor: 'rgba(42, 33, 48, 0.92)',
+                transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Bottom-Right: Diablo Mobile Skill Cluster */}
+        <div className="pointer-events-auto touch-zone flex items-end gap-2.5 sm:gap-3">
+          {/* Health Potion + Dash Column */}
+          <div className="flex flex-col items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onPotion}
+              disabled={hud.potions <= 0 || hud.potionCooldown > 0}
+              className="relative w-12 h-12 sm:w-13 sm:h-13 rounded-full border border-red-600/70 flex items-center justify-center text-red-300 active:scale-90 transition-transform disabled:opacity-45"
+              style={{ backgroundColor: 'rgba(26, 12, 16, 0.9)' }}
+              title="Зелье здоровья (Q)"
+            >
+              <FlaskConical className="w-5 h-5" />
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] rounded-full bg-red-600 text-white font-mono-num text-[10px] font-bold flex items-center justify-center">
+                {hud.potions}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onDash}
+              className="relative w-12 h-12 sm:w-13 sm:h-13 rounded-full border border-stone-500/70 flex items-center justify-center text-stone-200 active:scale-90 transition-transform overflow-hidden"
+              style={{ backgroundColor: 'rgba(18, 16, 24, 0.9)' }}
+              title="Рывок (Shift)"
+            >
+              <Wind className="w-5 h-5" />
+              {dashCd && dashCd.remaining > 0 && (
+                <div
+                  className="absolute inset-0 flex items-center justify-center font-mono-num text-xs font-bold text-white"
+                  style={{ backgroundColor: 'rgba(0,0,0,0.68)' }}
+                >
+                  {dashCd.remaining.toFixed(1)}
+                </div>
+              )}
+            </button>
+          </div>
+
+          {/* Active Skills + Primary Attack Button */}
+          <div className="relative flex flex-col items-end gap-2">
+            {/* Skill Arc Row */}
+            <div className="flex items-center gap-2">
+              {activeSkillList.map((cd) => {
+                const Icon = skillIcons[cd.id];
+                const lowMana = hud.mana < cd.manaCost;
+                const isShieldActive = cd.id === 'skill4' && hud.shieldBuffRemaining > 0;
+                return (
+                  <button
+                    key={cd.id}
+                    type="button"
+                    onClick={() => onSkill(cd.id)}
+                    title={`${cd.name} (${cd.keyHint}) · Ур. ${cd.level}`}
+                    className={`relative w-13 h-13 sm:w-14 sm:h-14 rounded-full border flex flex-col items-center justify-center active:scale-90 transition-transform overflow-hidden ${
+                      isShieldActive
+                        ? 'border-amber-400 text-amber-200 ring-2 ring-amber-400/50'
+                        : lowMana
+                        ? 'border-stone-700 text-stone-500'
+                        : 'border-amber-500/70 text-amber-200 hover:border-amber-400'
+                    }`}
+                    style={{ backgroundColor: 'rgba(20, 15, 25, 0.92)' }}
+                  >
+                    <Icon className="w-5 h-5" />
+                    <span className="text-[9px] font-mono-num text-sky-300 mt-0.5">
+                      {cd.manaCost}
+                    </span>
+                    {cd.level > 1 && (
+                      <span className="absolute top-0.5 right-1.5 text-[9px] font-mono-num font-bold text-amber-300">
+                        {cd.level}
+                      </span>
+                    )}
+                    {cd.remaining > 0 && (
+                      <div
+                        className="absolute inset-0 flex items-center justify-center font-mono-num text-xs font-bold text-white"
+                        style={{ backgroundColor: 'rgba(0,0,0,0.72)' }}
+                      >
+                        {cd.remaining.toFixed(1)}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Large Primary Attack Button */}
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                onAttackHoldChange(true);
+              }}
+              onPointerUp={() => onAttackHoldChange(false)}
+              onPointerCancel={() => onAttackHoldChange(false)}
+              title="Основная атака (удерживайте Пробел / ЛКМ)"
+              className="w-18 h-18 sm:w-20 sm:h-20 rounded-full border-2 border-red-500/80 text-white flex flex-col items-center justify-center shadow-lg shadow-red-950/60 active:scale-92 transition-transform"
+              style={{
+                background: 'radial-gradient(circle at 35% 30%, #dc2626 0%, #7f1d1d 100%)',
+              }}
+            >
+              <Sword className="w-7 h-7 sm:w-8 sm:h-8" />
+              <span className="text-[10px] font-semibold mt-0.5">Атака</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

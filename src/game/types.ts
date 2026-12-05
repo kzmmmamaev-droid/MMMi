@@ -1,0 +1,454 @@
+export type HeroClassId = 'warrior' | 'rogue' | 'mage' | 'necromancer';
+
+export type CameraMode = 'third_person' | 'isometric';
+
+export type ItemRarity = 'common' | 'magic' | 'rare' | 'legendary';
+
+export type ItemSlot =
+  | 'weapon'
+  | 'helmet'
+  | 'armor'
+  | 'greaves'
+  | 'boots'
+  | 'belt'
+  | 'ring'
+  | 'amulet';
+
+export type EquipSlotKey =
+  | 'weapon'
+  | 'helmet'
+  | 'armor'
+  | 'greaves'
+  | 'boots'
+  | 'belt'
+  | 'ring1'
+  | 'ring2'
+  | 'amulet';
+
+export type ItemMaterialId =
+  | 'rusty_iron'
+  | 'dark_steel'
+  | 'cured_leather'
+  | 'bone'
+  | 'obsidian'
+  | 'blood_bronze'
+  | 'silver_ash'
+  | 'infernal_gold'
+  | 'witchwood'
+  | 'spectral_jade';
+
+export type ItemIconId =
+  | 'wpn_lion_broadsword'
+  | 'wpn_curved_sabre'
+  | 'wpn_basket_rapier'
+  | 'wpn_heavy_falchion'
+  | 'wpn_ruby_dagger'
+  | 'wpn_double_battleaxe'
+  | 'wpn_sun_warhammer'
+  | 'wpn_flanged_mace'
+  | 'wpn_triple_flail'
+  | 'wpn_halberd_axe'
+  | 'wpn_skull_scythe'
+  | 'wpn_spine_club'
+  | 'wpn_raven_pick'
+  | 'wpn_plague_kris'
+  | 'wpn_skull_mace'
+  | 'wpn_bone_trident'
+  | 'wpn_reaper_greatsword'
+  | 'wpn_soul_censer'
+  | 'wpn_rib_halberd'
+  | 'wpn_skeletal_claw'
+  | 'wpn_oak_staff'
+  | 'wpn_lunar_glaive'
+  | 'wpn_sapphire_hammer'
+  | 'wpn_flame_blade'
+  | 'wpn_frost_sickle'
+  | 'wpn_storm_trident'
+  | 'wpn_sun_scepter'
+  | 'wpn_rose_gauntlet'
+  | 'wpn_ember_spear'
+  | 'wpn_void_twinblade'
+  | 'helm_iron_spangenhelm'
+  | 'helm_stitched_leather'
+  | 'helm_bronze_crested'
+  | 'helm_royal_turban'
+  | 'helm_crusader_greathelm'
+  | 'helm_antler_bark'
+  | 'helm_beast_skull'
+  | 'helm_crystal_crown'
+  | 'helm_bronze_lamellar'
+  | 'helm_winged_steel'
+  | 'armor_gothic_plate'
+  | 'armor_laced_jerkin'
+  | 'armor_quilted_gambeson'
+  | 'armor_bronze_scale'
+  | 'armor_bark_vest'
+  | 'armor_ossuary_ribs'
+  | 'armor_crystal_cuirass'
+  | 'armor_heavy_chainmail'
+  | 'armor_crimson_lamellar'
+  | 'armor_sun_parade'
+  | 'greaves_articulated_steel'
+  | 'greaves_laced_leather'
+  | 'greaves_quilted_wraps'
+  | 'greaves_bronze_scale'
+  | 'greaves_bark_guards'
+  | 'greaves_ossuary_bones'
+  | 'greaves_crystal_shards'
+  | 'greaves_heavy_chainmail'
+  | 'greaves_crimson_lamellar'
+  | 'greaves_silver_parade'
+  | 'boots_steel_sabatons'
+  | 'boots_hunter_cuffed'
+  | 'boots_bandaged_linen'
+  | 'boots_bronze_scale'
+  | 'boots_fur_tracker'
+  | 'boots_woven_bast'
+  | 'boots_crystal_steel'
+  | 'boots_black_buckled'
+  | 'boots_crimson_brocade'
+  | 'boots_bone_claws'
+  | 'belt_iron_chain'
+  | 'belt_embossed_leather'
+  | 'belt_crimson_sash'
+  | 'belt_sun_plaque'
+  | 'belt_rope_cincture'
+  | 'belt_bone_fangs'
+  | 'belt_amethyst_buckle'
+  | 'belt_alchemist_vials'
+  | 'belt_wolf_fur'
+  | 'belt_filigree_chains'
+  | 'ring_iron_signet'
+  | 'ring_braided_leather'
+  | 'ring_crimson_cord'
+  | 'ring_serpent_coil'
+  | 'ring_carved_bone'
+  | 'ring_thorn_twig'
+  | 'ring_sapphire_silver'
+  | 'ring_crescent_moon'
+  | 'ring_claw_ruby'
+  | 'ring_obsidian_facet'
+  | 'ring2_scratched_signet'
+  | 'ring2_thick_leather'
+  | 'ring2_crimson_silk'
+  | 'ring2_bronze_cobra'
+  | 'ring2_floral_bone'
+  | 'ring2_leaf_vine'
+  | 'ring2_crystal_silver'
+  | 'ring2_ornate_crescent'
+  | 'ring2_talon_ruby'
+  | 'ring2_obsidian_band'
+  | 'amulet_rune_hammer'
+  | 'amulet_leather_pouch'
+  | 'amulet_crimson_banner'
+  | 'amulet_sun_medallion'
+  | 'amulet_stag_wood'
+  | 'amulet_ivory_fang'
+  | 'amulet_sapphire_crystal'
+  | 'amulet_silver_crescent'
+  | 'amulet_amber_scarab'
+  | 'amulet_raven_totem';
+
+export interface ItemStats {
+  damage?: number;
+  magicDamage?: number;
+  armor?: number;
+  maxHp?: number;
+  critChance?: number; // percentage e.g. 5 = +5%
+  lifeSteal?: number; // percentage e.g. 3 = 3%
+  moveSpeed?: number; // percentage e.g. 8 = +8%
+}
+
+export interface LootItem {
+  id: string;
+  name: string;
+  slot: ItemSlot;
+  rarity: ItemRarity;
+  material: ItemMaterialId;
+  iconId: ItemIconId;
+  level: number;
+  stats: ItemStats;
+  value: number;
+  flavor: string;
+}
+
+export type EquippedGear = Record<EquipSlotKey, LootItem | null>;
+
+export interface HeroAttributes {
+  strength: number;
+  agility: number;
+  vitality: number;
+  wisdom: number;
+}
+
+export type SkillKey = 'skill1' | 'skill2' | 'skill3' | 'skill4';
+
+export type SkillLevels = Record<SkillKey, number>;
+
+export interface SkillCooldownInfo {
+  id: SkillKey | 'dash';
+  name: string;
+  manaCost: number;
+  cooldown: number;
+  remaining: number;
+  keyHint: string;
+  level: number;
+  maxLevel: number;
+  desc: string;
+}
+
+export interface HeroClassConfig {
+  id: HeroClassId;
+  name: string;
+  title: string;
+  description: string;
+  levelBonusSummary: string;
+  accentColor: string;
+  baseHp: number;
+  baseMana: number;
+  baseDamage: number;
+  baseSpeed: number;
+  attackRange: number;
+  isRanged: boolean;
+  skills: {
+    basic: { name: string; desc: string };
+    skill1: { name: string; desc: string; mana: number; cooldown: number };
+    skill2: { name: string; desc: string; mana: number; cooldown: number };
+    skill3: { name: string; desc: string; mana: number; cooldown: number };
+    skill4?: { name: string; desc: string; mana: number; cooldown: number };
+    dash: { name: string; desc: string; cooldown: number };
+  };
+}
+
+export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
+  warrior: {
+    id: 'warrior',
+    name: 'Воин',
+    title: 'Бастион Стали',
+    description: 'Тяжеловооружённый боец ближнего боя. Сокрушает толпы врагов вихрем клинка и сейсмическими ударами.',
+    levelBonusSummary: 'С ростом уровня и умений: растёт урон и шанс оглушить врага при атаке.',
+    accentColor: '#dc2626',
+    baseHp: 220,
+    baseMana: 90,
+    baseDamage: 24,
+    baseSpeed: 6.4,
+    attackRange: 3.1,
+    isRanged: false,
+    skills: {
+      basic: { name: 'Рассечение', desc: 'Серия рубящих ударов по дуге перед собой.' },
+      skill1: {
+        name: 'Оглушающий Удар',
+        desc: 'Сокрушающий удар по площади, оглушающий врагов на 2 сек.',
+        mana: 18,
+        cooldown: 3.0,
+      },
+      skill2: { name: 'Раскол Земли', desc: 'Сокрушительный удар по земле с оглушением.', mana: 28, cooldown: 6.5 },
+      skill3: { name: 'Багровая Волна', desc: 'Мощный залп рунических клинков вперёд.', mana: 32, cooldown: 8.0 },
+      skill4: {
+        name: 'Эгида Стали',
+        desc: 'На 15 сек. увеличивает броню в 3 раза и окружает тремя парящими щитами.',
+        mana: 22,
+        cooldown: 20.0,
+      },
+      dash: { name: 'Таранный Рывок', desc: 'Стремительный прорыв сквозь строй врагов.', cooldown: 2.2 },
+    },
+  },
+  rogue: {
+    id: 'rogue',
+    name: 'Вор',
+    title: 'Мастер Клинков',
+    description: 'Молниеносный убийца из ордена Ночи. Смертельные критические удары, ядовитые залпы и акробатические рывки.',
+    levelBonusSummary: 'С ростом уровня и умений: растут шанс и сила критического удара.',
+    accentColor: '#10b981',
+    baseHp: 165,
+    baseMana: 110,
+    baseDamage: 21,
+    baseSpeed: 7.5,
+    attackRange: 3.4,
+    isRanged: false,
+    skills: {
+      basic: { name: 'Парный Выпад', desc: 'Быстрые выпады проклятыми кинжалами.' },
+      skill1: { name: 'Веер Клинков', desc: 'Смертоносный круговой бросок кинжалов.', mana: 18, cooldown: 3.5 },
+      skill2: { name: 'Теневая Вспышка', desc: 'Взрыв тёмной энергии с замедлением врагов.', mana: 25, cooldown: 5.5 },
+      skill3: { name: 'Стрелы Бездны', desc: 'Веерный залп пронзающих теневых болтов.', mana: 28, cooldown: 6.5 },
+      dash: { name: 'Шаг сквозь Тень', desc: 'Мгновенный уход от удара с неуязвимостью.', cooldown: 1.7 },
+    },
+  },
+  mage: {
+    id: 'mage',
+    name: 'Маг',
+    title: 'Повелитель Пепла',
+    description: 'Скорострельный чародей запретных рун. Обрушивает град нестабильных зарядов хаоса, ледяные разряды и молнии.',
+    levelBonusSummary: 'С ростом уровня и умений: растут урон и область действия заклинаний.',
+    accentColor: '#8b5cf6',
+    baseHp: 145,
+    baseMana: 170,
+    baseDamage: 20,
+    baseSpeed: 6.6,
+    attackRange: 11.5,
+    isRanged: true,
+    skills: {
+      basic: { name: 'Шквал Хаоса', desc: 'Сверхбыстрая стрельба сгустками хаотических частиц.' },
+      skill1: {
+        name: 'Ледяной Разряд',
+        desc: 'Волна стужи, наносящая небольшой урон и сильно замедляющая врагов.',
+        mana: 20,
+        cooldown: 4.5,
+      },
+      skill2: { name: 'Метеор Бездны', desc: 'Тяжёлый рунический удар с огромным маг. уроном.', mana: 35, cooldown: 7.0 },
+      skill3: { name: 'Шквал Молний', desc: 'Веер из пронзающих зарядов частиц.', mana: 30, cooldown: 5.5 },
+      dash: { name: 'Фазовый Скачок', desc: 'Телепортация вперёд через искривление.', cooldown: 2.0 },
+    },
+  },
+  necromancer: {
+    id: 'necromancer',
+    name: 'Некромант',
+    title: 'Владыка Костей',
+    description: 'Повелитель смерти и жнец душ. Вытягивает жизненную силу из врагов и поднимает на помощь призрачных скелетов-стражей.',
+    levelBonusSummary: 'С ростом уровня и умений: растут число и сила призываемых скелетов.',
+    accentColor: '#14b8a6',
+    baseHp: 160,
+    baseMana: 160,
+    baseDamage: 18,
+    baseSpeed: 6.5,
+    attackRange: 10.5,
+    isRanged: true,
+    skills: {
+      basic: { name: 'Стрела Тлена', desc: 'Заряд некротических частиц, похищающий жизнь.' },
+      skill1: { name: 'Жатва Жизни', desc: 'Вытягивает кровь из всех врагов вокруг и исцеляет героя.', mana: 22, cooldown: 4.5 },
+      skill2: { name: 'Призыв Скелетов', desc: 'Поднимает призрачного скелета-стража (число и мощь растут с уровнем).', mana: 28, cooldown: 5.5 },
+      skill3: { name: 'Поток Душ', desc: 'Залп пронзающих зарядов, вытягивающих ОЗ.', mana: 30, cooldown: 6.0 },
+      dash: { name: 'Сдвиг в Сумрак', desc: 'Призрачный рывок сквозь мир теней.', cooldown: 2.0 },
+    },
+  },
+};
+
+export interface FloatingDamageEvent {
+  id: number;
+  x: number; // screen % or px
+  y: number;
+  text: string;
+  kind: 'normal' | 'crit' | 'heal' | 'gold' | 'loot' | 'player_hit';
+}
+
+export interface MinimapDot {
+  x: number; // -1 to 1 normalized arena coords
+  z: number;
+  kind: 'enemy' | 'elite' | 'miniboss' | 'boss' | 'loot' | 'chest' | 'portal' | 'ally';
+}
+
+export interface MinimapWall {
+  x: number; // normalized center x (-1..1)
+  z: number; // normalized center z (-1..1)
+  w: number; // normalized width
+  d: number; // normalized depth
+  kind?: 'wall' | 'passage' | 'floor';
+}
+
+export interface NearbyLootPrompt {
+  id: string;
+  name: string;
+  rarity: ItemRarity;
+  slot: ItemSlot;
+}
+
+export interface NearbyChestPrompt {
+  id: number;
+  name: string;
+  locked: boolean;
+}
+
+export interface NearbyAltarPrompt {
+  id: number;
+  name: string;
+}
+
+export interface FloorInfo {
+  floor: number;
+  zoneName: string;
+  enemiesRemaining: number;
+  totalEnemies: number;
+  portalOpen: boolean;
+  bossName: string | null;
+  bossHp: number;
+  bossMaxHp: number;
+}
+
+export type EnvironmentPresetId = 'crypt' | 'ashen_day' | 'twilight_ruins' | 'inferno';
+
+export type MapFormat = 'glb' | 'gltf' | 'fbx' | 'obj';
+
+export interface CustomMapConfig {
+  id: string;
+  name: string;
+  sourceType: 'file' | 'url';
+  url: string;
+  format: MapFormat;
+  autoFit: boolean;
+  scale: number;
+  offsetY: number;
+  rotationDeg: number;
+  collisionMode: 'auto' | 'bounds_only';
+  envPreset: EnvironmentPresetId;
+  fogDensity: number;
+  exposure: number;
+  envMapUrl?: string;
+  envMapName?: string;
+  envMapExt?: 'hdr' | 'exr';
+}
+
+export interface CustomMapMetrics {
+  width: number;
+  depth: number;
+  height: number;
+  meshCount: number;
+  triCount: number;
+}
+
+export interface HudSnapshot {
+  heroClass: HeroClassId;
+  hp: number;
+  maxHp: number;
+  mana: number;
+  maxMana: number;
+  xp: number;
+  xpToNext: number;
+  level: number;
+  gold: number;
+  potions: number;
+  maxPotions: number;
+  statPoints: number;
+  skillPoints: number;
+  skillLevels: SkillLevels;
+  attributes: HeroAttributes;
+  totalDamage: number;
+  totalMagicDamage: number;
+  totalArmor: number;
+  critChance: number;
+  critDamageMult: number;
+  stunChance: number;
+  aoeBonusPct: number;
+  maxSkeletons: number;
+  lifeSteal: number;
+  minionCount: number;
+  kills: number;
+  floorInfo: FloorInfo;
+  cooldowns: SkillCooldownInfo[];
+  shieldBuffRemaining: number;
+  potionCooldown: number;
+  nearbyLoot: NearbyLootPrompt | null;
+  nearbyChest: NearbyChestPrompt | null;
+  nearbyAltar: NearbyAltarPrompt | null;
+  nearPortal: boolean;
+  inventory: LootItem[];
+  equipped: EquippedGear;
+  minimap: MinimapDot[];
+  minimapWalls: MinimapWall[];
+  playerNormPos: { x: number; z: number; yaw: number };
+  cameraMode: CameraMode;
+  isDead: boolean;
+  isPaused: boolean;
+  bannerMessage: string | null;
+  customMapName: string | null;
+  envPreset: EnvironmentPresetId;
+}
