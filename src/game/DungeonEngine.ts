@@ -1,3 +1,4 @@
+import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
 import {camp, createForest, forestRadius, makeStairs, trails, woodlandPacks} from './forest';
 import * as THREE from 'three';
@@ -392,6 +393,8 @@ export class DungeonEngine {
   private customMapConfig: CustomMapConfig | null = null;
   private loadedCustomMap: LoadedCustomMap | null = null;
   private flameMeshes: THREE.Mesh[] = [];
+  private lighting!: SceneLighting;
+  private groundForLight = (x:number,z:number) => this.getGroundY(x,z);
   private torchSpots: TorchSpot[] = [];
   private customTorchGroup = new THREE.Group();
   private customFlameMeshes: THREE.Mesh[] = [];
@@ -582,17 +585,15 @@ export class DungeonEngine {
     const height = Math.max(1, this.container.clientHeight);
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: false,
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     const cryptPreset = ENVIRONMENT_PRESETS.crypt;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = cryptPreset.defaultExposure;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const canvas = this.renderer.domElement;
     canvas.style.display = 'block';
@@ -632,13 +633,14 @@ export class DungeonEngine {
     this.keyLight.position.set(16, 26, 14);
     this.keyLight.castShadow = !this.isSoftwareGl;
     this.keyLight.shadow.mapSize.set(1024, 1024);
-    const d = 26;
+    const d = 17;
     this.keyLight.shadow.camera.left = -d;
     this.keyLight.shadow.camera.right = d;
     this.keyLight.shadow.camera.top = d;
     this.keyLight.shadow.camera.bottom = -d;
     this.keyLight.shadow.camera.near = 2;
     this.keyLight.shadow.camera.far = 75;
+    this.keyLight.shadow.camera.updateProjectionMatrix();
     this.keyLight.shadow.bias = -0.0005;
     this.keyLight.shadow.normalBias = 0.02;
     this.scene.add(this.keyLight);
@@ -652,7 +654,7 @@ export class DungeonEngine {
     this.playerLight.position.set(0, 3.2, 0);
     this.scene.add(this.playerLight);
 
-    const poolSize = this.isSoftwareGl ? 6 : 12;
+    const poolSize = this.isSoftwareGl || matchMedia('(pointer: coarse)').matches ? 6 : 8;
     this.torchLightPool = [];
     this.nearestTorchIndices = new Array(poolSize).fill(-1);
     this.nearestTorchDists = new Array(poolSize).fill(Infinity);
@@ -671,6 +673,7 @@ export class DungeonEngine {
       this.lootGroup
     );
 
+    this.lighting = new SceneLighting(this.renderer,this.scene,this.keyLight,this.torchLightPool[0],this.isSoftwareGl);
     this.buildWarriorShieldEffect();
 
     if (!this.isSoftwareGl) {
@@ -744,6 +747,9 @@ export class DungeonEngine {
   };
 
   private handleContextRestored = (): void => {
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.lighting.resize();
     this.lastTime = performance.now();
     this.startLoop();
   };
@@ -755,7 +761,7 @@ export class DungeonEngine {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.lighting.resize();
   };
 
   private buildHero(): void {
@@ -827,6 +833,7 @@ export class DungeonEngine {
       }
       this.savedLight = {fog:(this.scene.fog as THREE.FogExp2).density,exposure:this.renderer.toneMappingExposure};
       this.forest.root.visible = true;
+      this.torchSpots.push(this.forest.fire);
       this.obstacles = [...this.forest.solids];
       this.totalFloorEnemies = 0;
       this.scene.background = new THREE.Color(0x243d48);
@@ -3348,6 +3355,7 @@ export class DungeonEngine {
       if (this.disposed) return;
 
       const now = performance.now();
+      if (!this.isPaused && !this.isDead) this.lighting.sample(now-this.lastTime);
       const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
       this.lastTime = now;
 
@@ -3355,7 +3363,7 @@ export class DungeonEngine {
         this.update(dt, now * 0.001);
       }
 
-      this.renderer.render(this.scene, this.camera);
+      this.lighting.render(this.scene, this.camera);
 
       if (this.isSoftwareGl) {
         this.afterDraw(tick);
@@ -3420,9 +3428,9 @@ export class DungeonEngine {
     this.updateVfx(dt);
     this.updateDrops(dt, elapsed);
     this.updateProps(dt, elapsed);
-    this.updatePortalAndFlames(elapsed);
     this.updateCamera(dt);
     if(!this.floor)this.forest?.update(elapsed,this.playerX,this.playerZ,this.camera.position);
+    this.updatePortalAndFlames(elapsed);
     this.updateOcclusionTransparency(dt);
 
     if (this.warriorShieldGroup) {
@@ -4709,9 +4717,12 @@ export class DungeonEngine {
         Math.sin(elapsed * 9.5 + spotIdx * 1.7) * 0.06 +
         Math.cos(elapsed * 15.2 + spotIdx * 2.9) * 0.04;
       tl.position.set(sp.x, sp.y, sp.z);
-      tl.intensity = sp.baseIntensity * pulse * fade;
+      tl.color.setHex(this.floor ? 0xff853c : 0xff7822);
+      tl.decay = this.floor ? 1.48 : 1.6;
+      tl.distance = this.floor ? 14 : 11;
+      tl.intensity = sp.baseIntensity * (this.floor ? pulse : 1) * fade;
     }
-
+    this.lighting.updateFire(this.torchLightPool,!this.floor,this.groundForLight,elapsed);
   }
 
   private updateCamera(dt: number): void {
@@ -5016,6 +5027,7 @@ export class DungeonEngine {
     this.magicCoreGeo.dispose();
     this.magicShardGeo.dispose();
     this.magicCubeGeo.dispose();
+    this.lighting?.dispose();
     this.renderer?.dispose();
   }
 }

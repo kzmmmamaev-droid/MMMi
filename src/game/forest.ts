@@ -221,7 +221,7 @@ export function createForest() {
     labels.push(label);label.renderOrder=4; label.scale.set(5.2,.78,1);label.position.set(x,floor===3?3.9:5.2,z+.8);root.add(label);
   }
   const {x,z}=camp;shade(x,z,2);solids.push({x,z,radius:.8});
-  const fire=new T.PointLight(0xff7822,26,10,1.6);fire.position.set(x,1.6,z);root.add(fire);
+  const fire={x,y:1.6,z,baseIntensity:25};
   const flames:T.Mesh[]=[];
   for(let j=0;j<13;j++){
     const a=j*tau/13;
@@ -266,8 +266,8 @@ export function createForest() {
         mesh.instanceMatrix.needsUpdate=true;
       }
     }
-    fire.intensity=25+Math.sin(t*13)*3+Math.sin(t*9)*3;
-    ember.material.opacity=fire.intensity/36;
+    fire.baseIntensity=25+Math.sin(t*13)*3+Math.sin(t*9)*3;
+    ember.material.opacity=fire.baseIntensity/36;
     flames.forEach((f,i)=>f.scale.set(.49,1.44+.66*Math.sin(i*37+t*9),.49));
     mist.forEach((m,i)=>{m.position.x=px+23*Math.sin(i*41+t*.04);m.position.z=pz+18*Math.sin(i*7+t*.055);m.scale.y=1.6;});
     for(let i=0;i<180;i++){
@@ -277,7 +277,7 @@ export function createForest() {
     }
     attr.needsUpdate=true;
   }
-  return {root,solids,update,dispose:()=>ground.material.map?.dispose()};
+  return {root,solids,update,fire,dispose:()=>ground.material.map?.dispose()};
 }
 
 // Steps rise toward the rear wall, terminating in a dark stairwell or a daylight exit.
