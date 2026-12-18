@@ -1,15 +1,9 @@
 import * as T from 'three';
 
-export const trails = [
-  { x: -35, z: -23, floor: 1, plans: [1,2,5], title: 'Склеп Серого Камня', color: 0x62f5d0 },
-  { x: 0, z: -45, floor: 3, plans: [3,6,7], title: 'Базальтовые Копи', color: 0xff9948 },
-  { x: 35, z: -23, floor: 4, plans: [4,8,10], title: 'Мшистые Руины', color: 0xd09aff },
-];
-export const forestRadius=54;
-export const camp = {x:-2,z:2};
+import {camp,forestRadius,residents,trails} from './camp';
 // All three paths have a gentle first encounter. The outer ring is optional.
 export const woodlandPacks = [
-  [-12,-6], [1,-12], [13,-7], [-24,-16], [0,-30], [25,-16],
+  [-12,-6], [1,-12], [13,-7], [-23,-8], [-3,-30], [25,-19], [40,-21], [1,-41], [-42,15], [20,43],
   [-34,6], [33,7], [-24,26], [22,28], [-3,36], [0,18],
 ] as const;
 const tau = Math.PI * 2;
@@ -29,15 +23,21 @@ export function createForest() {
     const map=new T.CanvasTexture(ctx.canvas); map.colorSpace=T.SRGBColorSpace;return map;
   };
   // Paint forked tracks and moss in world coordinates, shared with the undergrowth mask.
+  const segments=trails.flatMap(g=>g.road.slice(1).map(([x,z],i)=>{
+    const [u,v]=g.road[i],dx=x-u,dz=z-v;
+    return {u,v,dx,dz,inv:1/(dx*dx+dz*dz)};
+  }));
   function path(x:number,z:number){
-    const radius=Math.hypot(x,z-2);
-    let d=Math.min(radius-2.4,Math.abs(radius-35+1.4*Math.sin(x*.18))-.96);
+    const radius=Math.sqrt(x*x+(z-2)**2);
+    let d=Math.min(radius-5.3,Math.abs(radius-42+1.4*Math.sin(x*.18))-.96);
     if(z>3)d=Math.min(d,Math.abs(x-2*Math.sin((z-3)*.17))-.86);
-    for(const g of trails){
-      d=Math.min(d,Math.hypot(x-g.x,z-g.z-1.6)-2.5);
-      const dz=g.z-2, t=T.MathUtils.clamp((x*g.x+(z-2)*dz)/(g.x*g.x+dz*dz),0,1);
-      d=Math.min(d,Math.hypot(x-t*g.x,z-2-t*dz)-1.22);
+    for(const g of trails)d=Math.min(d,Math.sqrt((x-g.x)**2+(z-g.z-1.6)**2)-2.5);
+    let best=1e6;
+    for(const {u,v,dx,dz,inv} of segments){
+      const t=T.MathUtils.clamp(((x-u)*dx+(z-v)*dz)*inv,0,1);
+      best=Math.min(best,(x-u-t*dx)**2+(z-v-t*dz)**2);
     }
+    d=Math.min(d,Math.sqrt(best)-1.3);
     return d+0.18*Math.sin(x*3+z)+0.13*Math.cos(z*4);
   }
   const soil=canvas(1536,1536), pixels=soil.createImageData(1536,1536);
@@ -51,7 +51,7 @@ export function createForest() {
   soil.translate(768,768);soil.scale(11,11);
   for(let i=0;i<46000;i++){
     soil.fillStyle=['#cf8b484a','#1a181982','#c0ab8155','#452b2099'][i%4];
-    soil.fillRect(range(55),range(55),rand()*.16,.05);
+    soil.fillRect(range(66),range(66),rand()*.16,.05);
   }
   function shade(x:number,z:number,r:number){
     const g=soil.createRadialGradient(x,z,0,x,z,r);
@@ -94,7 +94,7 @@ export function createForest() {
     const base=V(x,-.35,z), mid=V(x+range(.45),h*.39,z+range(.4)),top=V(x+range(1),h,z);
     const bark=rand()<.5?0x362a28:0x493834;
     limb(base,mid,h*.135,bark);limb(mid,top,h*.09,bark);shade(x,z,2.4);
-    if(Math.hypot(x,z)<55)solids.push({x,z,radius:h*.056});
+    if(Math.hypot(x,z)<66)solids.push({x,z,radius:h*.056});
     for(let i=0;i<6;i++){
       const a=i*2.4,dx=Math.sin(a),dz=Math.cos(a);
       limb(V(x,.88,z),V(x+dx*1.6,-.15,z+dz*1.6),.42,bark);
@@ -109,14 +109,14 @@ export function createForest() {
     current=undefined;
   }
   for(let i=0;i<230;i++){
-    const a=rand()*tau,r=54.2+rand()*7,x=Math.sin(a)*r,z=Math.cos(a)*r;
+    const a=rand()*tau,r=65.2+rand()*7,x=Math.sin(a)*r,z=Math.cos(a)*r;
     tree(x,z,6+rand()*7);
   }
   for(const s of [-1,1]){
-    tree(s*5,-7.2,8);tree(s*12.7,-1,9);tree(s*7,4.8,7.2);
-    for(let i=0;i<250;i++){
-      const tx=s*(2+rand()*50),tz=range(53);
-      if(Math.hypot(tx,tz)>53 || path(tx,tz)<2 || (Math.abs(tx)<4 && tz>0 && tz<13) ||
+    tree(s*6,-8.8,8);tree(s*12.7,-1,9);tree(s*9,6.8,7.2);
+    for(let i=0;i<350;i++){
+      const tx=s*(2+rand()*62),tz=range(64);
+      if(Math.hypot(tx,tz)>64 || path(tx,tz)<2 || (Math.abs(tx)<4 && tz>0 && tz<13) ||
         solids.some(o=>Math.hypot(tx-o.x,tz-o.z)<3) ||
         trails.some(g=>Math.hypot(tx-g.x,tz-g.z)<5))continue;
       tree(tx,tz,6+rand()*5);
@@ -127,13 +127,6 @@ export function createForest() {
       solids.push({x:px,z:pz,radius:.52});
       for(let k=0;k<2+j%4;k++)add('box',0x696b60,px,k*.58+.29,pz,1.15,.56,1.15,j*.7);
       add('gem',0x89e4ba,px,(2+j%4)*.58+.4,pz,.31,.8,.31,0,0,true);
-    }
-    for(let i=0;i<5;i++){
-      const x=s*(4.4+rand()*2),z=range(1.7)-.45;
-      shade(x,z,1);add('box',0x707575,x,.54,z,.64,1.3,.25,range(.5),range(.23));
-      add('box',0x313236,x,.78,z+.16,.37,.09,.07);
-      add('box',0x313236,x,.74,z+.16,.09,.54,.07);
-      solids.push({x,z,radius:.35});
     }
   }
   // Fallen shrines mark the southern and western loop.
@@ -148,9 +141,9 @@ export function createForest() {
       if(i%2===0)add('gem',0x69dac2,x,n*.52+.38,z,.28,.74,.28,0,0,true);
     }
   }
-  for(let i=0;i<23800;i++){
-    const x=range(55),z=range(55);
-    if(x*x+z*z>56*56)continue;
+  for(let i=0;i<30000;i++){
+    const x=range(66),z=range(66);
+    if(x*x+z*z>67*67)continue;
     const d=path(x,z);
     if(d<0){
       if(rand()<.18)add('rock',0x8c8070,x,.01,z,.3,.07,.23,range(3));
@@ -213,23 +206,113 @@ export function createForest() {
         add('box',0x584f4a,x,(5-i)*.075,z+.5+i*.38,2.4,.15,.4);
       }
     }
-    const sign=canvas(640,96);
-    sign.fillStyle='#061315eb';sign.beginPath();sign.roundRect(2,2,636,92,32);sign.fill();
+    const sign=canvas(640,148);
+    sign.fillStyle='#061315eb';sign.beginPath();sign.roundRect(2,2,636,144,32);sign.fill();
     sign.strokeStyle='#'+color.toString(16);sign.lineWidth=4;sign.stroke();
-    sign.fillStyle='#fff5dd';sign.font='bold 44px Georgia, serif';sign.textAlign='center';sign.fillText(g.title,320,63);
+    sign.fillStyle='#fff5dd';sign.font='bold 44px Georgia, serif';sign.textAlign='center';sign.fillText(g.title,320,61);sign.fillStyle='#'+color.toString(16);sign.fillText(g.grade,320,119);
     const label=new T.Sprite(new T.SpriteMaterial({map:texture(sign),depthWrite:false,depthTest:false}));
-    labels.push(label);label.renderOrder=4; label.scale.set(5.2,.78,1);label.position.set(x,floor===3?3.9:5.2,z+.8);root.add(label);
+    labels.push(label);label.renderOrder=4; label.scale.set(6.2,1.43,1);label.position.set(x,floor===3?3.9:5.2,z+.8);root.add(label);
+  }
+  // Seated figures use the same instanced geometry as the woods.
+  for(const n of residents){
+    const a=Math.atan2(camp.x-n.x,camp.z-n.z),cs=Math.cos(a),sn=Math.sin(a);
+    const point=(u:number,y:number,v:number)=>V(n.x+u*cs+v*sn,y,n.z+v*cs-u*sn);
+    function part(shape:Shape,c:number,u:number,y:number,v:number,w:number,h:number,d:number){
+      const p=point(u,y,v);add(shape,c,p.x,y,p.z,w,h,d,a);
+    }
+    const skin=0xd69969, boot=0x34241e,smith=n.id==='smith',hunter=n.id==='hunter';
+    shade(n.x,n.z,1.3);
+    solids.push({x:n.x,z:n.z,radius:.56});
+    limb(point(-.73,.26,0),point(.73,.26,0),.62,0x563925);
+    part('log',n.cloth,0,.91,0,smith?.9:.73,.9,.66);
+    part('rock',n.cloth,0,1.25,0,smith?1.06:.86,.56,.64);
+    part('log',boot,0,.82,0,.83,.14,.67);
+    part('box',0xedb253,0,.82,.33,.15,.12,.07);
+    part('rock',skin,0,1.58,.08,.56,.64,.54);
+    part('rock',hunter?0x344829:smith?0x572a20:0x55231a,0,1.7,-.02,.68,.67,.61);
+    if(hunter)part('spike',0x465b34,0,1.98,-.12,.69,.48,.64);
+    if(!smith)part('log',0xd1a253,0,1.79,0,.68,.08,.68);
+    if(smith)part('box',0x522d22,0,1.1,.29,.45,.51,.07);
+    if(n.id!=='merchant')part('rock',hunter?0xaaa18b:0x77371e,0,1.4,.28,.46,.5,.31);
+    for(const s of [-1,1]){
+      part('box',0x241815,s*.102,1.62,.322,.061,.045,.04);
+      const knee=point(s*.32,.56,.53),elbow=point(s*.49,.89,.24);
+      limb(point(s*.16,.58,.02),knee,.32,0x39333b);
+      limb(knee,point(s*.35,.14,.61),.27,boot);
+      part('box',boot,s*.35,.12,.69,.235,.2,.39);
+      limb(point(s*.34,1.29,0),elbow,smith?.36:.29,smith?skin:n.cloth);
+      limb(elbow,point(s*.26,.76,.53),.23,smith?boot:n.cloth);
+      part('rock',skin,s*.24,.76,.55,.21,.23,.22);
+    }
+    if(smith){
+      limb(point(-.36,.74,.57),point(.55,.78,.57),.085);
+      part('box',0x798692,.51,.8,.57,.27,.39,.25);
+    }else if(hunter){
+      part('box',0xe8c98c,0,.8,.56,.49,.034,.32);
+      for(const s of [-1,1])part('log',0xffda92,s*.25,.82,.56,.08,.42,.08);
+    }else part('rock',0xc58a41,0,.78,.51,.36,.33,.32);
+    const badge=canvas(384,88);
+    badge.fillStyle='#140f0bd9';badge.beginPath();badge.roundRect(2,2,380,84,28);badge.fill();
+    badge.strokeStyle='#c39855';badge.lineWidth=3;badge.stroke();
+    badge.font='bold 54px Georgia, serif';badge.fillStyle='#ffe2ab';badge.textAlign='center';
+    badge.fillText(n.role,192,62);
+    const label=new T.Sprite(new T.SpriteMaterial({map:texture(badge),depthWrite:false}));
+    label.position.set(n.x,n.id==='hunter'?2.98:2.52,n.z);label.scale.set(2.85,.65,1);label.userData.camp=true;
+    labels.push(label);root.add(label);
+  }
+  for(const s of [-1,1]){
+    const cx=s*5.2,cz=1.1,cloth=s<0?0x28645e:0x873828;
+    shade(cx,cz,2.4);solids.push({x:cx,z:cz,radius:1.42});
+    for(const side of [-1,1]){
+      add('box',cloth,cx+side*.77,1.18,cz,.09,2.87,3.3,0,side*.57);
+      limb(V(cx+side*1.56,0,cz+1.66),V(cx,2.47,cz+1.66),.12,0xc79962);
+      add('box',0xd7ac66,cx+side*.77,1.18,cz+1.58,.11,2.9,.12,0,side*.57);
+    }
+    limb(V(cx,2.39,cz-1.82),V(cx,2.39,cz+1.93),.13);
+    add('box',0x322827,cx,.6,cz-.85,1.5,1.2,.6);
+    add('log',0x553623,cx,.35,3.58,1.03,.72,1.03);
+    solids.push({x:cx,z:3.58,radius:.48});
+    if(s>0){
+      add('box',0x464657,cx,.84,3.58,.55,.46,.49);
+      add('box',0x85909c,cx,1.11,3.58,1.19,.21,.51);
+      limb(V(cx+.85,1.1,3.58),V(cx+.53,1.1,3.58),.32,0x85909c);
+    }else for(let j=0;j<3;j++){
+      add('rock',[0xda3431,0x42cbb2,0xec992f][j],cx+j*.26-.26,.87,3.58,.26,.33,.26,0,0,true);
+      add('log',0xc09a64,cx+j*.26-.26,1.05,3.58,.11,.14,.11);
+    }
   }
   const {x,z}=camp;shade(x,z,2);solids.push({x,z,radius:.8});
   const fire={x,y:1.6,z,baseIntensity:25};
-  const flames:T.Mesh[]=[];
   for(let j=0;j<13;j++){
     const a=j*tau/13;
     add('rock',0x70635b,x+Math.cos(a),.12,z+Math.sin(a),.63,.43,.58,a);
-    limb(V(x+Math.cos(a)*.87,.13,z+Math.sin(a)*.87),V(x,.66,z),.22);
-    const f=new T.Mesh(shapes.spike,new T.MeshBasicMaterial({color:j%2?0xff7319:0xffdd73}));
-    f.position.set(x+.38*Math.cos(a),.7,z+.38*Math.sin(a));f.rotation.set(.3*Math.sin(-a),0,.3*Math.cos(a));
-    root.add(f);flames.push(f);
+    limb(V(x+Math.cos(a)*.87,.13,z+Math.sin(a)*.87),V(x,.58,z),.22,0x442322);
+    add('rock',j%2?0xff5721:0xdd3010,x+.53*Math.cos(a),.26,z+.53*Math.sin(a),.26,.16,.29,a,0,true);
+  }
+  // Two crossed sheets with separate scrolling tongues, hot cores and a translucent fringe.
+  const flameMat=new T.ShaderMaterial({
+    transparent:true,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,
+    uniforms:{time:{value:0}},
+    vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec2 v;uniform float time;
+    void main(){
+      float y=v.y,t=time*4.;
+      float x=(v.x-.5)*2.+y*(.13*sin(8.*y-t)+.1*sin(14.*y-t*1.6));
+      float f=-1.;
+      for(int i=-2;i<=2;i++){
+        float k=float(i);
+        float h=.77-.16*abs(k)+.11*sin(t*1.6+4.*k)+.07*sin(t*2.7+k);
+        float u=x-k*.25*(1.-y)+.085*sin(k*7.+y*11.-t);
+        f=max(f,1.-abs(u)*3.9-pow(y/h,1.45));
+      }
+      vec3 c=mix(vec3(1.,.092,.005),vec3(1.7,1.08,.24),smoothstep(.15,.83,f));
+      gl_FragColor=vec4(c,smoothstep(-.25,.43,f)*smoothstep(0.,.09,y)*(1.-smoothstep(.8,1.,y))*(1.-smoothstep(.39,.5,abs(v.x-.5)))*.85);
+    }`
+  });
+  const sheet=new T.PlaneGeometry(2.12,2.34);
+  for(const a of [-.56,.86]){
+    const flame=new T.Mesh(sheet,flameMat);flame.position.set(x,1.43,z);
+    flame.rotation.y=a;root.add(flame);
   }
   const ember=glow(x,1,z,4.8,0xff8225,.7);
   const hiddenMatrix=new T.Matrix4().makeScale(0,0,0);
@@ -250,7 +333,7 @@ export function createForest() {
   dust.frustumCulled=false;root.add(dust);
   const mist=Array.from({length:30},(_,i)=>glow(range(52),.62,range(52),9,0x7cc9d5,.13));
   function update(t:number,px:number,pz:number,camera:T.Vector3){
-    for(const label of labels)label.visible=Math.hypot(label.position.x-px,label.position.z-pz)<25;
+    for(const label of labels)label.visible=Math.hypot(label.position.x-px,label.position.z-pz)<(label.userData.camp?9:25);
     for(const mesh of patches){
       const sphere=mesh.boundingSphere!;
       const dist=Math.hypot(sphere.center.x-px,sphere.center.z-pz);
@@ -267,11 +350,11 @@ export function createForest() {
       }
     }
     fire.baseIntensity=25+Math.sin(t*13)*3+Math.sin(t*9)*3;
-    ember.material.opacity=fire.baseIntensity/36;
-    flames.forEach((f,i)=>f.scale.set(.49,1.44+.66*Math.sin(i*37+t*9),.49));
+    ember.material.opacity=fire.baseIntensity/49;
+    flameMat.uniforms.time.value=t;
     mist.forEach((m,i)=>{m.position.x=px+23*Math.sin(i*41+t*.04);m.position.z=pz+18*Math.sin(i*7+t*.055);m.scale.y=1.6;});
     for(let i=0;i<180;i++){
-      const phase=t*.53+i*31;
+      const phase=t*(.43+.03*(i%7))+i*31.618;
       if(i<32)attr.setXYZ(i,x+.44*Math.sin(phase*3),.6+3*(phase%1),z+.43*Math.cos(i));
       else attr.setXYZ(i,px+T.MathUtils.euclideanModulo(i*37.41-px,44)-22+Math.cos(phase),1.25+.94*Math.sin(phase*2),pz+T.MathUtils.euclideanModulo(i*i*13.53-pz,44)-22+Math.sin(phase));
     }

@@ -160,6 +160,7 @@ export interface ItemStats {
 }
 
 export interface LootItem {
+  tempered?: boolean;
   id: string;
   name: string;
   slot: ItemSlot;
@@ -439,6 +440,7 @@ export interface HudSnapshot {
   nearbyLoot: NearbyLootPrompt | null;
   nearbyChest: NearbyChestPrompt | null;
   nearbyAltar: NearbyAltarPrompt | null;
+  huntKills: number | null;
   forestAction: string | null;
   nearPortal: boolean;
   inventory: LootItem[];

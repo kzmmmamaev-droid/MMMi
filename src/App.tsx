@@ -1,3 +1,5 @@
+import {CampDialog} from './components/CampDialog';
+import type {Resident} from './game/camp';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DeathOverlay } from './components/DeathOverlay';
 import { GameHUD } from './components/GameHUD';
@@ -29,6 +31,7 @@ export default function App() {
   const [floatingDamages, setFloatingDamages] = useState<FloatingDamageEvent[]>([]);
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const [mapModalOpen, setMapModalOpen] = useState(false);
+  const [npc,setNpc]=useState<Resident>();
   const [manualPause, setManualPause] = useState(false);
   const [muted, setMuted] = useState(false);
 
@@ -128,10 +131,19 @@ export default function App() {
     };
   }, [selectedClass]);
 
+  const interact=useCallback(()=>{
+    const resident=engineRef.current?.pickupNearestLoot();
+    if(!resident)return;
+    keysPressed.current.clear();
+    joyMove.current={x:0,y:0};
+    syncCombinedMovement();
+    setNpc(resident);
+  },[syncCombinedMovement]);
+
   // Pause engine when Inventory, Map loader, or Pause menu is open
   useEffect(() => {
-    engineRef.current?.setPaused(inventoryOpen || mapModalOpen || manualPause);
-  }, [inventoryOpen, mapModalOpen, manualPause]);
+    engineRef.current?.setPaused(!!npc || inventoryOpen || mapModalOpen || manualPause);
+  }, [inventoryOpen, mapModalOpen, manualPause,npc]);
 
   // Desktop keyboard bindings
   useEffect(() => {
@@ -144,6 +156,10 @@ export default function App() {
         return;
       }
 
+      if(npc){
+        if(e.code==='Escape')setNpc(undefined);
+        return;
+      }
       if (e.repeat) {
         return;
       }
@@ -176,7 +192,7 @@ export default function App() {
           break;
         case 'KeyE':
         case 'KeyF':
-          engineRef.current?.pickupNearestLoot();
+          interact();
           break;
         case 'KeyI':
         case 'Tab':
@@ -233,7 +249,7 @@ export default function App() {
       window.removeEventListener('pointerup', onPointerUpGlobal);
       window.removeEventListener('blur', onBlur);
     };
-  }, [selectedClass, inventoryOpen, mapModalOpen, syncCombinedMovement]);
+  }, [selectedClass, inventoryOpen, mapModalOpen, syncCombinedMovement,npc,interact]);
 
   const handleJoystickMove = useCallback(
     (x: number, y: number) => {
@@ -429,7 +445,7 @@ export default function App() {
           onSkill={(slot) => engineRef.current?.triggerSkill(slot)}
           onDash={() => engineRef.current?.triggerDash()}
           onPotion={() => engineRef.current?.usePotion()}
-          onPickup={() => engineRef.current?.pickupNearestLoot()}
+          onPickup={interact}
           onDescend={() => engineRef.current?.descendNextFloor()}
           onToggleInventory={() => {
             setMapModalOpen(false);
@@ -449,6 +465,8 @@ export default function App() {
         />
       )}
 
+      {hud && npc && <CampDialog npc={npc} hud={hud} close={()=>setNpc(undefined)}
+        act={id=>engineRef.current?.campAction(id)??''}/>}
       {hud && inventoryOpen && (
         <InventoryModal
           hud={hud}

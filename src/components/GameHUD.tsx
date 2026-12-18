@@ -1,3 +1,4 @@
+import {trails,forestRadius,hunt} from '../game/camp';
 import React, { useRef, useState } from 'react';
 import {
   Backpack,
@@ -197,6 +198,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               Враги: {hud.floorInfo.enemiesRemaining}
             </span>
           </div>
+          {hud.huntKills!==null&&<div className="text-xs text-amber-200 pt-1">
+            {hud.huntKills===hunt.goal?'Вернитесь к Радану':'Охота · '+hud.huntKills+'/'+hunt.goal}
+          </div>}
         </div>
 
         {/* Top-Center: Transient Banner */}
@@ -297,8 +301,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 strokeWidth="0.04"
               />
               {forest && <circle cx="0" cy=".04" r=".65" fill="none" stroke="#997a55" strokeWidth=".018" strokeDasharray=".04 .04" />}
-              {forest && hud.minimap.map((dot,i)=>dot.kind==='portal' &&
-                <path key={i} d={`M0 .04 L${dot.x} ${dot.z}`} stroke="#a79976" strokeWidth=".033" strokeDasharray=".05 .04" />)}
+              {forest && trails.map(g=><polyline key={g.floor} fill="none"
+                points={g.road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}
+                stroke={'#'+g.color.toString(16)} strokeWidth=".031" strokeDasharray=".055 .03" />)}
               {floorRects.map((w, idx) => (
                 <rect
                   key={`mf_${idx}`}
@@ -398,7 +403,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
       {/* CONTEXTUAL LOOT / CHEST / ALTAR / PORTAL PROMPT */}
       {(hud.nearbyLoot || hud.nearbyChest || hud.nearbyAltar || hud.nearPortal || hud.forestAction) && (
-        <div className={`pointer-events-auto absolute left-1/2 -translate-x-1/2 w-max [&_span]:whitespace-normal [&_button]:max-w-[88vw] sm:[&_button]:max-w-[42vw] bottom-[38%] max-sm:bottom-[40%]`}>
+        <div className={`pointer-events-auto absolute left-1/2 -translate-x-1/2 w-max [&_span]:whitespace-normal [&_button]:max-w-[88vw] sm:[&_button]:max-w-[42vw] ${hud.forestAction?'bottom-[17%]':'bottom-[38%] max-sm:bottom-[40%]'}`}>
           {hud.forestAction ? (
             <button type="button" onClick={onPickup} className="rounded-xl border border-amber-400/70 bg-stone-950/95 px-4 py-3 text-sm text-amber-100 font-bold shadow-lg">
               {hud.forestAction} <span className="opacity-60">(E)</span>

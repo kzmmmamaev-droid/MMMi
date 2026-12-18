@@ -1,6 +1,7 @@
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
-import {camp, createForest, forestRadius, makeStairs, trails, woodlandPacks} from './forest';
+import {camp,forestRadius,trails,residents,hunt,offers,type Offer,type Resident} from './camp';
+import {createForest,makeStairs,woodlandPacks} from './forest';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
@@ -235,6 +236,7 @@ interface AltarEntity {
 }
 
 interface EnemyEntity {
+  patrol:{x:number,z:number,walk:boolean,timer:number,heading:number};
   id: number;
   kind: EnemyKind;
   name: string;
@@ -484,6 +486,8 @@ export class DungeonEngine {
   private stairs: ReturnType<typeof makeStairs> | null = null;
   private forest?: ReturnType<typeof createForest>;
   private route = trails[0];
+  private get difficulty(){return this.floor && !this.loadedCustomMap ? this.route.factor : 1;}
+  private get rewardScale(){return 1+Math.max(0,this.difficulty-.88)*(this.floor && !this.loadedCustomMap ? .9 : 0);}
   private savedLight = {fog: ENVIRONMENT_PRESETS.crypt.defaultFog, exposure: ENVIRONMENT_PRESETS.crypt.defaultExposure};
   private obstacles: ObstacleCircle[] = [];
   private wallBoxes: WallBox[] = [];
@@ -845,8 +849,8 @@ export class DungeonEngine {
       this.keyLight.intensity = 1.21;
       this.rimLight.color.setHex(0x6bbfee);
       this.rimLight.intensity = .89;
-      this.playerX = returning ? this.route.x : 0;
-      this.playerZ = returning ? this.route.z+3.1 : 5;
+      this.playerX = returning ? this.route.x : .7;
+      this.playerZ = returning ? this.route.z+3.1 : 5.6;
       const species = ['spider','goblin','wolf'] as const;
       woodlandPacks.forEach(([x,z],i)=>{
         for(const side of [-1,1]){
@@ -859,7 +863,7 @@ export class DungeonEngine {
       this.heroActor.root.position.set(this.playerX,0,this.playerZ);
       this.heroActor.root.rotation.y = this.playerYaw;
       this.updateCamera(1);
-      this.showBanner(returning ? 'Вы снова в лесу · '+this.route.title : 'В лесу бродят стаи · У костра безопасно', 3.2);
+      this.showBanner(returning ? 'Вы снова в лесу · '+this.route.title : 'Лагерь у трёх троп · Подойдите к следопыту', 3.2);
       return;
     }
     const plan = this.route.plans[floorNum-1];
@@ -1452,16 +1456,17 @@ export class DungeonEngine {
       : baseStats.name;
 
     const maxHp = Math.round(
-      baseStats.hp *
+      baseStats.hp * this.difficulty *
         floorScale *
         (isElite && !isBoss ? 1.25 : 1) *
         (isBoss ? tierHpMult * miniBossHpMult : 1)
     );
     const dmg = Math.round(
-      baseStats.dmg * (1 + (floorNum - 1) * 0.24) * (isBoss ? tierDmgMult * miniBossDmgMult : 1)
+      baseStats.dmg * this.difficulty * (1 + (floorNum - 1) * 0.24) * (isBoss ? tierDmgMult * miniBossDmgMult : 1)
     );
 
     const enemy: EnemyEntity = {
+      patrol:{x,z,walk:false,timer:Math.random()*2,heading:0},
       id: this.nextEntityId++,
       kind,
       name,
@@ -1497,7 +1502,7 @@ export class DungeonEngine {
       attackAnimTimer: 0,
       moveBlend: 0,
       telegraphRing,
-      xpValue: Math.round(baseStats.xp * floorScale * (isMiniBoss ? 0.65 : isBoss ? tierHpMult : 1)),
+      xpValue: Math.round(baseStats.xp * this.rewardScale * floorScale * (isMiniBoss ? 0.65 : isBoss ? tierHpMult : 1)),
       isElite,
       isBoss,
       isMiniBoss,
@@ -2429,9 +2434,56 @@ export class DungeonEngine {
     this.pushHudSnapshot();
   }
 
-  public pickupNearestLoot(): void {
+  private huntStart:number|null=null;
+  private get huntKills(){
+    return this.huntStart===null ? null : Math.min(hunt.goal,this.kills-this.huntStart);
+  }
+  private nearResident(){
+    if(this.floor)return;
+    return residents.find(n=>Math.hypot(n.x-this.playerX,n.z-this.playerZ)<1.94);
+  }
+
+  public campAction(id:Offer):string {
+    const offer=offers[id];
+    if(this.isDead || this.nearResident()?.id!==offer.npc)return 'Подойдите ближе.';
+    if(this.gold<offer.cost)return 'Не хватает золота.';
+    let message='';
+    if(id==='quest'){
+      if(this.huntStart===null){
+        this.huntStart=this.kills;
+        message='Задание принято. Удачной охоты!';
+      }else if(this.huntKills===hunt.goal){
+        this.huntStart=null;
+        this.gold+=hunt.reward;
+        message='Награда получена · +'+hunt.reward+' золота';
+      }else return 'Охота ещё не окончена.';
+    }else if(id==='potion'){
+      if(this.potions>=this.maxPotions)return 'Пояс заполнен.';
+      this.potions++;
+      message='Зелье добавлено в пояс.';
+    }else if(id==='ring'){
+      this.inventory.unshift({id:'watch_'+(++this.nextEntityId),name:offer.title,slot:'ring',
+        iconId:'ring_iron_signet',material:'dark_steel',rarity:'magic',level:1,
+        stats:{maxHp:20},value:18,flavor:'На ободке выгравированы три лесные тропы.'});
+      message='Перстень в рюкзаке. Наденьте его для прибавки здоровья.';
+    }else{
+      const weapon=this.equipped.weapon;
+      if(!weapon || weapon.tempered)return 'Нужно надеть незакалённое оружие.';
+      const stat=(weapon.stats.magicDamage??0)>(weapon.stats.damage??0)?'magicDamage':'damage';
+      this.equipped.weapon={...weapon,tempered:true,name:weapon.name+' ✦',
+        stats:{...weapon.stats,[stat]:(weapon.stats[stat]??0)+4}};
+      message=stat==='damage'?'Физический урон +4':'Магический урон +4';
+    }
+    this.gold-=offer.cost;
+    this.pushHudSnapshot();
+    return message;
+  }
+
+  public pickupNearestLoot(): Resident | undefined {
     if (this.isPaused || this.isDead) return;
     if (!this.floor && !this.drops.some(d=>d.item && Math.hypot(d.x-this.playerX,d.z-this.playerZ)<3.8)) {
+      const npc=this.nearResident();
+      if(npc)return npc;
       const g = this.nearTrail();
       if (g) {
         this.route = g;
@@ -2659,6 +2711,7 @@ export class DungeonEngine {
     this.gold = 0;
     this.potions = 3;
     this.kills = 0;
+    this.huntStart=null;
     this.statPoints = 0;
     this.skillPoints = 0;
     this.skillLevels = { skill1: 1, skill2: 1, skill3: 1, skill4: 1 };
@@ -2833,6 +2886,7 @@ export class DungeonEngine {
     e.dead = true;
     e.deathTimer = 0.45;
     this.kills++;
+    if(this.huntStart!==null && this.kills-this.huntStart===hunt.goal)this.showBanner("Охота окончена · Вернитесь к Радану",3);
     if (e.telegraphRing) {
       this.levelGroup.remove(e.telegraphRing);
     }
@@ -2853,7 +2907,7 @@ export class DungeonEngine {
     this.spawnGoldDrop(
       e.x,
       e.z,
-      Math.round((8 + this.floor * 5) * (e.isBoss && !e.isMiniBoss ? 8 : e.isMiniBoss ? 4 : e.isElite ? 2 : 1))
+      Math.round(this.rewardScale * (8 + this.floor * 5) * (e.isBoss && !e.isMiniBoss ? 8 : e.isMiniBoss ? 4 : e.isElite ? 2 : 1))
     );
 
     const isMainBoss = e.isBoss && !e.isMiniBoss;
@@ -3834,6 +3888,35 @@ export class DungeonEngine {
     }
   }
 
+  // Short, staggered walks around the spawn. The combat AI always takes priority.
+  private wander(e:EnemyEntity,dt:number,slow:number){
+    const p=e.patrol;
+    p.timer-=dt;
+    if(p.timer<=0){
+      p.walk=!p.walk;
+      p.timer=p.walk?1.6+Math.random()*1.8:1+Math.random()*2.5;
+      const dx=p.x-e.x,dz=p.z-e.z;
+      p.heading=dx*dx+dz*dz>3.24?Math.atan2(dx,dz)+(Math.random()-.5)*.8:Math.random()*Math.PI*2;
+    }
+    if(!p.walk)return false;
+    const turn=p.heading-e.yaw;
+    e.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-5*dt));
+    e.actor.root.rotation.y=e.yaw;
+    if(Math.cos(turn)<.55)return false;
+    const x=e.x,z=e.z,step=dt*slow*Math.min(.86,e.speed*.34);
+    e.x+=Math.sin(e.yaw)*step;
+    e.z+=Math.cos(e.yaw)*step;
+    const blocked=this.constrainToArena(e) ||
+      (!this.floor && (Math.hypot(e.x-camp.x,e.z-camp.z)<7 ||
+        trails.some(g=>Math.hypot(e.x-g.x,e.z-g.z)<4.6))) ||
+      this.enemies.some(o=>o!==e&&!o.dead&&(o.x-e.x)**2+(o.z-e.z)**2<(o.radius+e.radius)**2);
+    if(blocked){
+      e.x=x;e.z=z;p.timer=0;
+      return false;
+    }
+    return true;
+  }
+
   private updateEnemies(dt: number, elapsed: number): void {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -4164,12 +4247,16 @@ export class DungeonEngine {
         }
       }
 
+      const roaming=!canAggro && !isChasingMove && !e.isWindingUp && !e.isBoss &&
+        e.attackAnimTimer<=0 && e.alertTimer<=0 && !this.loadedCustomMap &&
+        this.wander(e,dt,slowMoveMul);
       // Smoothly blend procedural locomotion, articulated knees, jumps, wingbeats, and 3-phase attack arcs
-      e.moveBlend = THREE.MathUtils.damp(e.moveBlend, isChasingMove ? 1 : 0, 10, dt);
+      e.moveBlend = THREE.MathUtils.damp(e.moveBlend, isChasingMove ? 1 : roaming ? .46 : 0, 10, dt);
       const isJumping = e.jumpTimer > 0;
       const jumpProg = isJumping ? 1 - e.jumpTimer / Math.max(0.05, e.jumpDuration) : 0;
       const jumpArcY = isJumping ? Math.sin(jumpProg * Math.PI) * e.jumpHeight : 0;
 
+      if(roaming)e.walkPhase+=dt*3.65*slowMoveMul;
       if (isChasingMove) {
         const cadenceScale =
           e.kind === 'spider'
@@ -4971,7 +5058,9 @@ export class DungeonEngine {
       nearbyLoot,
       nearbyChest,
       nearbyAltar,
-      forestAction: this.floor || nearbyLoot ? null : (trail ? 'Войти · '+trail.title : null) ??
+      huntKills:this.huntKills,
+      forestAction: this.floor || nearbyLoot ? null : this.nearResident()?.role ??
+        (trail ? trail.title+' · '+trail.grade : null) ??
         (Math.hypot(camp.x-this.playerX,camp.z-this.playerZ)<3 ? 'Отдохнуть у костра' : null),
       nearPortal,
       inventory: [...this.inventory],
