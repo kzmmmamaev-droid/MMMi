@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 concurrency:
@@ -32,5 +33,23 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
+      # Branch-based Pages also publishes the source tree. Let that run
+      # finish first. With Actions as the Pages source this check is a no-op.
+      - name: Wait for the default Pages deployment
+        if: github.event_name == 'push'
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in {1..100}; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=dynamic" \
+              --jq '[.workflow_runs[] | select(.name == "pages build and deployment")][0].status // "absent"')
+            echo "Branch deployment: $state"
+            if [[ "$state" == completed || ( "$state" == absent && "$attempt" -ge 3 ) ]]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
       - id: deploy
         uses: actions/deploy-pages@v5
