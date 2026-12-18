@@ -1,0 +1,286 @@
+import * as T from 'three';
+
+export const trails = [
+  { x: -17, z: -10, floor: 1, plans: [1,2,5], title: 'Склеп Серого Камня', color: 0x62f5d0 },
+  { x: 0, z: -22, floor: 3, plans: [3,6,7], title: 'Базальтовые Копи', color: 0xff9948 },
+  { x: 17, z: -10, floor: 4, plans: [4,8,10], title: 'Мшистые Руины', color: 0xd09aff },
+];
+export const forestRadius=27;
+export const camp = {x:-2,z:2};
+const tau = Math.PI * 2;
+const V = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
+
+export function createForest() {
+  const root = new T.Group();
+  const solids: {x:number,z:number,radius:number}[] = [];
+  let seed = 375;
+  const rand = () => (seed = Math.imul(seed,1664525)+1013904223 >>> 0) / 4294967296;
+  const range = (n:number) => (rand()*2-1)*n;
+  const canvas = (w:number,h:number) => {
+    const c=document.createElement('canvas'); c.width=w; c.height=h;
+    return c.getContext('2d')!;
+  };
+  const texture=(ctx:CanvasRenderingContext2D)=>{
+    const map=new T.CanvasTexture(ctx.canvas); map.colorSpace=T.SRGBColorSpace;return map;
+  };
+  // Paint forked tracks and moss in world coordinates, shared with the undergrowth mask.
+  function path(x:number,z:number){
+    let d=Math.hypot(x,z-2)-2.4;
+    for(const g of trails){
+      d=Math.min(d,Math.hypot(x-g.x,z-g.z-1.6)-2.5);
+      const dz=g.z-2, t=T.MathUtils.clamp((x*g.x+(z-2)*dz)/(g.x*g.x+dz*dz),0,1);
+      d=Math.min(d,Math.hypot(x-t*g.x,z-2-t*dz)-1.22);
+    }
+    return d+0.18*Math.sin(x*3+z)+0.13*Math.cos(z*4);
+  }
+  const soil=canvas(1024,1024), pixels=soil.createImageData(1024,1024);
+  for(let i=0;i<1024*1024;i++){
+    const x=((i%1024)-512)/14,z=((i>>10)-512)/14;
+    const n=range(16)+7*Math.cos(x*3+z)*Math.sin(z*4)+6*Math.sin(x*13+z*2)*Math.cos(z*9);
+    const dirt=T.MathUtils.clamp(0.55-path(x,z)+range(.42),0,1);
+    pixels.data.set([39+n+83*dirt,64+n+30*dirt,48+n+26*dirt,255],i*4);
+  }
+  soil.putImageData(pixels,0,0);
+  soil.translate(512,512);soil.scale(14,14);
+  for(let i=0;i<18000;i++){
+    soil.fillStyle=['#cf8b484a','#1a181982','#c0ab8155','#452b2099'][i%4];
+    soil.fillRect(range(28),range(28),rand()*.16,.05);
+  }
+  function shade(x:number,z:number,r:number){
+    const g=soil.createRadialGradient(x,z,0,x,z,r);
+    g.addColorStop(0,'#000508ed');g.addColorStop(1,'#02060800');
+    soil.fillStyle=g;soil.fillRect(x-r,z-r,2*r,2*r);
+  }
+  const shapes={
+    log:new T.CylinderGeometry(.34,.55,1,7),
+    rock:new T.DodecahedronGeometry(.5),
+    box:new T.BoxGeometry(),
+    spike:new T.ConeGeometry(.5,1,5),
+    gem:new T.OctahedronGeometry(.5),
+  };
+  type Shape=keyof typeof shapes;
+  const batches=new Map<string,{geo:T.BufferGeometry,light:boolean,items:[T.Matrix4,T.Color][]}>();
+  type Grove = {x:number,z:number,hidden:boolean,parts:{mesh:T.InstancedMesh,index:number,original:T.Matrix4}[]};
+  const grove:Grove[]=[];
+  let current:Grove|undefined;
+  const owners=new Map<T.Matrix4,Grove>();
+  const obj=new T.Object3D();
+  function add(shape:Shape,color:number,x:number,y:number,z:number,w:number,h:number,d:number,spin=0,tilt=0,light=false,dir?:T.Vector3){
+    obj.position.set(x,y,z); obj.rotation.set(0,spin,tilt,'YXZ');
+    if(dir)obj.quaternion.setFromUnitVectors(V(0,1,0),dir.normalize());
+    obj.scale.set(w,h,d);obj.updateMatrix();
+    const k=shape+light;
+    if(!batches.has(k))batches.set(k,{geo:shapes[shape],light,items:[]});
+    const mat=obj.matrix.clone();
+    if(current)owners.set(mat,current);
+    batches.get(k)!.items.push([mat,new T.Color(color)]);
+  }
+  function limb(a:T.Vector3,b:T.Vector3,w:number,tint=0x43312b){
+    const m=a.clone().lerp(b,.5);
+    add('log',tint,m.x,m.y,m.z,w,a.distanceTo(b),w,0,0,false,b.clone().sub(a));
+  }
+  // Keep the southern camera corridor clear of high branches.
+  function tree(x:number,z:number,h:number){
+    current={x,z,hidden:false,parts:[]};
+    grove.push(current);
+    const base=V(x,-.35,z), mid=V(x+range(.45),h*.39,z+range(.4)),top=V(x+range(1),h,z);
+    const bark=rand()<.5?0x362a28:0x493834;
+    limb(base,mid,h*.135,bark);limb(mid,top,h*.09,bark);shade(x,z,2.4);
+    if(Math.hypot(x,z)<28)solids.push({x,z,radius:h*.056});
+    for(let i=0;i<6;i++){
+      const a=i*2.4,dx=Math.sin(a),dz=Math.cos(a);
+      limb(V(x,.88,z),V(x+dx*1.6,-.15,z+dz*1.6),.42,bark);
+      const start=mid.clone().lerp(top,i*.12);
+      const joint=start.clone().add(V(dx*1.65,.45,dz*1.65));
+      const end=joint.clone().add(V(dx*.55,1.65,dz*.55));
+      limb(start,joint,.34,bark);limb(joint,end,.22,bark);
+      limb(joint,joint.clone().add(V(dx+dz,.45,dz-dx)),.13,bark);
+      if(z<0 || Math.abs(x)>14)add('rock',i%2?0x15382e:0x254839,end.x,end.y+.7,end.z,4.1,2.8,4,a,.4);
+    }
+    if(z<0)add('rock',0x16362f,top.x,h,top.z,5,4,5);
+    current=undefined;
+  }
+  for(let i=0;i<130;i++){
+    const a=rand()*tau,r=27.2+rand()*7,x=Math.sin(a)*r,z=Math.cos(a)*r;
+    tree(x,z,6+rand()*7);
+  }
+  for(const s of [-1,1]){
+    tree(s*5,-7.2,8);tree(s*12.7,-1,9);tree(s*7,4.8,7.2);
+    for(let i=0;i<45;i++){
+      const tx=s*(2+rand()*23),tz=range(25);
+      if(Math.hypot(tx,tz)>26 || path(tx,tz)<2 || (Math.abs(tx)<4 && tz>0 && tz<13) ||
+        solids.some(o=>Math.hypot(tx-o.x,tz-o.z)<3) ||
+        trails.some(g=>Math.hypot(tx-g.x,tz-g.z)<5))continue;
+      tree(tx,tz,6+rand()*5);
+    }
+    for(let j=0;j<7;j++){
+      const px=s*8+Math.sin(j*.7)*3,pz=13+Math.cos(j*.7)*3;
+      shade(px,pz,2);
+      solids.push({x:px,z:pz,radius:.52});
+      for(let k=0;k<2+j%4;k++)add('box',0x696b60,px,k*.58+.29,pz,1.15,.56,1.15,j*.7);
+      add('gem',0x89e4ba,px,(2+j%4)*.58+.4,pz,.31,.8,.31,0,0,true);
+    }
+    for(let i=0;i<5;i++){
+      const x=s*(4.4+rand()*2),z=range(1.7)-.45;
+      shade(x,z,1);add('box',0x707575,x,.54,z,.64,1.3,.25,range(.5),range(.23));
+      add('box',0x313236,x,.78,z+.16,.37,.09,.07);
+      add('box',0x313236,x,.74,z+.16,.09,.54,.07);
+      solids.push({x,z,radius:.35});
+    }
+  }
+  for(let i=0;i<7800;i++){
+    const x=range(27),z=range(27),d=path(x,z);
+    if(d<0){
+      if(rand()<.18)add('rock',0x8c8070,x,.01,z,.3,.07,.23,range(3));
+      continue;
+    }
+    if(i%11===0){
+      const w=.15+rand()**3*1.4;
+      add('rock',i%2?0x49584a:0x595450,x,.09,z,w,w*.76,w*.87,x,range(.5));shade(x,z,w);
+    }
+    if(i%68===0){
+      for(let j=0;j<4;j++){
+        const mx=x+range(.45),mz=z+range(.45),h=.14+rand()*.24;
+        add('log',0xc2be9a,mx,h/2,mz,.08,h,.08);
+        add('rock',x<0?0x37bea2:0x9861ce,mx,h,mz,h,h*.55,h,0,.2,true);
+      }
+    }
+    for(let j=0;j<3;j++)add('spike',[0x536d35,0x32523b,0x718041][j],x,.12,z,.1,.17+rand()*.47,.065,x+j*2,.53);
+  }
+  const halo=canvas(128,128), grad=halo.createRadialGradient(64,64,0,64,64,64);
+  grad.addColorStop(0,'#fff');grad.addColorStop(.24,'#ffffff77');grad.addColorStop(1,'#ffffff00');
+  halo.fillStyle=grad;halo.fillRect(0,0,128,128);
+  const glowMap=texture(halo);
+  function glow(x:number,y:number,z:number,r:number,color:number,opacity:number){
+    const sp=new T.Sprite(new T.SpriteMaterial({map:glowMap,color,opacity,transparent:true,blending:T.AdditiveBlending,depthWrite:false}));
+    sp.position.set(x,y,z);sp.scale.set(r,r,1);root.add(sp);return sp;
+  }
+  for(const g of trails){
+    const {x,z,color,floor}=g;
+    shade(x,z,4.5);
+    solids.push({x,z:z-.85,radius:1.75});
+    for(const s of [-1,1]){
+      const px=x+s*1.65;
+      for(let i=0;i<5;i++){
+        add('box',i%2?0x56545b:0x756e65,px,i*.55+.27,z,.89,.53,1.26,range(.07));
+        if(floor===4)add('rock',0x3f703e,px+range(.35),i*.5+.5,z+.52,.8,.67,.47);
+      }
+      if(floor===3){
+        add('box',0x633f25,x+s*1.26,1.45,z+.68,.33,3,.37,0,s*.08);
+        for(let i=0;i<6;i++)add('rock',0x4c4947,px+s*(1+rand()),.45,z+range(1),2,1.7,1.8);
+        add('box',0x65594c,x+s*.59,.05,z+2,.095,.1,4);
+      }
+      add('gem',color,px,1.75,z+.75,.32,.78,.32,0,0,true);
+      glow(px,1.75,z+.8,1.9,color,.72);
+    }
+    if(floor===3){
+      add('box',0x845d39,x,3,z+.5,4.5,.57,1.3);
+      for(let j=0;j<6;j++)add('box',0x563e33,x,.02,z+j*.65,1.8,.08,.23);
+    }else{
+      for(let j=0;j<=12;j++){
+        const a=j*Math.PI/12;
+        add('box',j===6?0xa9a294:0x706966,x+1.65*Math.cos(a),2.68+1.65*Math.sin(a),z,.43,j===6?1.24:.9,1.32,0,a-Math.PI/2);
+      }
+    }
+    add('box',0x080813,x,1.39,z,2.61,2.8,.5);
+    if(floor!==3)add('log',0x080813,x,2.6,z,3.06,.48,3.06,0,0,false,V(0,0,1));
+    glow(x,1.05,z+.36,3.5,color,.63);
+    if(floor!==3){
+      for(let i=0;i<5;i++){
+        add('box',0x584f4a,x,(5-i)*.075,z+.5+i*.38,2.4,.15,.4);
+      }
+    }
+    const sign=canvas(640,96);
+    sign.fillStyle='#061315eb';sign.beginPath();sign.roundRect(2,2,636,92,32);sign.fill();
+    sign.strokeStyle='#'+color.toString(16);sign.lineWidth=4;sign.stroke();
+    sign.fillStyle='#fff5dd';sign.font='bold 44px Georgia, serif';sign.textAlign='center';sign.fillText(g.title,320,63);
+    const label=new T.Sprite(new T.SpriteMaterial({map:texture(sign),depthWrite:false,depthTest:false}));
+    label.renderOrder=4; label.scale.set(5.2,.78,1);label.position.set(x,floor===3?3.9:5.2,z+.8);root.add(label);
+  }
+  const {x,z}=camp;shade(x,z,2);solids.push({x,z,radius:.8});
+  const fire=new T.PointLight(0xff7822,26,10,1.6);fire.position.set(x,1.6,z);root.add(fire);
+  const flames:T.Mesh[]=[];
+  for(let j=0;j<13;j++){
+    const a=j*tau/13;
+    add('rock',0x70635b,x+Math.cos(a),.12,z+Math.sin(a),.63,.43,.58,a);
+    limb(V(x+Math.cos(a)*.87,.13,z+Math.sin(a)*.87),V(x,.66,z),.22);
+    const f=new T.Mesh(shapes.spike,new T.MeshBasicMaterial({color:j%2?0xff7319:0xffdd73}));
+    f.position.set(x+.38*Math.cos(a),.7,z+.38*Math.sin(a));f.rotation.set(.3*Math.sin(-a),0,.3*Math.cos(a));
+    root.add(f);flames.push(f);
+  }
+  const ember=glow(x,1,z,4.8,0xff8225,.7);
+  const hiddenMatrix=new T.Matrix4().makeScale(0,0,0);
+  for(const {geo,light,items} of batches.values()){
+    const mesh=new T.InstancedMesh(geo,light?new T.MeshBasicMaterial():new T.MeshStandardMaterial({roughness:1}),items.length);
+    items.forEach(([mat,c],i)=>{
+      owners.get(mat)?.parts.push({mesh,index:i,original:mat});
+      mesh.setMatrixAt(i,mat);mesh.setColorAt(i,c);
+    });
+    mesh.castShadow=geo!==shapes.spike&&!light;mesh.receiveShadow=true;root.add(mesh);
+  }
+  const ground=new T.Mesh(new T.PlaneGeometry(1024/14,1024/14),new T.MeshStandardMaterial({map:texture(soil)}));
+  ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;root.add(ground);
+  const motes=new Float32Array(180*3);
+  const attr=new T.BufferAttribute(motes,3);
+  const dust=new T.Points(new T.BufferGeometry().setAttribute('position',attr),new T.PointsMaterial({color:0xffdf82, size:.18,map:glowMap,blending:T.AdditiveBlending,transparent:true,depthWrite:false}));
+  dust.frustumCulled=false;root.add(dust);
+  const mist=Array.from({length:24},(_,i)=>glow(range(24),.62,range(24),9,0x7cc9d5,.13));
+  function update(t:number,px:number,pz:number,camera:T.Vector3){
+    // Hide entire foreground trees instead of letting their branches cut across the hero.
+    for(const tree of grove){
+      const hide=tree.z>pz-1.6 && tree.z<camera.z+2.8 && Math.abs(tree.x-px)<3.9;
+      if(hide===tree.hidden)continue;
+      tree.hidden=hide;
+      for(const {mesh,index,original} of tree.parts){
+        mesh.setMatrixAt(index,hide?hiddenMatrix:original);
+        mesh.instanceMatrix.needsUpdate=true;
+      }
+    }
+    fire.intensity=25+Math.sin(t*13)*3+Math.sin(t*9)*3;
+    ember.material.opacity=fire.intensity/36;
+    flames.forEach((f,i)=>f.scale.set(.49,1.44+.66*Math.sin(i*37+t*9),.49));
+    mist.forEach((m,i)=>{m.position.x=23*Math.sin(i*41+t*.04);m.scale.y=1.6;});
+    for(let i=0;i<180;i++){
+      const phase=t*.53+i*31;
+      if(i<32)attr.setXYZ(i,x+.44*Math.sin(phase*3),.6+3*(phase%1),z+.43*Math.cos(i));
+      else attr.setXYZ(i,24*Math.sin(i*21)+Math.cos(phase),1.25+.94*Math.sin(phase*2),24*Math.cos(i*13)+Math.sin(phase));
+    }
+    attr.needsUpdate=true;
+  }
+  return {root,solids,update,dispose:()=>ground.material.map?.dispose()};
+}
+
+// Steps rise toward the rear wall, terminating in a dark stairwell or a daylight exit.
+export function makeStairs(final:boolean, map:T.Texture) {
+  const group=new T.Group();
+  const stone=new T.MeshStandardMaterial({color:0xf2e5d6,roughness:.96,map});
+  const edge=new T.MeshStandardMaterial({color:0x998e81,map});
+  const lamp=new T.MeshBasicMaterial({color:0x776259});
+  const gate=new T.Group();
+  const cube=new T.BoxGeometry();
+  function block(x:number,y:number,z:number,w:number,h:number,d:number,material:T.Material,parent=group){
+    const part=new T.Mesh(cube,material);part.position.set(x,y,z);part.scale.set(w,h,d);
+    part.receiveShadow=true;parent.add(part);
+  }
+  for(let i=0;i<9;i++){
+    const h=(i+1)*.21;
+    block(0,h/2,1.8-i*.44,3.5,h,.45,stone);
+    block(0,h-.045,2.025-i*.44,3.5,.075,.04,edge);
+    for(const s of [-1,1])block(s*1.93,(h+.43)/2,1.8-i*.44,.4,h+.43,.45,edge);
+  }
+  for(const s of [-1,1]){
+    block(s*1.85,2,-2, .78,4,.86,stone);
+    block(s*1.94,.76,1.97,.64,1.52,.64,edge);
+    block(s*1.94,1.63,1.97,.41,.42,.41,lamp);
+  }
+  block(0,4.2,-2,4.7,.64,1,edge);
+  for(const side of [-1,1]){
+    for(let i=0;i<5;i++)block(side*1.85,.85*i,-2,.88,.13,1,edge);
+    block(side*1.85,3.8,-2,1.01,.26,1.1,stone);
+  }
+  block(0,2.8,-2,3,2.2,.4,new T.MeshBasicMaterial({color:final?0x45675a:0x09070a}));
+  for(let i=-4;i<=4;i++)block(i*.39,1.02,2.14,.085,2,.09,edge,gate);
+  block(0,1.22,2.14,3.7,.16,.12,edge,gate);
+  group.add(gate);
+  return {group,open(){gate.visible=false;lamp.color.setHex(final?0x84ffb3:0xffbd51);}};
+}

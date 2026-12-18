@@ -17,6 +17,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 }) => {
   const [selected, setSelected] = useState<HeroClassId>('warrior');
   const active = HERO_CLASSES[selected];
+  const [unavailable,setUnavailable] = useState(false);
+  function enterWorld(){
+    const gl=document.createElement('canvas').getContext('webgl2');
+    if(!gl){setUnavailable(true);return;}
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    onStart(selected);
+  }
 
   return (
     <div className="relative w-full h-full bg-[#0b090e] text-stone-100 overflow-y-auto dungeon-scroll flex flex-col justify-between p-4 sm:p-8 lg:p-12">
@@ -42,10 +49,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             Тёмный Предел
           </h1>
           <p className="mt-3 text-sm sm:text-base text-stone-400 leading-relaxed">
-            Спуститесь в проклятые катакомбы, сокрушайте легионы нежити, собирайте легендарные артефакты и сразите Владыку Преисподней.
+            У костра в Мрачном лесу расходятся три тропы. Выберите подземелье, пройдите три этажа и вернитесь с добычей.
           </p>
         </header>
 
+        {unavailable && <div role="alert" className="fixed top-3 left-3 right-3 z-50 p-4 bg-stone-950 border border-amber-500 rounded-xl text-amber-100 text-center">
+          Для 3D нужен WebGL 2. Проверьте аппаратное ускорение или откройте игру в другом браузере.
+          <button className="ml-3 underline" onClick={()=>setUnavailable(false)}>Закрыть</button>
+        </div>}
         {/* Class Selection + Details Split */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           {/* Class Cards */}
@@ -170,10 +181,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onStart(selected)}
+                  onClick={enterWorld}
                   className="px-7 py-3.5 rounded-xl bg-red-700 hover:bg-red-600 active:scale-[0.98] text-white font-display font-bold text-base tracking-wide transition-all shadow-lg shadow-red-950/50 whitespace-nowrap shrink-0 min-h-[48px]"
                 >
-                  Войти в подземелье
+                  {customMapName ? 'Войти в подземелье' : 'Войти в Мрачный лес'}
                 </button>
               </div>
             </div>

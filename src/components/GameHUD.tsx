@@ -108,6 +108,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   const passageRects = hud.minimapWalls.filter((w) => w.kind === 'passage');
   const wallRects = hud.minimapWalls.filter((w) => w.kind !== 'passage' && w.kind !== 'floor');
 
+  const forest = hud.floorInfo.floor === 0;
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-4">
       {/* Floating Damage Numbers */}
@@ -182,7 +183,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
           <div className="flex items-center justify-between text-[11px] text-stone-400 font-mono-num">
             <span className="truncate">
-              Этаж {hud.floorInfo.floor} · {hud.floorInfo.zoneName}
+              {hud.floorInfo.floor ? hud.floorInfo.floor + '/3 · ' : ''}{hud.floorInfo.zoneName}
             </span>
             <span className="shrink-0 ml-1 text-stone-300">
               {hud.shieldBuffRemaining > 0 && (
@@ -193,13 +194,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               {hud.minionCount > 0 && (
                 <span className="text-teal-400 mr-1.5">Скел: {hud.minionCount}</span>
               )}
-              Враги: {hud.floorInfo.enemiesRemaining}
+              {hud.floorInfo.floor ? 'Враги: '+hud.floorInfo.enemiesRemaining : '3 входа'}
             </span>
           </div>
         </div>
 
         {/* Top-Center: Transient Banner */}
-        {hud.bannerMessage && (
+        {hud.bannerMessage && !hud.forestAction && (
           <div className="hidden md:flex flex-col items-center gap-2 flex-1 max-w-sm mx-auto">
             <div
               className="px-4 py-1.5 rounded-lg border border-amber-500/40 text-xs sm:text-sm font-display font-semibold text-amber-200 text-center"
@@ -282,7 +283,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
           {/* Minimap Radar */}
           <div
-            className="hidden sm:block w-32 h-32 md:w-36 md:h-36 lg:w-40 lg:h-40 shrink-0 rounded-xl border border-stone-700/70 p-1.5 relative overflow-hidden"
+            className="max-sm:absolute max-sm:top-32 max-sm:left-3 max-sm:w-20 max-sm:h-20 w-32 h-32 md:w-36 md:h-36 lg:w-40 lg:h-40 shrink-0 rounded-xl border border-stone-700/70 p-1.5 relative overflow-hidden"
             style={{ backgroundColor: 'rgba(12, 10, 16, 0.88)' }}
           >
             <svg viewBox="-1.08 -1.08 2.16 2.16" className="w-full h-full">
@@ -295,6 +296,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 stroke="rgba(168, 162, 158, 0.28)"
                 strokeWidth="0.04"
               />
+              {forest && hud.minimap.map((dot,i)=>dot.kind==='portal' &&
+                <path key={i} d={`M0 .08 L${dot.x} ${dot.z}`} stroke="#a79976" strokeWidth=".033" strokeDasharray=".05 .04" />)}
               {floorRects.map((w, idx) => (
                 <rect
                   key={`mf_${idx}`}
@@ -360,7 +363,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                         : dot.kind === 'loot'
                         ? '#fbbf24'
                         : dot.kind === 'portal'
-                        ? '#38bdf8'
+                        ? forest ? (dot.x < 0 ? '#62f5d0' : dot.x > 0 ? '#d09aff' : '#ff9948') : '#38bdf8'
                         : dot.kind === 'ally'
                         ? '#2dd4bf'
                         : '#ef4444'
@@ -381,8 +384,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       </div>
 
       {/* Mobile Transient Banner */}
-      {hud.bannerMessage && (
-        <div className="md:hidden flex flex-col items-center gap-1.5 my-1">
+      {hud.bannerMessage && !hud.forestAction && (
+        <div className="md:hidden absolute top-[26%] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 my-1">
           <div
             className="px-3 py-1 rounded-lg border border-amber-500/40 text-xs font-display text-amber-200 text-center"
             style={{ backgroundColor: 'rgba(14, 11, 18, 0.88)' }}
@@ -393,9 +396,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       )}
 
       {/* CONTEXTUAL LOOT / CHEST / ALTAR / PORTAL PROMPT */}
-      {(hud.nearbyLoot || hud.nearbyChest || hud.nearbyAltar || hud.nearPortal) && (
-        <div className="pointer-events-auto self-center mb-2">
-          {hud.nearbyLoot ? (
+      {(hud.nearbyLoot || hud.nearbyChest || hud.nearbyAltar || hud.nearPortal || hud.forestAction) && (
+        <div className={`pointer-events-auto absolute left-1/2 -translate-x-1/2 w-max [&_span]:whitespace-normal [&_button]:max-w-[88vw] sm:[&_button]:max-w-[42vw] ${forest ? 'bottom-[15%] sm:bottom-[23%]' : 'bottom-[38%] max-sm:bottom-[40%]'}`}>
+          {hud.forestAction ? (
+            <button type="button" onClick={onPickup} className="rounded-xl border border-amber-400/70 bg-stone-950/95 px-4 py-3 text-sm text-amber-100 font-bold shadow-lg">
+              {hud.forestAction} <span className="opacity-60">(E)</span>
+            </button>
+          ) : hud.nearbyLoot ? (
             <button
               type="button"
               onClick={onPickup}
@@ -450,7 +457,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             >
               <Sparkles className="w-4 h-4 shrink-0 text-sky-400" />
               <span className="text-xs sm:text-sm font-display font-bold whitespace-nowrap">
-                Спуститься на Этаж {hud.floorInfo.floor + 1}
+                {hud.floorInfo.floor === 3 ? 'По лестнице в лес' : 'Лестница · Этаж '+(hud.floorInfo.floor + 1)}
               </span>
             </button>
           )}
@@ -494,9 +501,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
 
         {/* Bottom-Right: Diablo Mobile Skill Cluster */}
-        <div className="pointer-events-auto touch-zone flex items-end gap-2.5 sm:gap-3">
+        <div className="pointer-events-auto touch-zone flex items-end gap-2.5 sm:gap-3 max-sm:flex-col-reverse">
           {/* Health Potion + Dash Column */}
-          <div className="flex flex-col items-center gap-2.5">
+          <div className="flex flex-col items-center gap-2.5 max-sm:flex-row">
             <button
               type="button"
               onClick={onPotion}
@@ -531,9 +538,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
 
           {/* Active Skills + Primary Attack Button */}
-          <div className="relative flex flex-col items-end gap-2">
+          <div className={forest ? 'hidden' : 'relative flex flex-col items-end gap-2'}>
             {/* Skill Arc Row */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 max-sm:grid max-sm:grid-cols-2">
               {activeSkillList.map((cd) => {
                 const Icon = skillIcons[cd.id];
                 const lowMana = hud.mana < cd.manaCost;

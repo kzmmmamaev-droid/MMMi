@@ -1,3 +1,4 @@
+import {camp, createForest, forestRadius, makeStairs, trails} from './forest';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
@@ -20,7 +21,6 @@ import {
   buildGothicPillar,
   buildHeroModel,
   buildPartitionWall,
-  buildPortalGate,
   buildWallTorchSconce,
   EnemyKind,
   scaleBoxUVs,
@@ -474,8 +474,10 @@ export class DungeonEngine {
   private totalFloorEnemies = 0;
   private portalOpen = false;
   private portalPos = new THREE.Vector3(0, 0, -34);
-  private portalObjects: { group: THREE.Group; runeDisc: THREE.Mesh; coreBeam: THREE.Mesh } | null =
-    null;
+  private stairs: ReturnType<typeof makeStairs> | null = null;
+  private forest?: ReturnType<typeof createForest>;
+  private route = trails[0];
+  private savedLight = {fog: ENVIRONMENT_PRESETS.crypt.defaultFog, exposure: ENVIRONMENT_PRESETS.crypt.defaultExposure};
   private obstacles: ObstacleCircle[] = [];
   private wallBoxes: WallBox[] = [];
   private minimapWalls: MinimapWall[] = [];
@@ -530,9 +532,9 @@ export class DungeonEngine {
 
     this.initThree();
     this.buildHero();
-    this.loadFloor(1);
+    this.loadFloor(initialCustomMap?.url ? 1 : 0);
 
-    if (initialCustomMap) {
+    if (initialCustomMap && (initialCustomMap.url || initialCustomMap.envMapUrl)) {
       this.setEnvironmentSettings(
         initialCustomMap.envPreset,
         initialCustomMap.fogDensity,
@@ -765,7 +767,18 @@ export class DungeonEngine {
     }
   }
 
-  private loadFloor(floorNum: number): void {
+  private nearTrail() {
+    return this.floor === 0 ? trails.find(g => Math.hypot(g.x-this.playerX,g.z-this.playerZ)<4.4) : undefined;
+  }
+
+  private loadFloor(floorNum: number, returning = false): void {
+    this.dashTimer = 0;
+    this.attackHeld = false;
+    this.stairs = null;
+    if (this.forest?.root.visible) {
+      this.forest.root.visible = false;
+      this.setEnvironmentSettings(this.envPreset, this.savedLight.fog,this.savedLight.exposure);
+    }
     this.floor = floorNum;
     this.portalOpen = false;
     this.obstacles = [];
@@ -785,13 +798,49 @@ export class DungeonEngine {
     this.proceduralOccludables = [];
     this.proceduralOcclusionUnits = [];
 
+    // Release GPU buffers for the previous floor while keeping shared texture maps.
+    for(const group of [this.proceduralGroup,this.levelGroup,this.vfxGroup,this.lootGroup]){
+      group.traverse(part=>{
+        if (!(part instanceof THREE.Mesh)) return;
+        part.geometry.dispose();
+        for(const m of Array.isArray(part.material)?part.material:[part.material])m.dispose();
+      });
+    }
     this.clearGroup(this.proceduralGroup);
     this.clearGroup(this.levelGroup);
     this.clearGroup(this.vfxGroup);
     this.clearGroup(this.lootGroup);
 
-    const bp = getFloorBlueprint(floorNum);
-    this.textures.applyFloorTheme(floorNum);
+    if (floorNum === 0) {
+      if (!this.forest) {
+        this.forest = createForest();
+        this.scene.add(this.forest.root);
+      }
+      this.savedLight = {fog:(this.scene.fog as THREE.FogExp2).density,exposure:this.renderer.toneMappingExposure};
+      this.forest.root.visible = true;
+      this.obstacles = [...this.forest.solids];
+      this.totalFloorEnemies = 0;
+      this.scene.background = new THREE.Color(0x243d48);
+      this.scene.fog = new THREE.FogExp2(0x254655,.029);
+      this.hemiLight.color.setHex(0xbde2ff);
+      this.hemiLight.groundColor.setHex(0x58412b);
+      this.hemiLight.intensity = .83;
+      this.keyLight.color.setHex(0xabcfff);
+      this.keyLight.intensity = 1.21;
+      this.rimLight.color.setHex(0x6bbfee);
+      this.rimLight.intensity = .89;
+      this.playerX = returning ? this.route.x : 0;
+      this.playerZ = returning ? this.route.z+3.1 : 5;
+      this.playerYaw = returning ? 0 : Math.PI;
+      this.heroActor.root.position.set(this.playerX,0,this.playerZ);
+      this.heroActor.root.rotation.y = this.playerYaw;
+      this.updateCamera(1);
+      this.showBanner(returning ? 'Вы снова в лесу · '+this.route.title : 'Мрачный лес · Идите по тропам к вратам', 3.2);
+      return;
+    }
+    const plan = this.route.plans[floorNum-1];
+    const bp = getFloorBlueprint(plan);
+    this.textures.applyFloorTheme(plan);
     const arenaHalf = this.getArenaHalf();
     const coordScale = arenaHalf / DUNGEON_HALF;
 
@@ -1061,24 +1110,13 @@ export class DungeonEngine {
       this.proceduralGroup.add(cwMesh);
     }
 
-    // Portal Gate at Northern Sanctum
     const ptx = bp.portalPos[0] * coordScale;
     const ptz = bp.portalPos[1] * coordScale;
     this.portalPos.set(ptx, this.getGroundY(ptx, ptz), ptz);
-    this.portalObjects = buildPortalGate(
-      this.textures.wallColor,
-      this.textures.runeCircle,
-      this.textures.wallBump
-    );
-    this.portalObjects.group.position.copy(this.portalPos);
-    this.levelGroup.add(this.portalObjects.group);
-    const gateMeshes = this.portalObjects.group.children.filter(
-      (c): c is THREE.Mesh =>
-        (c as THREE.Mesh).isMesh &&
-        c !== this.portalObjects?.runeDisc &&
-        c !== this.portalObjects?.coreBeam
-    );
-    this.registerProceduralOcclusionGroup(gateMeshes);
+    this.stairs = makeStairs(floorNum === this.route.plans.length,this.textures.wallColor);
+    this.stairs.group.position.copy(this.portalPos);
+    this.levelGroup.add(this.stairs.group);
+    this.obstacles.push({x:ptx,z:ptz,radius:1.9});
 
     // Place Player safely left-of-center at South Entrance facing North (-Z)
     const [spawnX, spawnZ] = this.findSafeSpawnPosition(
@@ -1100,8 +1138,8 @@ export class DungeonEngine {
 
     const zoneName = this.customMapConfig
       ? this.customMapConfig.name
-      : ZONE_NAMES[(floorNum - 1) % ZONE_NAMES.length];
-    this.showBanner(`Этаж ${floorNum}: ${zoneName}`, 3.0);
+      : ZONE_NAMES[plan-1];
+    this.showBanner(`Этаж ${floorNum}/3 · ${zoneName}`, 3.0);
   }
 
   private addPartitionWall(w: WallRectSpec, withBuiltinDetails = true): void {
@@ -1609,6 +1647,7 @@ export class DungeonEngine {
   }
 
   private getArenaHalf(): number {
+    if (!this.floor) return forestRadius;
     return this.loadedCustomMap ? this.loadedCustomMap.arenaHalf : DUNGEON_HALF;
   }
 
@@ -1738,6 +1777,7 @@ export class DungeonEngine {
       disposeObject3D(this.loadedCustomMap.root);
     }
 
+    if (!this.floor) this.loadFloor(1);
     this.loadedCustomMap = parsed;
     this.customMapConfig = { ...config };
     this.rebuildCustomOcclusionUnits(parsed);
@@ -1839,7 +1879,8 @@ export class DungeonEngine {
     }
     this.customMapConfig = null;
     this.proceduralGroup.visible = true;
-    const bp = getFloorBlueprint(this.floor);
+    if (!this.floor) return;
+    const bp = getFloorBlueprint(this.route.plans[this.floor-1]);
     const [sx, sz] = this.findSafeSpawnPosition(bp.playerSpawn[0], bp.playerSpawn[1]);
     this.playerX = sx;
     this.playerZ = sz;
@@ -1936,8 +1977,8 @@ export class DungeonEngine {
     const ptx = THREE.MathUtils.clamp(this.portalPos.x, -half + 3, half - 3);
     const ptz = THREE.MathUtils.clamp(this.portalPos.z, -half + 3, half - 3);
     this.portalPos.set(ptx, this.getGroundY(ptx, ptz), ptz);
-    if (this.portalObjects) {
-      this.portalObjects.group.position.copy(this.portalPos);
+    if (this.stairs) {
+      this.stairs.group.position.copy(this.portalPos);
     }
 
     for (const e of this.enemies) {
@@ -2350,6 +2391,21 @@ export class DungeonEngine {
   }
 
   public pickupNearestLoot(): void {
+    if (this.isPaused || this.isDead) return;
+    if (!this.floor) {
+      const g = this.nearTrail();
+      if (g) {
+        this.route = g;
+        this.loadFloor(1);
+        this.pushHudSnapshot();
+      } else if (Math.hypot(camp.x-this.playerX,camp.z-this.playerZ)<3) {
+        this.hp=this.getMaxHp();
+        this.mana=this.getMaxMana();
+        this.showBanner('У костра · Здоровье и мана восстановлены',2);
+        this.pushHudSnapshot();
+      }
+      return;
+    }
     let closestIdx = -1;
     let closestDist = 3.8;
     for (let i = 0; i < this.drops.length; i++) {
@@ -2453,18 +2509,22 @@ export class DungeonEngine {
 
     if (
       this.portalOpen &&
-      Math.hypot(this.portalPos.x - this.playerX, this.portalPos.z - this.playerZ) < 3.8
+      Math.hypot(this.portalPos.x - this.playerX, this.portalPos.z - this.playerZ) < 4.6
     ) {
       this.descendNextFloor();
     }
   }
 
   public descendNextFloor(): void {
-    if (!this.portalOpen || this.isDead) return;
+    if (!this.portalOpen || this.isDead || this.isPaused ||
+      Math.hypot(this.portalPos.x-this.playerX,this.portalPos.z-this.playerZ)>=4.6) return;
     soundEngine.playLevelUp();
     this.hp = Math.min(this.getMaxHp(), this.hp + Math.round(this.getMaxHp() * 0.35));
     this.mana = this.getMaxMana();
-    this.loadFloor(this.floor + 1);
+    if (this.floor === this.route.plans.length) {
+      if (this.loadedCustomMap) this.clearCustomMap();
+      this.loadFloor(0,true);
+    } else this.loadFloor(this.floor + 1);
     this.pushHudSnapshot();
   }
 
@@ -2587,7 +2647,7 @@ export class DungeonEngine {
       syncHeroEquipmentAppearance(this.heroActor, this.equipped, this.heroClass, this.textures);
       applyEquipmentRarityGlow(this.heroActor, this.equipped, 0);
     }
-    this.loadFloor(1);
+    this.loadFloor(this.loadedCustomMap ? 1 : 0);
     this.pushHudSnapshot();
   }
 
@@ -2806,13 +2866,9 @@ export class DungeonEngine {
     const allDead = this.enemies.every((m) => m.dead);
     if (!this.portalOpen && ((isMainBoss && !aliveMainBossExists) || allDead)) {
       this.portalOpen = true;
+      this.stairs?.open();
       soundEngine.playLevelUp();
-      this.showBanner(
-        isMainBoss
-          ? 'Босс повержен! Портал на следующий уровень открыт'
-          : 'Этаж зачищен! Портал на северном алтаре открыт',
-        3.8
-      );
+      this.showBanner(this.floor === 3 ? 'Лестница в лес открыта' : 'Лестница на следующий этаж открыта',3.8);
     }
   }
 
@@ -3147,6 +3203,13 @@ export class DungeonEngine {
 
   // Physics & Collision: Arena bounds + AABB Partition Walls / Custom Map Colliders
   private constrainToArena(actor: { x: number; z: number; radius: number }, isPlayer = false): boolean {
+    if (!this.floor) {
+      const r=Math.hypot(actor.x,actor.z);
+      if (r>forestRadius-actor.radius) {
+        const f=(forestRadius-actor.radius)/r;
+        actor.x*=f;actor.z*=f;
+      }
+    }
     let hitWall = false;
     const limit = this.getArenaHalf() - actor.radius;
     actor.x = THREE.MathUtils.clamp(actor.x, -limit, limit);
@@ -3326,6 +3389,7 @@ export class DungeonEngine {
     this.updateProps(dt, elapsed);
     this.updatePortalAndFlames(elapsed);
     this.updateCamera(dt);
+    if(!this.floor)this.forest?.update(elapsed,this.playerX,this.playerZ,this.camera.position);
     this.updateOcclusionTransparency(dt);
 
     if (this.warriorShieldGroup) {
@@ -4734,20 +4798,11 @@ export class DungeonEngine {
       tl.intensity = sp.baseIntensity * pulse * fade;
     }
 
-    if (this.portalObjects) {
-      this.portalObjects.runeDisc.rotation.z = elapsed * (this.portalOpen ? 1.4 : 0.25);
-      (this.portalObjects.runeDisc.material as THREE.MeshBasicMaterial).opacity = this.portalOpen
-        ? 0.72 + Math.sin(elapsed * 4) * 0.18
-        : 0.18;
-      (this.portalObjects.coreBeam.material as THREE.MeshBasicMaterial).opacity = this.portalOpen
-        ? 0.28 + Math.sin(elapsed * 6) * 0.1
-        : 0;
-    }
   }
 
   private updateCamera(dt: number): void {
-    const targetOffsetY = this.cameraMode === 'third_person' ? 9.4 : 17.5;
-    const targetOffsetZ = this.cameraMode === 'third_person' ? 10.0 : 14.5;
+    const targetOffsetY = !this.floor && this.cameraMode === 'third_person' ? 8.3 : this.cameraMode === 'third_person' ? 9.4 : 17.5;
+    const targetOffsetZ = !this.floor && this.cameraMode === 'third_person' ? 12 : this.cameraMode === 'third_person' ? 10.0 : 14.5;
     const targetFov = this.cameraMode === 'third_person' ? 52 : 40;
 
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
@@ -4760,7 +4815,7 @@ export class DungeonEngine {
     _v2.set(
       this.playerX,
       playerY + 1.15,
-      this.playerZ - (this.cameraMode === 'third_person' ? 1.8 : 0)
+      this.playerZ - (!this.floor ? 4.5 : this.cameraMode === 'third_person' ? 1.8 : 0)
     );
 
     if (dt >= 0.9) {
@@ -4836,14 +4891,19 @@ export class DungeonEngine {
       }
     }
 
+    const trail = this.nearTrail();
     const nearPortal =
       this.portalOpen &&
-      Math.hypot(this.portalPos.x - this.playerX, this.portalPos.z - this.playerZ) < 3.8;
+      Math.hypot(this.portalPos.x - this.playerX, this.portalPos.z - this.playerZ) < 4.6;
 
     const boss = this.enemies.find((e) => e.isBoss && !e.isMiniBoss && !e.dead) ?? null;
 
     const arenaHalf = this.getArenaHalf();
     const minimap: MinimapDot[] = [];
+    if (!this.floor) {
+      for(const g of trails)minimap.push({x:g.x/arenaHalf,z:g.z/arenaHalf,kind:'portal'});
+      minimap.push({x:camp.x/arenaHalf,z:camp.z/arenaHalf,kind:'loot'});
+    }
     for (const e of this.enemies) {
       if (e.dead) continue;
       minimap.push({
@@ -4910,9 +4970,9 @@ export class DungeonEngine {
       kills: this.kills,
       floorInfo: {
         floor: this.floor,
-        zoneName: this.customMapConfig
+        zoneName: !this.floor ? "Мрачный лес" : this.customMapConfig
           ? this.customMapConfig.name
-          : ZONE_NAMES[(this.floor - 1) % ZONE_NAMES.length],
+          : ZONE_NAMES[this.route.plans[this.floor-1]-1],
         enemiesRemaining: this.enemies.filter((e) => !e.dead).length,
         totalEnemies: this.totalFloorEnemies,
         portalOpen: this.portalOpen,
@@ -4986,6 +5046,8 @@ export class DungeonEngine {
       nearbyLoot,
       nearbyChest,
       nearbyAltar,
+      forestAction: this.floor ? null : (trail ? 'Войти · '+trail.title : null) ??
+        (Math.hypot(camp.x-this.playerX,camp.z-this.playerZ)<3 ? 'Отдохнуть у костра' : null),
       nearPortal,
       inventory: [...this.inventory],
       equipped: { ...this.equipped },
@@ -5018,6 +5080,11 @@ export class DungeonEngine {
     }
 
     this.scene?.traverse((obj) => {
+      if (obj instanceof THREE.InstancedMesh) obj.dispose();
+      if (obj instanceof THREE.Sprite || obj instanceof THREE.Points) {
+        obj.geometry.dispose();
+        if (!Array.isArray(obj.material)) {obj.material.map?.dispose(); obj.material.dispose();}
+      }
       if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;
         m.geometry?.dispose();
@@ -5026,6 +5093,7 @@ export class DungeonEngine {
       }
     });
 
+    this.forest?.dispose();
     this.textures?.dispose();
     this.defaultEnvTexture?.dispose();
     this.customEnvTexture?.dispose();

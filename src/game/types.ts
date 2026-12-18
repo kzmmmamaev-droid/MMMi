@@ -439,6 +439,7 @@ export interface HudSnapshot {
   nearbyLoot: NearbyLootPrompt | null;
   nearbyChest: NearbyChestPrompt | null;
   nearbyAltar: NearbyAltarPrompt | null;
+  forestAction: string | null;
   nearPortal: boolean;
   inventory: LootItem[];
   equipped: EquippedGear;
