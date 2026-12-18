@@ -184,6 +184,14 @@ export interface HeroAttributes {
   wisdom: number;
 }
 
+export type PassiveKey='offense'|'defense';
+export const PASSIVES={
+  warrior:{offense:['Тяжёлый клинок','+3 к физическому урону'],defense:['Стальная кожа','+3 к броне до усиления щитом']},
+  necromancer:{offense:['Костяные клинки','+15% к урону скелетов'],defense:['Костяной панцирь','−10% к входящему урону скелетов']},
+  rogue:{offense:['Зоркий глаз','+3% к шансу критического удара'],defense:['Лёгкий шаг','+4% к скорости бега']},
+  mage:{offense:['Сила рун','+3 к магическому урону'],defense:['Поток маны','+1 мана в секунду']}
+} as const;
+
 export type SkillKey = 'skill1' | 'skill2' | 'skill3' | 'skill4';
 
 export type SkillLevels = Record<SkillKey, number>;
@@ -228,7 +236,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     id: 'warrior',
     name: 'Воин',
     title: 'Бастион Стали',
-    description: 'Тяжеловооружённый боец ближнего боя. Сокрушает толпы врагов вихрем клинка и сейсмическими ударами.',
+    description: 'Тяжеловооружённый боец ближнего боя. Раскалывает землю и зовёт на помощь медведя.',
     levelBonusSummary: 'С ростом уровня и умений: растёт урон и шанс оглушить врага при атаке.',
     accentColor: '#dc2626',
     baseHp: 220,
@@ -248,8 +256,8 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
       skill2: { name: 'Раскол Земли', desc: 'Сокрушительный удар по земле с оглушением.', mana: 28, cooldown: 6.5 },
       skill3: { name: 'Багровая Волна', desc: 'Мощный залп рунических клинков вперёд.', mana: 32, cooldown: 8.0 },
       skill4: {
-        name: 'Эгида Стали',
-        desc: 'На 15 сек. увеличивает броню в 3 раза и окружает тремя парящими щитами.',
+        name: 'Медвежья эгида',
+        desc: 'Призывает медведя, который отвлекает врагов. Утраивает броню воина на 15 с. Повторный призыв лечит медведя.',
         mana: 22,
         cooldown: 20.0,
       },
@@ -260,7 +268,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     id: 'rogue',
     name: 'Вор',
     title: 'Мастер Клинков',
-    description: 'Молниеносный убийца из ордена Ночи. Смертельные критические удары, ядовитые залпы и акробатические рывки.',
+    description: 'Молниеносный убийца из ордена Ночи. Скрывается в тенях и охотится вместе с чёрной пантерой.',
     levelBonusSummary: 'С ростом уровня и умений: растут шанс и сила критического удара.',
     accentColor: '#10b981',
     baseHp: 165,
@@ -272,8 +280,9 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     skills: {
       basic: { name: 'Парный Выпад', desc: 'Быстрые выпады проклятыми кинжалами.' },
       skill1: { name: 'Веер Клинков', desc: 'Смертоносный круговой бросок кинжалов.', mana: 18, cooldown: 3.5 },
-      skill2: { name: 'Теневая Вспышка', desc: 'Взрыв тёмной энергии с замедлением врагов.', mana: 25, cooldown: 5.5 },
+      skill2: { name: 'Завеса теней', desc: 'Враги теряют вас из виду на 4 с. Каждый новый ранг добавляет 0,5 с. Атака снимает скрытность.', mana: 25, cooldown: 13 },
       skill3: { name: 'Стрелы Бездны', desc: 'Веерный залп пронзающих теневых болтов.', mana: 28, cooldown: 6.5 },
+      skill4: { name: 'Чёрная пантера', desc: 'Призывает быструю пантеру ближнего боя. Повторный призыв исцеляет её.', mana: 32, cooldown: 16 },
       dash: { name: 'Шаг сквозь Тень', desc: 'Мгновенный уход от удара с неуязвимостью.', cooldown: 1.7 },
     },
   },
@@ -281,7 +290,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     id: 'mage',
     name: 'Маг',
     title: 'Повелитель Пепла',
-    description: 'Скорострельный чародей запретных рун. Обрушивает град нестабильных зарядов хаоса, ледяные разряды и молнии.',
+    description: 'Скорострельный чародей запретных рун. Замедляет врагов льдом и призывает духа грозы.',
     levelBonusSummary: 'С ростом уровня и умений: растут урон и область действия заклинаний.',
     accentColor: '#8b5cf6',
     baseHp: 145,
@@ -299,7 +308,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
         cooldown: 4.5,
       },
       skill2: { name: 'Метеор Бездны', desc: 'Тяжёлый рунический удар с огромным маг. уроном.', mana: 35, cooldown: 7.0 },
-      skill3: { name: 'Шквал Молний', desc: 'Веер из пронзающих зарядов частиц.', mana: 30, cooldown: 5.5 },
+      skill3: { name: 'Дух грозы', desc: 'Призывает духа, который бьёт врагов молниями издалека. Повторный призыв исцеляет его.', mana: 35, cooldown: 16 },
       dash: { name: 'Фазовый Скачок', desc: 'Телепортация вперёд через искривление.', cooldown: 2.0 },
     },
   },
@@ -423,6 +432,9 @@ export interface HudSnapshot {
   statPoints: number;
   skillPoints: number;
   skillLevels: SkillLevels;
+  passives:Record<PassiveKey,number>;
+  stealthRemaining:number;
+  companionName:string|null;
   attributes: HeroAttributes;
   totalDamage: number;
   totalMagicDamage: number;

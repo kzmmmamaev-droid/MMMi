@@ -4,7 +4,7 @@ import { getHandDrawnItemIcon } from '../game/itemIcons';
 import { EQUIP_SLOT_LABELS, MATERIAL_META, RARITY_META, SLOT_LABELS } from '../game/loot';
 import {
   EquipSlotKey,
-  HERO_CLASSES,
+  HERO_CLASSES, PASSIVES, type PassiveKey,
   HeroAttributes,
   HeroClassId,
   HudSnapshot,
@@ -20,6 +20,7 @@ interface InventoryModalProps {
   onUnequip: (slot: EquipSlotKey) => void;
   onSalvage: (itemId: string) => void;
   onSpendStat: (stat: keyof HeroAttributes) => void;
+  onLearn: (key:PassiveKey)=>void;
   onUpgradeSkill: (slot: SkillKey) => void;
 }
 
@@ -373,7 +374,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   onUnequip,
   onSalvage,
   onSpendStat,
-  onUpgradeSkill,
+  onUpgradeSkill,onLearn,
 }) => {
   const [selectedSlot, setSelectedSlot] = useState<EquipSlotKey>('weapon');
   const [compareRingTarget, setCompareRingTarget] = useState<'ring1' | 'ring2'>('ring2');
@@ -540,7 +541,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                           <div className="text-xs font-medium text-stone-200 truncate">
                             [{cd.keyHint}] {cd.name}
                           </div>
-                          <div className="text-[10px] text-stone-400 leading-snug line-clamp-2">
+                          <div className="text-[10px] text-stone-400 leading-snug">
                             {cd.desc}
                           </div>
                         </div>
@@ -563,6 +564,19 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                     );
                   })}
               </div>
+            </div>
+            <div className="rounded-xl bg-[#0e0b13] border border-teal-900 p-3.5">
+              <h3 className="text-sm font-bold text-teal-200">Пассивные умения</h3>
+              <p className="text-xs text-stone-400 mb-2">Каждый ранг стоит 1 очко умения. Бонус действует постоянно.</p>
+              {(['offense','defense'] as const).map(key=>{
+                const [name,desc]=PASSIVES[hud.heroClass][key],rank=hud.passives[key];
+                return <div key={key} className="flex items-center gap-2 py-2 border-t border-teal-950">
+                  <div className="flex-1"><div className="text-xs text-stone-100">{name} · {rank}/3</div>
+                    <div className="text-xs text-teal-300">{desc} за ранг</div></div>
+                  <button disabled={!hud.skillPoints||rank>=3} title={'Изучить '+name}
+                    onClick={()=>onLearn(key)} className="p-3 bg-teal-800 text-white rounded-lg disabled:opacity-30"><Plus size={16}/></button>
+                </div>;
+              })}
             </div>
           </div>
 

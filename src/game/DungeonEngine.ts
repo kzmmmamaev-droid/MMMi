@@ -1,3 +1,5 @@
+import type {PassiveKey} from './types';
+import {type Companion,buildCompanion,familiars} from './companions';
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
 import {camp,forestRadius,trails,residents,hunt,expeditionReward,offers,type Offer,type Resident} from './camp';
@@ -195,7 +197,7 @@ interface OcclusionUnit {
   meshes: THREE.Mesh[];
   materials: OcclusionMaterialState[];
   fadeFactor: number;
-  occludedThisFrame: boolean;
+  occlusionDistance: number;
   isMergedCutaway: boolean;
 }
 
@@ -279,6 +281,9 @@ interface EnemyEntity {
 }
 
 interface AllyEntity {
+  kind?:Companion;
+  animate?:ReturnType<typeof buildCompanion>['animate'];
+  stride?:number;
   id: number;
   actor: ArticulatedActor;
   x: number;
@@ -470,6 +475,9 @@ export class DungeonEngine {
     skill4: 0,
     dash: 0,
   };
+  private passives:Record<PassiveKey,number>={offense:0,defense:0};
+  private stealth=0;
+  private veilMaterials=new Map<THREE.Material,Pick<THREE.Material,'opacity'|'transparent'>>();
   private warriorShieldTimer = 0;
   private warriorShieldGroup: THREE.Group | null = null;
   private warriorShieldUnits: THREE.Group[] = [];
@@ -803,7 +811,9 @@ export class DungeonEngine {
     this.chests = [];
     this.altars = [];
     this.enemies = [];
-    this.allies = [];
+    this.setStealth(0);
+    this.allies=this.allies.filter(a=>!a.dead);
+    for(const a of this.allies)a.actor.root.removeFromParent();
     this.projectiles = [];
     this.slashes = [];
     this.particles = [];
@@ -858,6 +868,7 @@ export class DungeonEngine {
       this.playerYaw = returning ? 0 : Math.PI;
       this.heroActor.root.position.set(this.playerX,this.getGroundY(this.playerX,this.playerZ),this.playerZ);
       this.heroActor.root.rotation.y = this.playerYaw;
+      for(const a of this.allies)this.placeAlly(a);
       this.updateCamera(1);
       this.showBanner(returning ? 'Вы снова в лесу · '+this.route.title : 'Лагерь у трёх троп · Подойдите к следопыту', 3.2);
       return;
@@ -1152,6 +1163,7 @@ export class DungeonEngine {
     this.playerYaw = Math.PI;
     this.heroActor.root.position.set(this.playerX, this.getGroundY(this.playerX, this.playerZ), this.playerZ);
     this.heroActor.root.rotation.y = this.playerYaw;
+    for(const a of this.allies)this.placeAlly(a);
     this.updateCamera(1.0);
 
     // Spawn Enemies, Mini-Bosses & Main Boss from procedural room-and-corridor blueprint
@@ -1540,7 +1552,7 @@ export class DungeonEngine {
         ? this.attributes.agility
         : this.attributes.wisdom;
     return Math.round(
-      cls.baseDamage + (this.level - 1) * 3.5 + (primaryAttr - 10) * 2.2 + gearDmg
+      cls.baseDamage + (this.level - 1) * 3.5 + (primaryAttr - 10) * 2.2 + gearDmg + (this.heroClass==='warrior'?3*this.passives.offense:0)
     );
   }
 
@@ -1555,7 +1567,7 @@ export class DungeonEngine {
         cls.baseDamage * 0.9 +
           (this.level - 1) * 3.6 +
           (this.attributes.wisdom - 10) * 2.6 +
-          gearMagic
+          gearMagic + (this.heroClass==='mage'?3*this.passives.offense:0)
       );
     }
     return Math.round(gearMagic);
@@ -1577,6 +1589,7 @@ export class DungeonEngine {
     Object.values(this.equipped).forEach((item) => {
       if (item?.stats.armor) armor += item.stats.armor;
     });
+    if(this.heroClass==='warrior')armor+=3*this.passives.defense;
     if (this.warriorShieldTimer > 0) {
       armor *= 3;
     }
@@ -1586,7 +1599,7 @@ export class DungeonEngine {
   public getCritChance(): number {
     let crit = 10 + (this.attributes.agility - 10) * 0.8;
     if (this.heroClass === 'rogue') {
-      crit += 10 + (this.level - 1) * 2.2 + (this.skillLevels.skill1 - 1) * 3.5;
+      crit += 10 + 3*this.passives.offense + (this.level - 1) * 2.2 + (this.skillLevels.skill1 - 1) * 3.5;
     }
     Object.values(this.equipped).forEach((item) => {
       if (item?.stats.critChance) crit += item.stats.critChance;
@@ -1643,7 +1656,7 @@ export class DungeonEngine {
 
   public getMoveSpeed(): number {
     const cls = HERO_CLASSES[this.heroClass];
-    let bonusPct = 0;
+    let bonusPct = this.heroClass==='rogue'?4*this.passives.defense:0;
     Object.values(this.equipped).forEach((item) => {
       if (item?.stats.moveSpeed) bonusPct += item.stats.moveSpeed;
     });
@@ -1732,7 +1745,7 @@ export class DungeonEngine {
       meshes,
       materials,
       fadeFactor: 1.0,
-      occludedThisFrame: false,
+      occlusionDistance: Infinity,
       isMergedCutaway,
     };
     for (let i = 0; i < meshes.length; i++) {
@@ -1754,7 +1767,7 @@ export class DungeonEngine {
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       u.fadeFactor = 1.0;
-      u.occludedThisFrame = false;
+      u.occlusionDistance = Infinity;
       for (let m = 0; m < u.materials.length; m++) {
         const ms = u.materials[m];
         ms.mat.opacity = ms.origOpacity;
@@ -2115,6 +2128,7 @@ export class DungeonEngine {
     if (this.isDead || this.isPaused || this.attackCooldown > 0) return;
 
     const cls = HERO_CLASSES[this.heroClass];
+    if(this.stealth)this.setStealth(0);
     this.attackCooldown =
       this.heroClass === 'mage'
         ? 0.13
@@ -2194,6 +2208,57 @@ export class DungeonEngine {
     }
   }
 
+  private setStealth(seconds:number){
+    this.stealth=seconds;
+    if(!seconds){
+      for(const [m,props] of this.veilMaterials){
+        Object.assign(m,props);
+        m.needsUpdate=true;
+      }
+      this.veilMaterials.clear();
+    }else if(!this.veilMaterials.size){
+      this.heroActor.root.traverse(node=>{
+        if(!(node instanceof THREE.Mesh))return;
+        for(const m of Array.isArray(node.material)?node.material:[node.material]){
+          if(this.veilMaterials.has(m))continue;
+          this.veilMaterials.set(m,{opacity:m.opacity,transparent:m.transparent});
+          m.transparent=true;
+          m.opacity*=.24;
+          m.needsUpdate=true;
+        }
+      });
+    }
+  }
+
+  private placeAlly(a:AllyEntity){
+    a.x=this.playerX+Math.cos(a.orbitAngle)*2;
+    a.z=this.playerZ+Math.sin(a.orbitAngle)*2;
+    this.constrainToArena(a);
+    a.actor.root.position.set(a.x,this.getGroundY(a.x,a.z),a.z);
+    if(!a.actor.root.parent)this.levelGroup.add(a.actor.root);
+  }
+
+  private summon(kind:Companion,rank:number){
+    const cfg=familiars[kind];
+    const maxHp=Math.round((cfg.hp+15*this.level)*(1+.18*(rank-1)));
+    const damage=Math.round(this.getEffectiveAttackDamage()*cfg.power*(1+.17*(rank-1)));
+    let a=this.allies.find(a=>!a.dead&&a.kind===kind);
+    if(!a){
+      a={...buildCompanion(kind,this.textures),kind,id:this.nextEntityId++,x:0,z:0,yaw:this.playerYaw,
+        radius:cfg.radius,hp:maxHp,maxHp,damage,speed:cfg.speed,attackRange:cfg.reach,
+        attackCooldown:cfg.interval,attackTimer:.25,hitFlashTimer:0,walkPhase:0,orbitAngle:0,
+        dead:false,deathTimer:0};
+      this.allies.push(a);
+    }else{
+      Object.assign(a,{hp:maxHp,maxHp,damage});
+      if(a.actor.hpBarFill)a.actor.hpBarFill.scale.x=1;
+    }
+    this.placeAlly(a);
+    const y=a.actor.root.position.y;
+    this.spawnRingWave(a.x,y+.13,a.z,1.8,cfg.color);
+    this.spawnParticles(a.x,y+.7,a.z,cfg.color,14,4);
+  }
+
   private spawnAlliedSkeleton(x: number, z: number, orbitAngle: number): void {
     const actor = buildAlliedSkeletonModel(this.textures);
     const body = { x, z, radius: 0.68 };
@@ -2256,6 +2321,22 @@ export class DungeonEngine {
     const warriorLevelDmgMult = this.heroClass === 'warrior' ? 1 + (this.level - 1) * 0.04 : 1;
     const py = this.getGroundY(this.playerX, this.playerZ);
 
+    if(this.heroClass==='rogue'&&slot==='skill2'){
+      this.attackHeld=this.strikePending=false;
+      this.attackSwingTimer=0;
+      this.setStealth(4+.5*(skillRank-1));
+      soundEngine.playSpell('nova');
+      this.spawnParticles(this.playerX,py+.9,this.playerZ,0x6799ab,14,3);
+      this.pushHudSnapshot();
+      return;
+    }
+    if(this.stealth&&(slot==='skill1'||slot==='skill3'))this.setStealth(0);
+    if((this.heroClass==='rogue'&&slot==='skill4')||(this.heroClass==='mage'&&slot==='skill3')){
+      soundEngine.playSpell('nova');
+      this.summon(this.heroClass==='rogue'?'panther':'spirit',skillRank);
+      this.pushHudSnapshot();
+      return;
+    }
     if (!this.strikePending) {
       this.swingDuration=.45;
       this.attackSwingTimer=.45;
@@ -2326,6 +2407,7 @@ export class DungeonEngine {
         } else {
           for (const a of aliveAllies) {
             a.hp = a.maxHp;
+            if(a.actor.hpBarFill)a.actor.hpBarFill.scale.x=1;
             const ay = this.getGroundY(a.x, a.z);
             this.spawnRingWave(a.x, ay + 0.16, a.z, 2.0, 0x5eead4);
             this.spawnParticles(a.x, ay + 1.0, a.z, 0x2dd4bf, 10, 4);
@@ -2349,7 +2431,7 @@ export class DungeonEngine {
         const impactZ = this.playerZ + dirZ * 2.2;
         const impactY = this.getGroundY(impactX, impactZ);
         const color =
-          this.heroClass === 'warrior' ? 0xf59e0b : this.heroClass === 'rogue' ? 0x14b8a6 : 0xa855f7;
+          this.heroClass === 'warrior' ? 0xf59e0b : 0xa855f7;
         const radius = 5.4 * mageAoeMult;
         const stunDur = this.heroClass === 'warrior' ? 1.5 + (skillRank - 1) * 0.25 : 1.35;
         const dmgVal = baseDmg * 2.35 * rankDmgMult * mageLevelDmgMult * warriorLevelDmgMult;
@@ -2366,22 +2448,10 @@ export class DungeonEngine {
       } else {
         this.faceNearestTarget(14);
       }
-      const count =
-        this.heroClass === 'mage'
-          ? Math.min(9, 5 + Math.floor((this.level - 1) / 3) + Math.floor((skillRank - 1) / 2))
-          : 5;
-      const spread = this.heroClass === 'mage' ? 0.22 * Math.min(1.35, mageAoeMult) : 0.22;
-      const color =
-        this.heroClass === 'necromancer'
-          ? 0x2dd4bf
-          : this.heroClass === 'warrior'
-          ? 0xf87171
-          : this.heroClass === 'rogue'
-          ? 0x34d399
-          : 0x38bdf8;
-      const chaotic = this.heroClass === 'mage' || this.heroClass === 'necromancer';
-      const drainPct = this.heroClass === 'necromancer' ? 1 : 0;
-      const speed = this.heroClass === 'mage' ? 23 : 19;
+      const count=5,spread=.22,speed=19;
+      const chaotic=this.heroClass==='necromancer';
+      const color=chaotic?0x2dd4bf:this.heroClass==='warrior'?0xf87171:0x34d399;
+      const drainPct=chaotic?1:0;
       const projDmg = baseDmg * 1.45 * rankDmgMult * mageLevelDmgMult * warriorLevelDmgMult;
       for (let i = 0; i < count; i++) {
         const angle = this.playerYaw + (i - (count - 1) / 2) * spread;
@@ -2405,10 +2475,11 @@ export class DungeonEngine {
     } else if (slot === 'skill4') {
       soundEngine.playSpell('nova');
       const dur = 15.0 + (skillRank - 1) * 2.0;
+      this.summon('bear',skillRank);
       this.warriorShieldTimer = dur;
       this.spawnRingWave(this.playerX, py + 0.28, this.playerZ, 3.8, 0xf59e0b);
       this.spawnParticles(this.playerX, py + 1.1, this.playerZ, 0xfbbf24, 24, 6.5);
-      this.showBanner(`Эгида Стали: броня ×3 (${Math.round(dur)} сек.)`, 2.2);
+      this.showBanner(`Медвежья эгида · броня ×3 (${Math.round(dur)} сек.)`, 2.2);
       this.triggerShake(0.14, 0.2);
     }
     this.pushHudSnapshot();
@@ -2617,6 +2688,7 @@ export class DungeonEngine {
         this.cooldowns.skill1 = 0;
         this.cooldowns.skill2 = 0;
         this.cooldowns.skill3 = 0;
+        this.cooldowns.skill4 = 0;
       }
       soundEngine.playLevelUp();
       const fxCol = nearAltar.style === 'blood' ? 0xdc2626 : nearAltar.style === 'arcane' ? 0x38bdf8 : 0x2dd4bf;
@@ -2679,7 +2751,10 @@ export class DungeonEngine {
     this.hp = Math.min(this.getMaxHp(), this.hp);
     this.mana = Math.min(this.getMaxMana(), this.mana);
     if (this.heroActor) {
+      const remaining=this.stealth;
+      if(remaining)this.setStealth(0);
       syncHeroEquipmentAppearance(this.heroActor, this.equipped, this.heroClass, this.textures);
+      if(remaining)this.setStealth(remaining);
       applyEquipmentRarityGlow(this.heroActor, this.equipped, 0);
     }
     soundEngine.playCoin();
@@ -2694,7 +2769,10 @@ export class DungeonEngine {
     this.hp = Math.min(this.getMaxHp(), this.hp);
     this.mana = Math.min(this.getMaxMana(), this.mana);
     if (this.heroActor) {
+      const remaining=this.stealth;
+      if(remaining)this.setStealth(0);
       syncHeroEquipmentAppearance(this.heroActor, this.equipped, this.heroClass, this.textures);
+      if(remaining)this.setStealth(remaining);
       applyEquipmentRarityGlow(this.heroActor, this.equipped, 0);
     }
     soundEngine.playCoin();
@@ -2725,6 +2803,14 @@ export class DungeonEngine {
     this.pushHudSnapshot();
   }
 
+  public learnPassive(key:PassiveKey){
+    if(this.skillPoints<=0||this.passives[key]>=3)return;
+    this.skillPoints--;
+    this.passives[key]++;
+    soundEngine.playLevelUp();
+    this.pushHudSnapshot();
+  }
+
   public upgradeSkill(slot: SkillKey): void {
     if (this.skillPoints <= 0) return;
     if (slot === 'skill4' && !HERO_CLASSES[this.heroClass].skills.skill4) return;
@@ -2736,6 +2822,9 @@ export class DungeonEngine {
   }
 
   public restartGame(): void {
+    this.passives={offense:0,defense:0};
+    this.setStealth(0);
+    for(const a of this.allies)a.dead=true;
     this.isDead = false;
     this.isPaused = false;
     this.level = 1;
@@ -3485,10 +3574,11 @@ export class DungeonEngine {
     this.cooldowns.skill3 = Math.max(0, this.cooldowns.skill3 - dt);
     this.cooldowns.skill4 = Math.max(0, this.cooldowns.skill4 - dt);
     this.cooldowns.dash = Math.max(0, this.cooldowns.dash - dt);
+    if(this.stealth)this.setStealth(Math.max(0,this.stealth-dt));
     this.warriorShieldTimer = Math.max(0, this.warriorShieldTimer - dt);
     this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
-    this.mana = Math.min(this.getMaxMana(), this.mana + (6.5 + this.attributes.wisdom * 0.3) * dt);
+    this.mana = Math.min(this.getMaxMana(), this.mana + (6.5 + this.attributes.wisdom * 0.3 + (this.heroClass==='mage'?this.passives.defense:0)) * dt);
 
     if (this.attackHeld && this.attackCooldown <= 0) {
       this.triggerAttack();
@@ -3547,7 +3637,7 @@ export class DungeonEngine {
     if (units.length === 0 || targetMeshes.length === 0) return;
 
     for (let i = 0; i < units.length; i++) {
-      units[i].occludedThisFrame = false;
+      units[i].occlusionDistance = Infinity;
     }
 
     const playerY = this.getGroundY(this.playerX, this.playerZ);
@@ -3596,7 +3686,7 @@ export class DungeonEngine {
           if (unit.isMergedCutaway) {
             mergedCutTriggered = true;
           } else {
-            unit.occludedThisFrame = true;
+            unit.occlusionDistance = Math.min(unit.occlusionDistance,hit.distance);
           }
         }
       }
@@ -3605,11 +3695,11 @@ export class DungeonEngine {
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (u.isMergedCutaway) continue;
-      const targetFade = u.occludedThisFrame ? 0.18 : 1.0;
-      if (Math.abs(u.fadeFactor - targetFade) > 0.004) {
+      const targetFade = Number.isFinite(u.occlusionDistance) ? .18*THREE.MathUtils.smoothstep(u.occlusionDistance,3.2,6.4) : 1;
+      if (u.fadeFactor !== targetFade) {
         u.fadeFactor = THREE.MathUtils.damp(u.fadeFactor, targetFade, 7.5, dt);
-        if (targetFade === 1.0 && u.fadeFactor > 0.992) {
-          u.fadeFactor = 1.0;
+        if (Math.abs(u.fadeFactor-targetFade)<.004) {
+          u.fadeFactor = targetFade;
         }
         const isFading = u.fadeFactor < 0.985;
         for (let m = 0; m < u.materials.length; m++) {
@@ -3770,7 +3860,7 @@ export class DungeonEngine {
 
   private damageAlly(ally: AllyEntity, rawDmg: number): void {
     if (ally.dead) return;
-    const dmg = Math.max(2, Math.round(rawDmg));
+    const dmg = Math.max(2, Math.round(rawDmg*(ally.kind?1:1-.1*this.passives.defense)));
     ally.hp = Math.max(0, ally.hp - dmg);
     ally.hitFlashTimer = 0.14;
     if (ally.actor.hpBarGroup && ally.actor.hpBarFill) {
@@ -3799,6 +3889,11 @@ export class DungeonEngine {
         a.actor.root.rotation.x += dt * 2.5;
         if (a.deathTimer <= 0) {
           this.levelGroup.remove(a.actor.root);
+          if(a.kind)a.actor.root.traverse(node=>{
+            if(!(node instanceof THREE.Mesh))return;
+            node.geometry.dispose();
+            for(const m of Array.isArray(node.material)?node.material:[node.material])m.dispose();
+          });
           this.allies.splice(i, 1);
         }
         continue;
@@ -3823,12 +3918,15 @@ export class DungeonEngine {
 
       // Find nearest alive enemy in sight (or nearby)
       let target: EnemyEntity | null = null;
-      let bestDist = 15.5;
+      const phase=a.walkPhase;
+      if(a.kind&&Math.hypot(a.x-this.playerX,a.z-this.playerZ)>19)this.placeAlly(a);
+      let bestDist = a.kind?10:15.5;
       for (let k = 0; k < this.enemies.length; k++) {
         const e = this.enemies[k];
         if (e.dead) continue;
         const d = Math.hypot(e.x - a.x, e.z - a.z);
-        if (d < bestDist && (d < 6.5 || this.hasLineOfSight(a.x, a.z, e.x, e.z))) {
+        if(a.kind&&Math.hypot(e.x-this.playerX,e.z-this.playerZ)>14)continue;
+        if (d < bestDist && ((!a.kind&&d < 6.5) || this.hasLineOfSight(a.x, a.z, e.x, e.z))) {
           bestDist = d;
           target = e;
         }
@@ -3878,12 +3976,31 @@ export class DungeonEngine {
           a.attackTimer = a.attackCooldown;
           a.actor.rightArm.rotation.x = -1.45;
           const ay = this.getGroundY(a.x, a.z);
-          this.spawnParticles(target.x, ay + 1.0, target.z, 0x2dd4bf, 5, 3.8);
-          this.applyDamageToEnemy(target, a.damage, 0.75, 0, 0, false);
+          const ty=this.getGroundY(target.x,target.z)+1;
+          const color=a.kind?familiars[a.kind].color:0x2dd4bf;
+          if(a.kind==='spirit'){
+            // Single short-lived arc, relative to the caster.
+            const path=new THREE.CurvePath<THREE.Vector3>();
+            let prev=new THREE.Vector3();
+            for(let j=1;j<=8;j++){
+              const u=j/8;
+              const next=new THREE.Vector3(dx*u,(ty-ay-1.55)*u+(j===8?0:.18*Math.sin(j*2.4)),dz*u);
+              path.add(new THREE.LineCurve3(prev,next));
+              prev=next;
+            }
+            const mesh=new THREE.Mesh(new THREE.TubeGeometry(path,24,.046,4,false),
+              new THREE.MeshBasicMaterial({color:0xc9bbff,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
+            mesh.position.set(a.x,ay+1.55,a.z);
+            this.vfxGroup.add(mesh);
+            this.particles.push({mesh,vx:0,vy:0,vz:0,gravity:0,life:.21,maxLife:.21});
+          }
+          this.spawnParticles(target.x,ty,target.z,color,5,3.8);
+          const power=a.kind?1:1+.15*this.passives.offense;
+          this.applyDamageToEnemy(target,a.damage*power,a.kind==='spirit'?0:.75,0,0,false);
         }
       } else {
         // Follow in formation around hero
-        const ang = a.orbitAngle + elapsed * 0.45;
+        const ang = a.kind?0:a.orbitAngle + elapsed * 0.45;
         const goalX = this.playerX + Math.cos(ang) * 2.6;
         const goalZ = this.playerZ + Math.sin(ang) * 2.6;
         const dx = goalX - a.x;
@@ -3911,6 +4028,10 @@ export class DungeonEngine {
         }
       }
 
+      if(a.animate){
+        a.stride=THREE.MathUtils.damp(a.stride??0,phase!==a.walkPhase?1:0,12,dt);
+        a.animate(elapsed,a.walkPhase,a.stride,Math.min(1,(a.attackCooldown-a.attackTimer)/.32));
+      }
       a.actor.root.position.set(a.x, this.getGroundY(a.x, a.z), a.z);
     }
   }
@@ -4023,7 +4144,7 @@ export class DungeonEngine {
       let targetZ = this.playerZ;
       let targetAlly: AllyEntity | null = null;
       let dist = Math.hypot(this.playerX - e.x, this.playerZ - e.z);
-      let hasTargetLos =
+      let hasTargetLos = this.stealth<=0 &&
         dist <= sightRadius && this.hasLineOfSight(e.x, e.z, this.playerX, this.playerZ);
 
       for (let k = 0; k < this.allies.length; k++) {
@@ -4032,7 +4153,7 @@ export class DungeonEngine {
         const ad = Math.hypot(al.x - e.x, al.z - e.z);
         if (
           ad <= sightRadius &&
-          (!hasTargetLos || ad < dist - 0.6) &&
+          (!hasTargetLos || ad < dist + (al.kind==='bear'?3:-.6)) &&
           this.hasLineOfSight(e.x, e.z, al.x, al.z)
         ) {
           dist = ad;
@@ -4458,7 +4579,7 @@ export class DungeonEngine {
   }
 
   private damagePlayer(rawDmg: number): void {
-    if (this.invulnTimer > 0 || this.isDead || (!this.floor && Math.hypot(this.playerX-camp.x,this.playerZ-camp.z)<6)) return;
+    if (this.stealth>0 || this.invulnTimer > 0 || this.isDead || (!this.floor && Math.hypot(this.playerX-camp.x,this.playerZ-camp.z)<6)) return;
     const armor = this.getTotalArmor();
     const mitigation = 100 / (100 + armor * 2.2);
     const dmg = Math.max(2, Math.round(rawDmg * mitigation));
@@ -4475,6 +4596,7 @@ export class DungeonEngine {
     );
 
     if (this.hp <= 0) {
+      this.setStealth(0);
       this.isDead = true;
       this.pushHudSnapshot();
     }
@@ -4560,7 +4682,7 @@ export class DungeonEngine {
           }
         }
       } else if (!remove && !p.fromPlayer) {
-        if (Math.hypot(p.x - this.playerX, p.z - this.playerZ) <= 0.8 + p.radius) {
+        if (!this.stealth && Math.hypot(p.x - this.playerX, p.z - this.playerZ) <= 0.8 + p.radius) {
           this.damagePlayer(p.damage);
           remove = true;
         } else {
@@ -4615,6 +4737,7 @@ export class DungeonEngine {
       (pt.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, pt.life / pt.maxLife);
       if (pt.life <= 0) {
         this.vfxGroup.remove(pt.mesh);
+        if(pt.mesh.geometry instanceof THREE.TubeGeometry)pt.mesh.geometry.dispose();
         (pt.mesh.material as THREE.Material).dispose();
         this.particles.splice(i, 1);
       }
@@ -4783,6 +4906,7 @@ export class DungeonEngine {
   }
 
   private pushHudSnapshot(): void {
+    const companion=this.allies.find(a=>!a.dead&&a.kind)?.kind;
     const cls = HERO_CLASSES[this.heroClass];
 
     let nearbyLoot: HudSnapshot['nearbyLoot'] = null;
@@ -4896,6 +5020,8 @@ export class DungeonEngine {
       statPoints: this.statPoints,
       skillPoints: this.skillPoints,
       skillLevels: { ...this.skillLevels },
+      passives:{...this.passives},stealthRemaining:this.stealth,
+      companionName:companion?familiars[companion].name:null,
       attributes: { ...this.attributes },
       totalDamage: this.getTotalDamage(),
       totalMagicDamage: this.getTotalMagicDamage(),

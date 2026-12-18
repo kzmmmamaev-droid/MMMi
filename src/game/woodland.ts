@@ -192,8 +192,8 @@ export function woodland(root:T.Group){
     const tint=new T.Color([0xa3ceaf,0xe6e1ab,0x81b3aa,0xb6d587,0x88aa80][Math.floor(rand()*5)]);
     groups[kind].push({x,z,m,tint,wood:1,leaf:1});
   }
-  // Render only the front surface of a fading crown. Overlapping leaf cards would
-  // otherwise accumulate opacity until they hid the character again.
+  // Faded objects only test against opaque geometry. A shared depth prepass
+  // would erase a second crown whenever two wind-animated branches cross.
   function veil(shape:T.BufferGeometry,source:T.MeshLambertMaterial|T.MeshStandardMaterial,capacity:number){
     const geo=shape.clone();
     const fade=new T.InstancedBufferAttribute(new Float32Array(capacity),1).setUsage(T.DynamicDrawUsage);
@@ -204,19 +204,20 @@ export function woodland(root:T.Group){
       source.onBeforeCompile(shader,renderer);
       shader.vertexShader='attribute float veil; varying float vVeil;\n'+shader.vertexShader.replace(
         '#include <project_vertex>','vVeil=veil;\n#include <project_vertex>');
+      // Alpha-test the leaf texture before fading, otherwise leaves pop out at the cutoff.
       shader.fragmentShader='varying float vVeil;\n'+shader.fragmentShader.replace(
-        '#include <opaque_fragment>','#include <opaque_fragment>\ngl_FragColor.a*=vVeil;');
+        '#include <opaque_fragment>',`
+          #include <opaque_fragment>
+          float visibility = vVeil * smoothstep(3.2, 6.4, 1.0/gl_FragCoord.w);
+          // A crown is built from several overlapping cards.
+          gl_FragColor.a *= ${source===foliage?'1.0-pow(max(0.,1.-visibility),.34)':'visibility'};
+        `);
     };
-    const mask=new T.MeshBasicMaterial({transparent:true,side:source.side,colorWrite:false,
-      depthWrite:true,map:source===foliage?canopy:null,alphaTest:source.alphaTest});
-    if(source===foliage)mask.onBeforeCompile=foliage.onBeforeCompile;
-    mask.forceSinglePass=true;
-    const depth=new T.InstancedMesh(geo,mask,capacity),color=new T.InstancedMesh(geo,mat,capacity);
-    depth.instanceMatrix=color.instanceMatrix;
+    const color=new T.InstancedMesh(geo,mat,capacity);
     color.instanceMatrix.setUsage(T.DynamicDrawUsage);
-    depth.renderOrder=50;color.renderOrder=51;
-    depth.frustumCulled=color.frustumCulled=false;
-    depth.count=color.count=0;root.add(depth,color);
+    color.renderOrder=source===foliage?51:50;
+    color.frustumCulled=false;
+    color.count=0;root.add(color);
     return {
       start(){color.count=0;},
       add(item:Tree,alpha:number){
@@ -225,7 +226,6 @@ export function woodland(root:T.Group){
         fade.setX(color.count++,alpha);
       },
       finish(){
-        depth.count=color.count;
         if(!color.count)return;
         color.instanceMatrix.needsUpdate=fade.needsUpdate=true;
         if(color.instanceColor)color.instanceColor.needsUpdate=true;
@@ -247,13 +247,16 @@ export function woodland(root:T.Group){
       }
       return {items,near,far,crowns,wood:veil(shape.wood,trunk,items.length),leaf:veil(shape.leaves,foliage,items.length)};
     });
-    let lastX=Infinity,lastZ=Infinity,lastCameraZ=Infinity,changing=false;
+    // Camera always looks north. Keep back-to-front order stable across batch rebuilds.
+    for(const trees of groups)trees.sort((a,b)=>a.z-b.z);
+    const previousCamera=new T.Vector3(Infinity,0,0);
+    let lastX=Infinity,lastZ=Infinity,changing=false;
     return (t:number,px:number,pz:number,camera:T.Vector3,dt:number)=>{
       time.value=t;
-      const moved=Math.abs(lastX-px)+Math.abs(lastZ-pz)+Math.abs(lastCameraZ-camera.z);
+      const moved=Math.abs(lastX-px)+Math.abs(lastZ-pz)+previousCamera.distanceTo(camera);
       if(!changing&&moved<.04)return;
       const snap=moved>20;
-      changing=false;lastX=px;lastZ=pz;lastCameraZ=camera.z;
+      changing=false;lastX=px;lastZ=pz;previousCamera.copy(camera);
       const blend=snap?1:1-Math.exp(-9*dt);
       function approach(value:number,target:number){
         const next=value+(target-value)*blend;
@@ -272,12 +275,15 @@ export function woodland(root:T.Group){
           item.wood=approach(item.wood,1-.82*front*(1-T.MathUtils.smoothstep(dx,2.4,4.6)));
           item.leaf=approach(item.leaf,1-.82*T.MathUtils.smoothstep(dz,-3.6,-1.2)*
             (1-T.MathUtils.smoothstep(dx,crownWidth-1,crownWidth+2)));
-          if(item.wood<1)wood.add(item,item.wood);
+          // Route everything within reach of the near-camera fade through the shader,
+          // including the outermost branches of a large tree next to the camera.
+          const cx=item.x-camera.x,cz=item.z-camera.z,cam2=cx*cx+cz*cz;
+          if(item.wood<1||cam2<11*11)wood.add(item,item.wood);
           else{
             const mesh=d2<18*18?near:far;
             mesh.setMatrixAt(mesh.count++,item.m);
           }
-          if(item.leaf<1)leaf.add(item,item.leaf);
+          if(item.leaf<1||cam2<14*14)leaf.add(item,item.leaf);
           else{
             crowns.setColorAt(crowns.count,item.tint);
             crowns.setMatrixAt(crowns.count++,item.m);

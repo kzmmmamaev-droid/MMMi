@@ -1,7 +1,7 @@
 import {trails,forestRadius,hunt} from '../game/camp';
 import React, { useRef, useState } from 'react';
 import {
-  Backpack,
+  Backpack, EyeOff, PawPrint, Gem,
   Camera,
   Coins,
   MessageCircle,
@@ -99,9 +99,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   );
   const skillIcons: Record<'skill1' | 'skill2' | 'skill3' | 'skill4', typeof Flame> = {
     skill1: heroClass === 'mage' ? Snowflake : heroClass === 'warrior' ? Hammer : Flame,
-    skill2: Zap,
-    skill3: Sparkles,
-    skill4: Shield,
+    skill2: heroClass==='rogue'?EyeOff:Zap,
+    skill3: heroClass==='mage'?Gem:Sparkles,
+    skill4: heroClass==='rogue'?PawPrint:Shield,
   };
   const floorRects = hud.minimapWalls.filter((w) => w.kind === 'floor');
   const passageRects = hud.minimapWalls.filter((w) => w.kind === 'passage');
@@ -190,12 +190,16 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   Броня ×3 ({Math.ceil(hud.shieldBuffRemaining)}с)
                 </span>
               )}
-              {hud.minionCount > 0 && (
+              {hud.minionCount > 0 && !hud.companionName && (
                 <span className="text-teal-400 mr-1.5">Скел: {hud.minionCount}</span>
               )}
               Враги: {hud.floorInfo.enemiesRemaining}
             </span>
           </div>
+          {(hud.stealthRemaining>0||hud.companionName)&&<div className="text-xs text-teal-200 pt-1">
+            {hud.stealthRemaining>0&&<span className="mr-2">В тенях · {Math.ceil(hud.stealthRemaining)} с</span>}
+            {hud.companionName&&<span>◆ {hud.companionName}</span>}
+          </div>}
           {hud.expedition!=='available'&&<div className="text-xs text-teal-200 pt-1">
             {hud.expedition==='return'?'Из глубин · к Радану':forest?'Из глубин · войдите в подземелье':'Из глубин · этаж '+hud.floorInfo.floor+'/3'}
           </div>}

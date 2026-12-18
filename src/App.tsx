@@ -264,6 +264,7 @@ export default function App() {
           onUnequip={(slot) => engineRef.current?.unequipSlot(slot)}
           onSalvage={(id) => engineRef.current?.salvageItem(id)}
           onSpendStat={(stat: keyof HeroAttributes) => engineRef.current?.spendStatPoint(stat)}
+          onLearn={key=>engineRef.current?.learnPassive(key)}
           onUpgradeSkill={(slot: SkillKey) => engineRef.current?.upgradeSkill(slot)}
         />
       )}
