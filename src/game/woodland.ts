@@ -182,7 +182,7 @@ export function woodland(root:T.Group){
     `);
   };
   const variants=Array.from({length:3},(_,k)=>silhouette(rand,k));
-  type Tree={x:number,z:number,m:T.Matrix4,tint:T.Color};
+  type Tree={x:number,z:number,m:T.Matrix4,tint:T.Color,wood:number,leaf:number};
   const groups=variants.map(()=>[] as Tree[]);
   function add(x:number,y:number,z:number,h:number){
     const kind=Math.floor(rand()*3);
@@ -190,7 +190,47 @@ export function woodland(root:T.Group){
     const r=.83+rand()*.32;
     m.scale(v(r,h/8.35,r));m.setPosition(x,y,z);
     const tint=new T.Color([0xa3ceaf,0xe6e1ab,0x81b3aa,0xb6d587,0x88aa80][Math.floor(rand()*5)]);
-    groups[kind].push({x,z,m,tint});
+    groups[kind].push({x,z,m,tint,wood:1,leaf:1});
+  }
+  // Render only the front surface of a fading crown. Overlapping leaf cards would
+  // otherwise accumulate opacity until they hid the character again.
+  function veil(shape:T.BufferGeometry,source:T.MeshLambertMaterial|T.MeshStandardMaterial,capacity:number){
+    const geo=shape.clone();
+    const fade=new T.InstancedBufferAttribute(new Float32Array(capacity),1).setUsage(T.DynamicDrawUsage);
+    geo.setAttribute('veil',fade);
+    const mat=source.clone();
+    mat.transparent=true;mat.depthWrite=false;mat.forceSinglePass=true;
+    mat.onBeforeCompile=(shader,renderer)=>{
+      source.onBeforeCompile(shader,renderer);
+      shader.vertexShader='attribute float veil; varying float vVeil;\n'+shader.vertexShader.replace(
+        '#include <project_vertex>','vVeil=veil;\n#include <project_vertex>');
+      shader.fragmentShader='varying float vVeil;\n'+shader.fragmentShader.replace(
+        '#include <opaque_fragment>','#include <opaque_fragment>\ngl_FragColor.a*=vVeil;');
+    };
+    const mask=new T.MeshBasicMaterial({transparent:true,side:source.side,colorWrite:false,
+      depthWrite:true,map:source===foliage?canopy:null,alphaTest:source.alphaTest});
+    if(source===foliage)mask.onBeforeCompile=foliage.onBeforeCompile;
+    mask.forceSinglePass=true;
+    const depth=new T.InstancedMesh(geo,mask,capacity),color=new T.InstancedMesh(geo,mat,capacity);
+    depth.instanceMatrix=color.instanceMatrix;
+    color.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    depth.renderOrder=50;color.renderOrder=51;
+    depth.frustumCulled=color.frustumCulled=false;
+    depth.count=color.count=0;root.add(depth,color);
+    return {
+      start(){color.count=0;},
+      add(item:Tree,alpha:number){
+        color.setMatrixAt(color.count,item.m);
+        if(source===foliage)color.setColorAt(color.count,item.tint);
+        fade.setX(color.count++,alpha);
+      },
+      finish(){
+        depth.count=color.count;
+        if(!color.count)return;
+        color.instanceMatrix.needsUpdate=fade.needsUpdate=true;
+        if(color.instanceColor)color.instanceColor.needsUpdate=true;
+      }
+    };
   }
   function build(){
     // Compact nearby instances into nine draws. Only nearby wood enters the shadow passes.
@@ -205,25 +245,45 @@ export function woodland(root:T.Group){
         mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
         mesh.count=0;root.add(mesh);
       }
-      return {items,near,far,crowns};
+      return {items,near,far,crowns,wood:veil(shape.wood,trunk,items.length),leaf:veil(shape.leaves,foliage,items.length)};
     });
-    let lastX=Infinity,lastZ=Infinity,lastCameraZ=Infinity;
-    return (t:number,px:number,pz:number,camera:T.Vector3)=>{
+    let lastX=Infinity,lastZ=Infinity,lastCameraZ=Infinity,changing=false;
+    return (t:number,px:number,pz:number,camera:T.Vector3,dt:number)=>{
       time.value=t;
-      if(Math.abs(lastX-px)+Math.abs(lastZ-pz)+Math.abs(lastCameraZ-camera.z)<.24)return;
-      lastX=px;lastZ=pz;lastCameraZ=camera.z;
-      for(const {items,near,far,crowns} of cells){
+      const moved=Math.abs(lastX-px)+Math.abs(lastZ-pz)+Math.abs(lastCameraZ-camera.z);
+      if(!changing&&moved<.04)return;
+      const snap=moved>20;
+      changing=false;lastX=px;lastZ=pz;lastCameraZ=camera.z;
+      const blend=snap?1:1-Math.exp(-9*dt);
+      function approach(value:number,target:number){
+        const next=value+(target-value)*blend;
+        if(Math.abs(next-target)<.003)return target;
+        changing=true;
+        return next;
+      }
+      for(const {items,near,far,crowns,wood,leaf} of cells){
         near.count=far.count=crowns.count=0;
+        wood.start();leaf.start();
         for(const item of items){
           const dx=Math.abs(item.x-px),dz=item.z-pz,d2=dx*dx+dz*dz;
           if(d2>44*44||item.z>camera.z+5)continue;
-          if(dz>-2&&dx<4.65)continue;
-          const mesh=d2<18*18?near:far;
-          mesh.setMatrixAt(mesh.count++,item.m);
-          if(dz>-3&&dx<(dz>3?10.3:6.4))continue;
-          crowns.setColorAt(crowns.count,item.tint);
-          crowns.setMatrixAt(crowns.count++,item.m);
+          const front=T.MathUtils.smoothstep(dz,-2.5,-.35);
+          const crownWidth=4.8+3.6*T.MathUtils.smoothstep(dz,0,6);
+          item.wood=approach(item.wood,1-.82*front*(1-T.MathUtils.smoothstep(dx,2.4,4.6)));
+          item.leaf=approach(item.leaf,1-.82*T.MathUtils.smoothstep(dz,-3.6,-1.2)*
+            (1-T.MathUtils.smoothstep(dx,crownWidth-1,crownWidth+2)));
+          if(item.wood<1)wood.add(item,item.wood);
+          else{
+            const mesh=d2<18*18?near:far;
+            mesh.setMatrixAt(mesh.count++,item.m);
+          }
+          if(item.leaf<1)leaf.add(item,item.leaf);
+          else{
+            crowns.setColorAt(crowns.count,item.tint);
+            crowns.setMatrixAt(crowns.count++,item.m);
+          }
         }
+        wood.finish();leaf.finish();
         near.instanceMatrix.needsUpdate=far.instanceMatrix.needsUpdate=crowns.instanceMatrix.needsUpdate=true;
         if(crowns.instanceColor)crowns.instanceColor.needsUpdate=true;
       }

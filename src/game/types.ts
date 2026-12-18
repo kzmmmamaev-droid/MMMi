@@ -443,6 +443,8 @@ export interface HudSnapshot {
   nearbyChest: NearbyChestPrompt | null;
   nearbyAltar: NearbyAltarPrompt | null;
   huntKills: number | null;
+  expedition:'available'|'active'|'return';
+  canTalk:boolean;
   forestAction: string | null;
   nearPortal: boolean;
   inventory: LootItem[];

@@ -1,6 +1,6 @@
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
-import {camp,forestRadius,trails,residents,hunt,offers,type Offer,type Resident} from './camp';
+import {camp,forestRadius,trails,residents,hunt,expeditionReward,offers,type Offer,type Resident} from './camp';
 import {createForest,makeStairs,woodlandPacks} from './forest';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -1664,11 +1664,18 @@ export class DungeonEngine {
     }
   }
 
-  public setAttackHeld(held: boolean, fromMouse = false): void {
+  public setAttackHeld(held: boolean, fromMouse = false): Resident | undefined {
     if (!held) {
       this.attackHeld = false;
       this.cursorAimActive = false;
       return;
+    }
+    if(this.isPaused || this.isDead)return;
+    const resident=this.nearResident();
+    if(resident){
+      this.attackHeld=false;
+      this.cursorAimActive=false;
+      return resident;
     }
     this.cursorAimActive = fromMouse;
     this.attackHeld = true;
@@ -2446,6 +2453,7 @@ export class DungeonEngine {
     this.pushHudSnapshot();
   }
 
+  private expedition:HudSnapshot['expedition']='available';
   private huntStart:number|null=null;
   private get huntKills(){
     return this.huntStart===null ? null : Math.min(hunt.goal,this.kills-this.huntStart);
@@ -2460,7 +2468,17 @@ export class DungeonEngine {
     if(this.isDead || this.nearResident()?.id!==offer.npc)return 'Подойдите ближе.';
     if(this.gold<offer.cost)return 'Не хватает золота.';
     let message='';
-    if(id==='quest'){
+    if(id==='expedition'){
+      if(this.expedition==='active')return 'Вернись после выхода из подземелья.';
+      if(this.expedition==='return'){
+        this.expedition='available';
+        this.gold+=expeditionReward;
+        message='Награда получена · +'+expeditionReward+' золота';
+      }else{
+        this.expedition='active';
+        message='Задание принято. Жду тебя у костра.';
+      }
+    }else if(id==='quest'){
       if(this.huntStart===null){
         this.huntStart=this.kills;
         message='Задание принято. Удачной охоты!';
@@ -2625,6 +2643,7 @@ export class DungeonEngine {
     this.hp = Math.min(this.getMaxHp(), this.hp + Math.round(this.getMaxHp() * 0.35));
     this.mana = this.getMaxMana();
     if (this.floor === this.route.plans.length) {
+      if(!this.loadedCustomMap && this.expedition==='active')this.expedition='return';
       if (this.loadedCustomMap) this.clearCustomMap();
       this.loadFloor(0,true);
     } else this.loadFloor(this.floor + 1);
@@ -2726,6 +2745,7 @@ export class DungeonEngine {
     this.potions = 3;
     this.kills = 0;
     this.huntStart=null;
+    this.expedition='available';
     this.drainBudget=.03;
     this.drainRemainder=0;
     this.statPoints = 0;
@@ -3490,7 +3510,7 @@ export class DungeonEngine {
     this.updateDrops(dt, elapsed);
     this.updateProps(dt, elapsed);
     this.updateCamera(dt);
-    if(!this.floor)this.forest?.update(elapsed,this.playerX,this.playerZ,this.camera.position);
+    if(!this.floor)this.forest?.update(elapsed,this.playerX,this.playerZ,this.camera.position,dt);
     this.updatePortalAndFlames(elapsed);
     this.updateOcclusionTransparency(dt);
 
@@ -3585,9 +3605,9 @@ export class DungeonEngine {
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (u.isMergedCutaway) continue;
-      const targetFade = u.occludedThisFrame ? 0.26 : 1.0;
+      const targetFade = u.occludedThisFrame ? 0.18 : 1.0;
       if (Math.abs(u.fadeFactor - targetFade) > 0.004) {
-        u.fadeFactor = THREE.MathUtils.damp(u.fadeFactor, targetFade, 14, dt);
+        u.fadeFactor = THREE.MathUtils.damp(u.fadeFactor, targetFade, 7.5, dt);
         if (targetFade === 1.0 && u.fadeFactor > 0.992) {
           u.fadeFactor = 1.0;
         }
@@ -4967,6 +4987,8 @@ export class DungeonEngine {
       nearbyChest,
       nearbyAltar,
       huntKills:this.huntKills,
+      expedition:this.expedition,
+      canTalk:!!this.nearResident(),
       forestAction: this.floor || nearbyLoot ? null : this.nearResident()?.role ??
         (trail ? trail.title+' · '+trail.grade : null) ??
         (Math.hypot(camp.x-this.playerX,camp.z-this.playerZ)<3 ? 'Отдохнуть у костра' : null),

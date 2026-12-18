@@ -4,6 +4,7 @@ import {
   Backpack,
   Camera,
   Coins,
+  MessageCircle,
   Flame,
   FlaskConical,
   Hand,
@@ -195,6 +196,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               Враги: {hud.floorInfo.enemiesRemaining}
             </span>
           </div>
+          {hud.expedition!=='available'&&<div className="text-xs text-teal-200 pt-1">
+            {hud.expedition==='return'?'Из глубин · к Радану':forest?'Из глубин · войдите в подземелье':'Из глубин · этаж '+hud.floorInfo.floor+'/3'}
+          </div>}
           {hud.huntKills!==null&&<div className="text-xs text-amber-200 pt-1">
             {hud.huntKills===hunt.goal?'Вернитесь к Радану':'Охота · '+hud.huntKills+'/'+hunt.goal}
           </div>}
@@ -581,14 +585,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               }}
               onPointerUp={() => onAttackHoldChange(false)}
               onPointerCancel={() => onAttackHoldChange(false)}
-              title="Основная атака (удерживайте Пробел / ЛКМ)"
+              title={hud.canTalk?'Поговорить':'Основная атака (удерживайте Пробел / ЛКМ)'}
               className="w-18 h-18 sm:w-20 sm:h-20 rounded-full border-2 border-red-500/80 text-white flex flex-col items-center justify-center shadow-lg shadow-red-950/60 active:scale-92 transition-transform"
               style={{
                 background: 'radial-gradient(circle at 35% 30%, #dc2626 0%, #7f1d1d 100%)',
               }}
             >
-              <Sword className="w-7 h-7 sm:w-8 sm:h-8" />
-              <span className="text-[10px] font-semibold mt-0.5">Атака</span>
+              {hud.canTalk?<MessageCircle className="w-7 h-7"/>:<Sword className="w-7 h-7 sm:w-8 sm:h-8" />}
+              <span className="text-[10px] font-semibold mt-0.5">{hud.canTalk?'Диалог':'Атака'}</span>
             </button>
           </div>
         </div>

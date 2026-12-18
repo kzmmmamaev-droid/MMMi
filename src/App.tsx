@@ -72,14 +72,18 @@ export default function App() {
     };
   }, [selectedClass]);
 
-  const interact=useCallback(()=>{
-    const resident=engineRef.current?.pickupNearestLoot();
+  const talk=useCallback((resident:Resident|undefined)=>{
     if(!resident)return;
     keysPressed.current.clear();
     joyMove.current={x:0,y:0};
     syncCombinedMovement();
     setNpc(resident);
   },[syncCombinedMovement]);
+
+  const interact=useCallback(()=>talk(engineRef.current?.pickupNearestLoot()),[talk]);
+  const attack=useCallback((held:boolean,mouse=false)=>{
+    talk(engineRef.current?.setAttackHeld(held,mouse));
+  },[talk]);
 
   // Pause engine when inventory, dialogue, or pause menu is open
   useEffect(() => {
@@ -109,7 +113,7 @@ export default function App() {
       switch (e.code) {
         case 'Space':
           e.preventDefault();
-          engineRef.current?.setAttackHeld(true);
+          attack(true);
           break;
         case 'Digit1':
           engineRef.current?.triggerSkill('skill1');
@@ -183,7 +187,7 @@ export default function App() {
       window.removeEventListener('pointerup', onPointerUpGlobal);
       window.removeEventListener('blur', onBlur);
     };
-  }, [selectedClass, inventoryOpen, syncCombinedMovement,npc,interact]);
+  }, [selectedClass, inventoryOpen, syncCombinedMovement,npc,interact,attack]);
 
   const handleJoystickMove = useCallback(
     (x: number, y: number) => {
@@ -219,7 +223,7 @@ export default function App() {
             !manualPause
           ) {
             engineRef.current?.setCursorAim(e.clientX, e.clientY, true);
-            engineRef.current?.setAttackHeld(true, true);
+            attack(true,true);
           }
         }}
         onPointerUp={() => engineRef.current?.setAttackHeld(false)}
@@ -233,7 +237,7 @@ export default function App() {
           floatingDamages={floatingDamages}
           muted={muted}
           onMove={handleJoystickMove}
-          onAttackHoldChange={(held) => engineRef.current?.setAttackHeld(held)}
+          onAttackHoldChange={attack}
           onSkill={(slot) => engineRef.current?.triggerSkill(slot)}
           onDash={() => engineRef.current?.triggerDash()}
           onPotion={() => engineRef.current?.usePotion()}
