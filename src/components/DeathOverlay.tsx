@@ -33,7 +33,7 @@ export const DeathOverlay: React.FC<DeathOverlayProps> = ({
         <p className="text-sm text-stone-400 mt-2">
           {isPauseOnly
             ? 'Тьма замерла в ожидании вашего следующего шага.'
-            : 'Ваша душа вернулась к вратам Кровавого Предела.'}
+            : 'Ваша душа вернулась к вратам Тёмного Предела.'}
         </p>
 
         <div className="grid grid-cols-3 gap-2 my-5 p-3 rounded-xl bg-[#0e0b12] border border-stone-800 font-mono-num text-xs">

@@ -39,7 +39,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             className="font-display text-3xl sm:text-5xl lg:text-6xl font-bold tracking-wide text-stone-100 leading-tight"
             style={{ textWrap: 'balance' }}
           >
-            Кровавый Предел
+            Тёмный Предел
           </h1>
           <p className="mt-3 text-sm sm:text-base text-stone-400 leading-relaxed">
             Спуститесь в проклятые катакомбы, сокрушайте легионы нежити, собирайте легендарные артефакты и сразите Владыку Преисподней.

@@ -288,7 +288,7 @@ const FLAVORS: Record<ItemRarity, string[]> = {
   common: ['Грубая, но надёжная вещь из мрачных кузниц нижних ярусов.'],
   magic: ['Тёмные руны слабо тлеют на поверхности этого материала.'],
   rare: ['Выковано мастерами ордена Пепла из редкой породы и проклятой руды.'],
-  legendary: ['Древняя реликвия Кровавого Предела, источающая неугасимое сияние.'],
+  legendary: ['Древняя реликвия Тёмного Предела, источающая неугасимое сияние.'],
 };
 
 export const RARITY_META: Record<
@@ -547,6 +547,6 @@ export function createStarterWeapon(heroClass: HeroClassId): LootItem {
     level: 1,
     stats: s.stats,
     value: 14,
-    flavor: `${MATERIAL_META[s.material].label}. Верное оружие, с которым вы спустились в Кровавый Предел.`,
+    flavor: `${MATERIAL_META[s.material].label}. Верное оружие, с которым вы спустились в Тёмный Предел.`,
   };
 }
