@@ -8,7 +8,7 @@ export type Resident = typeof residents[number];
 export const hunt = {goal:5,reward:60};
 export const offers = {
   potion:{npc:'merchant',title:'Зелье здоровья',cost:15,detail:'Один флакон в пояс'},
-  ring:{npc:'merchant',title:'Перстень дозора',cost:55,detail:'+20 к здоровью после экипировки'},
+  ring:{npc:'merchant',title:'Перстень дозора',cost:55,detail:'+16 к здоровью после экипировки'},
   forge:{npc:'smith',title:'Закалка оружия',cost:75,detail:'+4 к урону оружия в руках. Один раз для каждого оружия.'},
   quest:{npc:'hunter',title:'Очистить тропы',cost:0,detail:'Убей монстров в лесу или под землёй и вернись за наградой.'},
 } as const;

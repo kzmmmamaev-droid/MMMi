@@ -62,6 +62,8 @@ const ITEM_STAT_INFO: {
     unit: ' ОЗ',
     desc: 'Повышает максимальное здоровье героя.',
   },
+  {key:'maxMana',label:'Запас маны',unit:' ОМ',desc:'Повышает максимальный запас маны.'},
+  {key:'critDamage',label:'Критический урон',unit:'%',desc:'Прибавляется к множителю критического удара. Например, +10% повышает урон с 185% до 195%.'},
   {
     key: 'critChance',
     label: 'Шанс крита',
@@ -72,7 +74,7 @@ const ITEM_STAT_INFO: {
     key: 'lifeSteal',
     label: 'Вампиризм',
     unit: '%',
-    desc: 'Возвращает процент от нанесённого вами урона в здоровье.',
+    desc: 'Возвращает часть снятого у врага здоровья. От вещей до 3%, с умениями до 10%.',
   },
   {
     key: 'moveSpeed',
@@ -436,12 +438,16 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                 <span className="text-stone-100 font-bold">{hud.critChance}%</span>
               </div>
               <div className="p-2.5 rounded-lg bg-[#0d0a12] border border-stone-800 flex items-center justify-between">
-                <span className="text-stone-400">Вампиризм</span>
+                <span className="text-stone-400">Вампиризм{hud.heroClass==='necromancer'?' (база 2%)':''}</span>
                 <span className="text-emerald-300 font-bold">{hud.lifeSteal}%</span>
               </div>
               <div className="p-2.5 rounded-lg bg-[#0d0a12] border border-stone-800 flex items-center justify-between">
                 <span className="text-stone-400">Макс. ОЗ</span>
                 <span className="text-stone-100 font-bold">{hud.maxHp}</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-[#0d0a12] border border-stone-800 flex items-center justify-between">
+                <span className="text-stone-400">Урон крита</span>
+                <span className="text-amber-300 font-bold">{Math.round(hud.critDamageMult*100)}%</span>
               </div>
               {hud.heroClass === 'warrior' && (
                 <div className="p-2.5 rounded-lg bg-[#0d0a12] border border-stone-800 flex items-center justify-between col-span-2 lg:col-span-1">
@@ -449,12 +455,10 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                   <span className="text-amber-300 font-bold">{hud.stunChance}%</span>
                 </div>
               )}
-              {hud.heroClass === 'rogue' && (
-                <div className="p-2.5 rounded-lg bg-[#0d0a12] border border-stone-800 flex items-center justify-between col-span-2 lg:col-span-1">
-                  <span className="text-stone-400">Сила крита</span>
-                  <span className="text-emerald-300 font-bold">×{hud.critDamageMult.toFixed(2)}</span>
-                </div>
-              )}
+              <div className="p-2.5 rounded-lg bg-[#0d0a12] border border-stone-800 flex items-center justify-between">
+                <span className="text-stone-400">Макс. мана</span>
+                <span className="text-sky-300 font-bold">{hud.maxMana}</span>
+              </div>
               {hud.heroClass === 'mage' && (
                 <div className="p-2.5 rounded-lg bg-[#0d0a12] border border-stone-800 flex items-center justify-between col-span-2 lg:col-span-1">
                   <span className="text-stone-400">Область закл.</span>

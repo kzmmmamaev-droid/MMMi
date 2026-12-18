@@ -150,6 +150,8 @@ export type ItemIconId =
   | 'amulet_raven_totem';
 
 export interface ItemStats {
+  maxMana?: number;
+  critDamage?: number; // percentage points added to the critical multiplier
   damage?: number;
   magicDamage?: number;
   armor?: number;
@@ -315,10 +317,10 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     attackRange: 10.5,
     isRanged: true,
     skills: {
-      basic: { name: 'Стрела Тлена', desc: 'Заряд некротических частиц, похищающий жизнь.' },
-      skill1: { name: 'Жатва Жизни', desc: 'Вытягивает кровь из всех врагов вокруг и исцеляет героя.', mana: 22, cooldown: 4.5 },
+      basic: { name: 'Стрела Тлена', desc: 'К вампиризму героя добавляет 1% от снятого здоровья.' },
+      skill1: { name: 'Жатва Жизни', desc: 'Поражает врагов вокруг. Дополнительно похищает 6% снятого здоровья.', mana: 22, cooldown: 4.5 },
       skill2: { name: 'Призыв Скелетов', desc: 'Поднимает призрачного скелета-стража (число и мощь растут с уровнем).', mana: 28, cooldown: 5.5 },
-      skill3: { name: 'Поток Душ', desc: 'Залп пронзающих зарядов, вытягивающих ОЗ.', mana: 30, cooldown: 6.0 },
+      skill3: { name: 'Поток Душ', desc: 'Пронзающие заряды с дополнительным вампиризмом 1%.', mana: 30, cooldown: 6.0 },
       dash: { name: 'Сдвиг в Сумрак', desc: 'Призрачный рывок сквозь мир теней.', cooldown: 2.0 },
     },
   },

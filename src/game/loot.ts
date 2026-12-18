@@ -272,17 +272,58 @@ const SLOT_BASES: Record<Exclude<ItemSlot, 'weapon'>, ItemBaseSpec[]> = {
   ],
 };
 
-const SUFFIXES: string[] = [
-  'Гибели',
-  'Ярости',
-  'Вампира',
-  'Стража',
-  'Тьмы',
-  'Возмездия',
-  'Бездны',
-  'Склепа',
-  'Пепла',
-];
+type Bonus = keyof ItemStats;
+const suffixes: Record<Bonus,string[]> = {
+  damage:['Ярости','Разорения'], magicDamage:['Бездны','Тайного огня'],
+  maxHp:['Стойкости','Медведя'], maxMana:['Лунного колодца','Провидца'],
+  armor:['Стража','Крепости'], moveSpeed:['Ветра','Быстрой тени'],
+  critChance:['Сокола','Точного удара'], critDamage:['Палача','Возмездия'],
+  lifeSteal:['Вампира','Жажды'],
+};
+
+// Track only the previous property per slot. A new roll can never repeat it.
+const previous = new Map<string,Bonus>();
+const pools:Record<ItemSlot,Bonus[]>={
+  weapon:['critChance','critDamage','moveSpeed','maxMana'],
+  helmet:['armor','maxHp','maxMana','critChance'],
+  armor:['armor','maxHp','maxMana'],
+  greaves:['armor','maxHp','moveSpeed'],
+  boots:['moveSpeed','armor','critChance'],
+  belt:['maxHp','armor','maxMana','critDamage'],
+  ring:['damage','critChance','critDamage','maxMana'],
+  amulet:['damage','maxHp','maxMana','moveSpeed','critDamage'],
+};
+
+function rollStats(slot:ItemSlot,hero:HeroClassId,rarity:ItemRarity,level:number){
+  const rank=RARITY_ORDER[rarity];
+  const power:Bonus=hero==='mage'||hero==='necromancer'?'magicDamage':'damage';
+  const scale=(1+(level-1)*.23)*[1,1.2,1.5,1.95][rank];
+  const roll=(base:number,spread:number,mult=scale)=>Math.round((base+Math.random()*spread)*mult);
+  const stats:ItemStats={};
+  if(slot==='weapon'){
+    stats[power]=power==='damage'?roll(7,5):roll(9,6);
+    if(!rank)return {stats,bonus:power};
+  }
+  const key=hero+':'+slot;
+  const last=previous.get(key);
+  const choices=pools[slot].map(k=>k==='damage'?power:k).filter(k=>k!==last);
+  const canDrain=rank>=2 && last!=='lifeSteal' && (slot==='weapon'||slot==='ring'||slot==='belt');
+  const bonus:Bonus=canDrain && Math.random()<.12?'lifeSteal':pick(choices);
+  previous.set(key,bonus);
+  // Percentages grow slowly with rarity and do not compound with floor level.
+  switch(bonus){
+    case 'armor': stats.armor=slot==='armor'?roll(6,4):roll(3,3); break;
+    case 'maxHp': stats.maxHp=slot==='armor'?roll(21,14):roll(14,10); break;
+    case 'maxMana': stats.maxMana=roll(9,6); break;
+    case 'damage': stats.damage=roll(4,3); break;
+    case 'magicDamage': stats.magicDamage=roll(5,3); break;
+    case 'critChance': stats.critChance=roll(2+rank,2,1); break;
+    case 'critDamage': stats.critDamage=roll(5+rank*2,4,1); break;
+    case 'moveSpeed': stats.moveSpeed=roll((slot==='boots'?4:2)+rank,2,1); break;
+    case 'lifeSteal': stats.lifeSteal=rank===3?1:.5; break;
+  }
+  return {stats,bonus};
+}
 
 const FLAVORS: Record<ItemRarity, string[]> = {
   common: ['Грубая, но надёжная вещь из мрачных кузниц нижних ярусов.'],
@@ -398,89 +439,11 @@ export function generateLootItem(
   const slot = forcedSlot ?? pick(slots);
   const level = Math.max(1, floor + Math.floor(Math.random() * 2));
 
-  const mult =
-    rarity === 'legendary' ? 2.25 : rarity === 'rare' ? 1.65 : rarity === 'magic' ? 1.25 : 1.0;
-  const scale = (1 + (level - 1) * 0.28) * mult;
-
-  const stats: ItemStats = {};
-  const isCaster = heroClass === 'mage' || heroClass === 'necromancer';
-
-  if (slot === 'weapon') {
-    if (isCaster) {
-      stats.magicDamage = Math.round((10 + Math.random() * 7) * scale);
-      stats.damage = Math.round((2 + Math.random() * 2) * scale);
-    } else {
-      stats.damage = Math.round((8 + Math.random() * 6) * scale);
-      if (rarity === 'rare' || rarity === 'legendary') {
-        stats.magicDamage = Math.round((3 + Math.random() * 3) * scale);
-      }
-    }
-    if (rarity !== 'common') {
-      stats.critChance = Math.round((2 + Math.random() * 5) * (mult * 0.8));
-    }
-    if (rarity === 'rare' || rarity === 'legendary' || heroClass === 'necromancer') {
-      stats.lifeSteal = Math.round(
-        (heroClass === 'necromancer' ? 3 : 2) + Math.random() * (rarity === 'legendary' ? 5 : 3)
-      );
-    }
-  } else if (slot === 'helmet') {
-    stats.armor = Math.round((4 + Math.random() * 3.5) * scale);
-    stats.maxHp = Math.round((14 + Math.random() * 12) * scale);
-    if (rarity !== 'common') {
-      if (isCaster) stats.magicDamage = Math.round((3 + Math.random() * 3) * scale);
-      else stats.critChance = Math.round((2 + Math.random() * 3) * mult * 0.7);
-    }
-  } else if (slot === 'armor') {
-    stats.armor = Math.round((6 + Math.random() * 5) * scale);
-    stats.maxHp = Math.round((22 + Math.random() * 18) * scale);
-    if (rarity === 'legendary') {
-      stats.damage = isCaster ? undefined : Math.round(4 * scale);
-      stats.magicDamage = isCaster ? Math.round(5 * scale) : undefined;
-    }
-  } else if (slot === 'greaves') {
-    stats.armor = Math.round((4.5 + Math.random() * 3.5) * scale);
-    stats.maxHp = Math.round((16 + Math.random() * 12) * scale);
-    if (rarity !== 'common') {
-      stats.moveSpeed = Math.round(2 + Math.random() * 3 * mult * 0.55);
-    }
-  } else if (slot === 'boots') {
-    stats.moveSpeed = Math.round(5 + Math.random() * 5 * (mult * 0.65));
-    stats.armor = Math.round((3 + Math.random() * 3) * scale);
-    if (rarity === 'rare' || rarity === 'legendary') {
-      stats.critChance = Math.round(2 + Math.random() * 4);
-    }
-  } else if (slot === 'belt') {
-    stats.maxHp = Math.round((15 + Math.random() * 12) * scale);
-    stats.armor = Math.round((3 + Math.random() * 2.5) * scale);
-    if (rarity !== 'common') {
-      stats.lifeSteal = Math.round(1 + Math.random() * (rarity === 'legendary' ? 4 : 2));
-    }
-  } else if (slot === 'ring') {
-    stats.critChance = Math.round((3 + Math.random() * 5) * (mult * 0.75));
-    if (isCaster) {
-      stats.magicDamage = Math.round((5 + Math.random() * 4) * scale);
-    } else {
-      stats.damage = Math.round((4 + Math.random() * 4) * scale);
-    }
-    if (rarity !== 'common') {
-      stats.lifeSteal = Math.round(1 + Math.random() * 3);
-    }
-  } else {
-    stats.maxHp = Math.round((18 + Math.random() * 16) * scale);
-    stats.moveSpeed = Math.round(3 + Math.random() * 5 * (mult * 0.6));
-    if (rarity === 'rare' || rarity === 'legendary') {
-      if (isCaster) {
-        stats.magicDamage = Math.round((6 + Math.random() * 4) * scale);
-      } else {
-        stats.damage = Math.round((5 + Math.random() * 4) * scale);
-      }
-    }
-  }
-
+  const {stats,bonus}=rollStats(slot,heroClass,rarity,level);
   const baseSpec = slot === 'weapon' ? pick(WEAPON_BASES[heroClass]) : pick(SLOT_BASES[slot]);
   const material = pickMaterialForRarity(baseSpec.materials, rarity);
   const matSpec = MATERIAL_META[material];
-  const suffix = rarity === 'rare' || rarity === 'legendary' ? ` ${pick(SUFFIXES)}` : '';
+  const suffix = rarity !== 'common' || slot !== 'weapon' ? ` ${pick(suffixes[bonus])}` : '';
   const name = `${matSpec.adj[baseSpec.gender]} ${baseSpec.name}${suffix}`;
 
   const value = Math.round(
@@ -525,14 +488,14 @@ export function createStarterWeapon(heroClass: HeroClassId): LootItem {
       name: 'Чёрноясневый посох Дуба',
       material: 'witchwood',
       iconId: 'wpn_oak_staff',
-      stats: { magicDamage: 9, damage: 2 },
+      stats: { magicDamage: 9 },
       rarity: 'magic',
     },
     necromancer: {
       name: 'Костяная булава Жатвы',
       material: 'bone',
       iconId: 'wpn_skull_mace',
-      stats: { magicDamage: 8, damage: 2, lifeSteal: 4 },
+      stats: { magicDamage: 8, lifeSteal: .5 },
       rarity: 'magic',
     },
   };

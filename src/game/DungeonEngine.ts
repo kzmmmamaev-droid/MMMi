@@ -1530,7 +1530,9 @@ export class DungeonEngine {
 
   public getMaxMana(): number {
     const cls = HERO_CLASSES[this.heroClass];
-    return Math.round(cls.baseMana + (this.level - 1) * 8 + (this.attributes.wisdom - 10) * 6);
+    let gearMana=0;
+    for(const slot in this.equipped)gearMana+=this.equipped[slot as EquipSlotKey]?.stats.maxMana??0;
+    return Math.round(cls.baseMana + gearMana + (this.level - 1) * 8 + (this.attributes.wisdom - 10) * 6);
   }
 
   public getTotalDamage(): number {
@@ -1601,10 +1603,9 @@ export class DungeonEngine {
   }
 
   public getCritDamageMult(): number {
-    if (this.heroClass === 'rogue') {
-      return Number((1.85 + (this.level - 1) * 0.08 + (this.skillLevels.skill2 - 1) * 0.16).toFixed(2));
-    }
-    return 1.85;
+    const classBonus=this.heroClass==='rogue'?(this.level-1)*8+(this.skillLevels.skill2-1)*16:0;
+    const gear=Object.values(this.equipped).reduce((sum,item)=>sum+(item?.stats.critDamage??0),0);
+    return (185+classBonus+gear)/100;
   }
 
   public getWarriorStunChance(): number {
@@ -1622,12 +1623,30 @@ export class DungeonEngine {
     return Math.min(6, 1 + Math.floor((this.level - 1) / 2) + (this.skillLevels.skill2 - 1));
   }
 
+  // All hits share a burst allowance. It replenishes capacity only, never HP.
+  private drainBudget = .03;
+  private drainRemainder = 0; // 200 units per HP, allowing half-percent item rolls
+
+  private drainLife(damage:number, extra:number):number {
+    if(this.isDead || damage<=0)return 0;
+    const rate=Math.min(10,this.getLifeSteal()+extra);
+    if(rate<=0)return 0;
+    const max=this.getMaxHp();
+    if(this.hp>=max){this.drainRemainder=0;return 0;}
+    const credit=this.drainRemainder+damage*rate*2;
+    const healed=Math.min(max-this.hp,Math.floor(credit/200),Math.floor(this.drainBudget*max+1e-8));
+    this.drainBudget=Math.max(0,this.drainBudget-healed/max);
+    this.hp+=healed;
+    this.drainRemainder=this.hp===max?0:credit%200;
+    return healed;
+  }
+
   public getLifeSteal(): number {
     let ls = 0;
     Object.values(this.equipped).forEach((item) => {
       if (item?.stats.lifeSteal) ls += item.stats.lifeSteal;
     });
-    return Math.min(35, ls);
+    return Math.min(3,ls)+(this.heroClass==='necromancer'?2:0);
   }
 
   public getMoveSpeed(): number {
@@ -2131,7 +2150,7 @@ export class DungeonEngine {
     if (cls.isRanged) {
       const speed = this.heroClass === 'mage' ? 25 : 21;
       const color = this.heroClass === 'necromancer' ? 0x2dd4bf : 0xc084fc;
-      const drainPct = this.heroClass === 'necromancer' ? 10 : 0;
+      const drainPct = this.heroClass === 'necromancer' ? 1 : 0;
       this.spawnProjectile(
         this.playerX + dirX * 0.9,
         py + 1.25,
@@ -2248,7 +2267,7 @@ export class DungeonEngine {
         const radius = 5.8;
         this.spawnRingWave(this.playerX, py + 0.25, this.playerZ, radius, 0x14b8a6);
         this.spawnParticles(this.playerX, py + 1.1, this.playerZ, 0x2dd4bf, 24, 7);
-        this.damageEnemiesInRadius(this.playerX, this.playerZ, radius, baseDmg * 1.7 * rankDmgMult, 2.4, 0.35, 28);
+        this.damageEnemiesInRadius(this.playerX, this.playerZ, radius, baseDmg * 1.7 * rankDmgMult, 2.4, 0.35, 6);
         this.damageBarrelsInRadius(this.playerX, this.playerZ, radius);
       } else if (this.heroClass === 'warrior') {
         soundEngine.playSpell('slam');
@@ -2361,7 +2380,7 @@ export class DungeonEngine {
           ? 0x34d399
           : 0x38bdf8;
       const chaotic = this.heroClass === 'mage' || this.heroClass === 'necromancer';
-      const drainPct = this.heroClass === 'necromancer' ? 14 : 0;
+      const drainPct = this.heroClass === 'necromancer' ? 1 : 0;
       const speed = this.heroClass === 'mage' ? 23 : 19;
       const projDmg = baseDmg * 1.45 * rankDmgMult * mageLevelDmgMult * warriorLevelDmgMult;
       for (let i = 0; i < count; i++) {
@@ -2464,7 +2483,7 @@ export class DungeonEngine {
     }else if(id==='ring'){
       this.inventory.unshift({id:'watch_'+(++this.nextEntityId),name:offer.title,slot:'ring',
         iconId:'ring_iron_signet',material:'dark_steel',rarity:'magic',level:1,
-        stats:{maxHp:20},value:18,flavor:'На ободке выгравированы три лесные тропы.'});
+        stats:{maxHp:16},value:18,flavor:'На ободке выгравированы три лесные тропы.'});
       message='Перстень в рюкзаке. Наденьте его для прибавки здоровья.';
     }else{
       const weapon=this.equipped.weapon;
@@ -2646,6 +2665,7 @@ export class DungeonEngine {
       this.inventory.unshift(current);
     }
     this.hp = Math.min(this.getMaxHp(), this.hp);
+    this.mana = Math.min(this.getMaxMana(), this.mana);
     if (this.heroActor) {
       syncHeroEquipmentAppearance(this.heroActor, this.equipped, this.heroClass, this.textures);
       applyEquipmentRarityGlow(this.heroActor, this.equipped, 0);
@@ -2660,6 +2680,7 @@ export class DungeonEngine {
     this.equipped[slot] = null;
     this.inventory.unshift(current);
     this.hp = Math.min(this.getMaxHp(), this.hp);
+    this.mana = Math.min(this.getMaxMana(), this.mana);
     if (this.heroActor) {
       syncHeroEquipmentAppearance(this.heroActor, this.equipped, this.heroClass, this.textures);
       applyEquipmentRarityGlow(this.heroActor, this.equipped, 0);
@@ -2712,6 +2733,8 @@ export class DungeonEngine {
     this.potions = 3;
     this.kills = 0;
     this.huntStart=null;
+    this.drainBudget=.03;
+    this.drainRemainder=0;
     this.statPoints = 0;
     this.skillPoints = 0;
     this.skillLevels = { skill1: 1, skill2: 1, skill3: 1, skill4: 1 };
@@ -2804,6 +2827,7 @@ export class DungeonEngine {
     const variance = 0.9 + Math.random() * 0.2;
     const dmg = Math.max(1, Math.round(rawDmg * variance * critMult));
 
+    const removedHp=Math.min(e.hp,dmg);
     e.hp -= dmg;
     e.hitFlashTimer = 0.12;
     e.alertTimer = 3.2;
@@ -2847,22 +2871,11 @@ export class DungeonEngine {
 
     const ey = this.getGroundY(e.x, e.z);
     if (allowLifeDrain) {
-      const passiveNecroDrain = this.heroClass === 'necromancer' ? 12 : 0;
-      const ls = Math.min(65, this.getLifeSteal() + passiveNecroDrain + extraDrainPct);
-      if (ls > 0) {
-        const healAmt = Math.max(1, Math.round((dmg * ls) / 100));
-        const beforeHp = this.hp;
-        this.hp = Math.min(this.getMaxHp(), this.hp + healAmt);
-        if ((this.heroClass === 'necromancer' || extraDrainPct > 0) && this.hp > beforeHp && healAmt >= 3) {
-          this.emitFloatingText(
-            this.playerX,
-            this.getGroundY(this.playerX, this.playerZ) + 2.1,
-            this.playerZ,
-            `+${healAmt}`,
-            'heal'
-          );
-          this.spawnParticles(e.x, ey + 1.1, e.z, 0x2dd4bf, 4, 4.2);
-        }
+      const healed=this.drainLife(removedHp,extraDrainPct);
+      if(healed>=2){
+        this.emitFloatingText(this.playerX,this.getGroundY(this.playerX,this.playerZ)+2.1,
+          this.playerZ,`+${healed}`,'heal');
+        this.spawnParticles(e.x,ey+1.1,e.z,0x2dd4bf,4,4.2);
       }
     }
 
@@ -3451,6 +3464,7 @@ export class DungeonEngine {
   }
 
   private update(dt: number, elapsed: number): void {
+    this.drainBudget=Math.min(.03,this.drainBudget+.02*dt);
     this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     this.potionCooldown = Math.max(0, this.potionCooldown - dt);
     this.cooldowns.skill1 = Math.max(0, this.cooldowns.skill1 - dt);
