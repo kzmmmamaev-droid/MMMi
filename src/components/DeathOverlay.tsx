@@ -38,8 +38,8 @@ export const DeathOverlay: React.FC<DeathOverlayProps> = ({
 
         <div className="grid grid-cols-3 gap-2 my-5 p-3 rounded-xl bg-[#0e0b12] border border-stone-800 font-mono-num text-xs">
           <div>
-            <div className="text-stone-500">Этаж</div>
-            <div className="text-base font-bold text-stone-100 mt-0.5">{hud.floorInfo.floor}</div>
+            <div className="text-stone-500">{hud.floorInfo.floor ? 'Этаж' : 'Место'}</div>
+            <div className="text-base font-bold text-stone-100 mt-0.5">{hud.floorInfo.floor || 'Лес'}</div>
           </div>
           <div>
             <div className="text-stone-500">Уровень</div>

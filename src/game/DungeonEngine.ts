@@ -1,4 +1,5 @@
-import {camp, createForest, forestRadius, makeStairs, trails} from './forest';
+import {HeroMotion} from './heroMotion';
+import {camp, createForest, forestRadius, makeStairs, trails, woodlandPacks} from './forest';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
@@ -414,7 +415,10 @@ export class DungeonEngine {
   private playerYaw = Math.PI;
   private moveInputX = 0;
   private moveInputY = 0;
-  private walkPhase = 0;
+  private motion!: HeroMotion;
+  private swingDuration = .36;
+  private strikePending = false;
+  private skillSwing = false;
   private attackCombo = 0;
   private attackSwingTimer = 0;
   private attackCooldown = 0;
@@ -758,6 +762,7 @@ export class DungeonEngine {
     this.heroActor = buildHeroModel(this.heroClass, this.textures);
     syncHeroEquipmentAppearance(this.heroActor, this.equipped, this.heroClass, this.textures);
     applyEquipmentRarityGlow(this.heroActor, this.equipped, 0);
+    this.motion = new HeroMotion(this.heroActor,this.heroClass);
     this.scene.add(this.heroActor.root);
   }
 
@@ -773,6 +778,10 @@ export class DungeonEngine {
 
   private loadFloor(floorNum: number, returning = false): void {
     this.dashTimer = 0;
+    this.attackSwingTimer = 0;
+    this.strikePending = false;
+    this.attackCooldown = 0;
+    this.skillSwing = false;
     this.attackHeld = false;
     this.stairs = null;
     if (this.forest?.root.visible) {
@@ -831,11 +840,19 @@ export class DungeonEngine {
       this.rimLight.intensity = .89;
       this.playerX = returning ? this.route.x : 0;
       this.playerZ = returning ? this.route.z+3.1 : 5;
+      const species = ['spider','goblin','wolf'] as const;
+      woodlandPacks.forEach(([x,z],i)=>{
+        for(const side of [-1,1]){
+          const kind = species[(i+(side>0?1:0))%species.length];
+          this.spawnEnemyFromSpec({x:x+side*1.38,z:z+side*.78,kind},1,1);
+        }
+      });
+      this.totalFloorEnemies=this.enemies.length;
       this.playerYaw = returning ? 0 : Math.PI;
       this.heroActor.root.position.set(this.playerX,0,this.playerZ);
       this.heroActor.root.rotation.y = this.playerYaw;
       this.updateCamera(1);
-      this.showBanner(returning ? 'Вы снова в лесу · '+this.route.title : 'Мрачный лес · Идите по тропам к вратам', 3.2);
+      this.showBanner(returning ? 'Вы снова в лесу · '+this.route.title : 'В лесу бродят стаи · У костра безопасно', 3.2);
       return;
     }
     const plan = this.route.plans[floorNum-1];
@@ -1369,7 +1386,11 @@ export class DungeonEngine {
         ? (isMiniBoss ? 0.8 : 1.0) * (bossTier === 'dread' ? 1.1 : bossTier === 'lesser' ? 0.88 : 1.0)
         : 1.0;
 
-    const baseStats = MONSTER_COMBAT_SPECS[kind] ?? MONSTER_COMBAT_SPECS.skeleton;
+    const original = MONSTER_COMBAT_SPECS[kind] ?? MONSTER_COMBAT_SPECS.skeleton;
+    const baseStats = this.floor ? original : {
+      ...original, hp:kind==='wolf'?38:30, dmg:kind==='wolf'?5:4, xp:9,
+      cd:1.18, spd:original.spd*.68, radius:original.radius*.86,
+    };
     const entityRadius = Math.min(isBoss ? 1.45 : 1.02, baseStats.radius * tierScaleMult);
     const [x, z] = isBoss && !isMiniBoss
       ? [rawX, rawZ]
@@ -1384,6 +1405,7 @@ export class DungeonEngine {
       true
     );
     const groundY = this.getGroundY(x, z);
+    if (!this.floor) actor.root.scale.setScalar(.86);
     actor.root.position.set(x, groundY, z);
     this.levelGroup.add(actor.root);
 
@@ -2070,8 +2092,10 @@ export class DungeonEngine {
         : this.heroClass === 'rogue'
         ? 0.26
         : 0.36;
-    this.attackSwingTimer =
-      this.heroClass === 'mage' ? 0.12 : this.heroClass === 'necromancer' ? 0.18 : 0.24;
+    this.swingDuration=this.attackCooldown;
+    this.attackSwingTimer=this.swingDuration;
+    this.strikePending=true;
+    this.skillSwing=false;
     this.attackCombo = (this.attackCombo + 1) % 3;
 
     if (this.cursorAimActive) {
@@ -2079,7 +2103,11 @@ export class DungeonEngine {
     } else {
       this.faceNearestTarget(cls.isRanged ? 14 : 5.2);
     }
+  }
 
+  private resolveBasicStrike(): void {
+    this.strikePending=false;
+    const cls=HERO_CLASSES[this.heroClass];
     const dirX = Math.sin(this.playerYaw);
     const dirZ = Math.cos(this.playerYaw);
 
@@ -2197,8 +2225,12 @@ export class DungeonEngine {
     const warriorLevelDmgMult = this.heroClass === 'warrior' ? 1 + (this.level - 1) * 0.04 : 1;
     const py = this.getGroundY(this.playerX, this.playerZ);
 
+    if (!this.strikePending) {
+      this.swingDuration=.45;
+      this.attackSwingTimer=.45;
+      this.skillSwing=true;
+    }
     if (slot === 'skill1') {
-      this.attackSwingTimer = 0.45;
       if (this.heroClass === 'necromancer') {
         soundEngine.playSpell('nova');
         const radius = 5.8;
@@ -2392,7 +2424,7 @@ export class DungeonEngine {
 
   public pickupNearestLoot(): void {
     if (this.isPaused || this.isDead) return;
-    if (!this.floor) {
+    if (!this.floor && !this.drops.some(d=>d.item && Math.hypot(d.x-this.playerX,d.z-this.playerZ)<3.8)) {
       const g = this.nearTrail();
       if (g) {
         this.route = g;
@@ -2857,11 +2889,12 @@ export class DungeonEngine {
       }
       const dropChance = e.isElite ? 0.85 : 0.22;
       if (Math.random() < dropChance) {
-        const item = generateLootItem(this.floor, this.heroClass);
+        const item = generateLootItem(Math.max(1,this.floor), this.heroClass);
         this.spawnItemDrop(e.x + (Math.random() - 0.5) * 1.3, e.z + (Math.random() - 0.5) * 1.3, item);
       }
     }
 
+    if (!this.floor) return;
     const aliveMainBossExists = this.enemies.some((m) => !m.dead && m.isBoss && !m.isMiniBoss);
     const allDead = this.enemies.every((m) => m.dead);
     if (!this.portalOpen && ((isMainBoss && !aliveMainBossExists) || allDead)) {
@@ -3521,14 +3554,14 @@ export class DungeonEngine {
   }
 
   private updateHeroMovement(dt: number, elapsed: number): void {
-    let moving = false;
+    const oldX=this.playerX,oldZ=this.playerZ;
 
     if (this.dashTimer > 0) {
       this.dashTimer -= dt;
       const dashSpeed = 20.5;
       this.playerX += this.dashDirX * dashSpeed * dt;
       this.playerZ += this.dashDirZ * dashSpeed * dt;
-      moving = true;
+
     } else {
       const mag = Math.hypot(this.moveInputX, this.moveInputY);
       if (mag > 0.08) {
@@ -3539,14 +3572,13 @@ export class DungeonEngine {
         this.playerZ += nz * speed * dt;
         if (this.attackHeld && this.cursorAimActive) {
           this.aimTowardCursor();
-        } else {
+        } else if (!this.strikePending && this.attackSwingTimer<this.swingDuration*.42) {
           const targetYaw = Math.atan2(nx, nz);
           let diff = targetYaw - this.playerYaw;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
           this.playerYaw += diff * Math.min(1, dt * 14);
         }
-        moving = true;
       }
     }
 
@@ -3559,135 +3591,10 @@ export class DungeonEngine {
     this.heroActor.root.position.set(this.playerX, playerY, this.playerZ);
     this.heroActor.root.rotation.y = this.playerYaw;
 
-    if (moving) {
-      // Distinct per-class gait cadence, knee articulation (positive X bends shin backward), lean & sway
-      let freq = 11.5;
-      let hipAmp = 0.62;
-      let kneeBase = 0.1;
-      let kneeSwing = 0.66;
-      let kneePush = 0.28;
-      let leanFwd = 0.08;
-      let rollAmp = 0.04;
-      let bobAmp = 0.065;
-      let armMul = 0.55;
-      let leftArmBias = 0;
-
-      if (this.heroClass === 'warrior') {
-        freq = 10.2;
-        hipAmp = 0.56;
-        kneeBase = 0.1;
-        kneeSwing = 0.68;
-        kneePush = 0.3;
-        leanFwd = 0.09;
-        rollAmp = 0.055;
-        bobAmp = 0.058;
-        armMul = 0.32;
-        leftArmBias = -0.35; // shield braced forward
-      } else if (this.heroClass === 'rogue') {
-        freq = 14.8;
-        hipAmp = 0.78;
-        kneeBase = 0.22;
-        kneeSwing = 0.94;
-        kneePush = 0.36;
-        leanFwd = 0.24; // crouched sprint
-        rollAmp = 0.035;
-        bobAmp = 0.082;
-        armMul = 0.76;
-        leftArmBias = 0.12;
-      } else if (this.heroClass === 'mage') {
-        freq = 10.8;
-        hipAmp = 0.44;
-        kneeBase = 0.08;
-        kneeSwing = 0.48;
-        kneePush = 0.2;
-        leanFwd = 0.03; // upright gliding stance
-        rollAmp = 0.015;
-        bobAmp = 0.034;
-        armMul = 0.38;
-        leftArmBias = -0.14;
-      } else {
-        // Necromancer: eerie creeping stalk with asymmetric sway and raised focus arm
-        freq = 9.4;
-        hipAmp = 0.5;
-        kneeBase = 0.14;
-        kneeSwing = 0.6;
-        kneePush = 0.42;
-        leanFwd = 0.15;
-        rollAmp = 0.082;
-        bobAmp = 0.045;
-        armMul = 0.22;
-        leftArmBias = -0.58;
-      }
-
-      this.walkPhase += dt * freq;
-      const pL = this.walkPhase;
-      const pR = this.walkPhase + Math.PI;
-      const hipL = -Math.sin(pL) * hipAmp;
-      const hipR = -Math.sin(pR) * hipAmp;
-      const kneeL = THREE.MathUtils.clamp(
-        kneeBase + Math.max(0, Math.cos(pL)) * kneeSwing + Math.max(0, -Math.sin(pL)) * kneePush,
-        0.04,
-        1.25
-      );
-      const kneeR = THREE.MathUtils.clamp(
-        kneeBase + Math.max(0, Math.cos(pR)) * kneeSwing + Math.max(0, -Math.sin(pR)) * kneePush,
-        0.04,
-        1.25
-      );
-
-      this.heroActor.leftLeg.rotation.x = hipL;
-      this.heroActor.rightLeg.rotation.x = hipR;
-      if (this.heroActor.leftKnee) this.heroActor.leftKnee.rotation.x = kneeL;
-      if (this.heroActor.rightKnee) this.heroActor.rightKnee.rotation.x = kneeR;
-
-      this.heroActor.leftArm.rotation.x = leftArmBias - hipL * armMul;
-      this.heroActor.bodyGroup.position.y = Math.abs(Math.sin(this.walkPhase)) * bobAmp;
-      this.heroActor.bodyGroup.rotation.x = THREE.MathUtils.damp(
-        this.heroActor.bodyGroup.rotation.x,
-        leanFwd,
-        10,
-        dt
-      );
-      this.heroActor.bodyGroup.rotation.z = Math.sin(this.walkPhase) * rollAmp;
-      if (this.heroActor.cape) {
-        this.heroActor.cape.rotation.x =
-          (this.heroClass === 'rogue' ? 0.36 : 0.24) + Math.sin(elapsed * 9) * 0.08;
-      }
-    } else {
-      this.heroActor.leftLeg.rotation.x = THREE.MathUtils.damp(this.heroActor.leftLeg.rotation.x, 0, 10, dt);
-      this.heroActor.rightLeg.rotation.x = THREE.MathUtils.damp(this.heroActor.rightLeg.rotation.x, 0, 10, dt);
-      if (this.heroActor.leftKnee) {
-        this.heroActor.leftKnee.rotation.x = THREE.MathUtils.damp(this.heroActor.leftKnee.rotation.x, 0.05, 10, dt);
-      }
-      if (this.heroActor.rightKnee) {
-        this.heroActor.rightKnee.rotation.x = THREE.MathUtils.damp(this.heroActor.rightKnee.rotation.x, 0.05, 10, dt);
-      }
-      this.heroActor.leftArm.rotation.x = THREE.MathUtils.damp(this.heroActor.leftArm.rotation.x, 0, 10, dt);
-      this.heroActor.bodyGroup.position.y = Math.sin(elapsed * 2.6) * 0.025;
-      this.heroActor.bodyGroup.rotation.x = THREE.MathUtils.damp(this.heroActor.bodyGroup.rotation.x, 0, 10, dt);
-      this.heroActor.bodyGroup.rotation.z = THREE.MathUtils.damp(this.heroActor.bodyGroup.rotation.z, 0, 10, dt);
-      if (this.heroActor.cape) {
-        this.heroActor.cape.rotation.x = 0.08 + Math.sin(elapsed * 2.5) * 0.03;
-      }
-    }
-
-    if (this.attackSwingTimer > 0) {
-      this.attackSwingTimer -= dt;
-      const t = 1 - this.attackSwingTimer / 0.24;
-      const dir = this.attackCombo % 2 === 0 ? 1 : -1;
-      this.heroActor.rightArm.rotation.x = -1.15 + Math.sin(t * Math.PI) * 1.6;
-      this.heroActor.rightArm.rotation.y = dir * (-0.9 + t * 1.8);
-      if (
-        this.attackSwingTimer <= 0.02 &&
-        this.cooldowns.skill1 > HERO_CLASSES[this.heroClass].skills.skill1.cooldown - 0.45
-      ) {
-        this.heroActor.bodyGroup.rotation.y += dt * 18;
-      }
-    } else {
-      this.heroActor.rightArm.rotation.x = THREE.MathUtils.damp(this.heroActor.rightArm.rotation.x, 0, 12, dt);
-      this.heroActor.rightArm.rotation.y = THREE.MathUtils.damp(this.heroActor.rightArm.rotation.y, 0, 12, dt);
-      this.heroActor.bodyGroup.rotation.y = THREE.MathUtils.damp(this.heroActor.bodyGroup.rotation.y, 0, 12, dt);
-    }
+    this.attackSwingTimer=Math.max(0,this.attackSwingTimer-dt);
+    const progress=1-this.attackSwingTimer/this.swingDuration;
+    this.motion.update(dt,elapsed,this.playerX-oldX,this.playerZ-oldZ,this.playerYaw,progress,this.attackCombo,this.skillSwing);
+    if(this.strikePending && progress>=.43)this.resolveBasicStrike();
 
     this.playerLight.position.set(this.playerX, playerY + 3.4, this.playerZ);
     this.keyLight.position.set(this.playerX + 14, playerY + 24, this.playerZ + 12);
@@ -3925,7 +3832,7 @@ export class DungeonEngine {
       if (e.dead) {
         e.deathTimer -= dt;
         const p = Math.max(0, e.deathTimer / 0.45);
-        e.actor.root.scale.setScalar(p);
+        e.actor.root.scale.setScalar(p*(this.floor ? 1 : .86));
         e.actor.root.rotation.x += dt * 2.5;
         if (e.deathTimer <= 0) {
           this.levelGroup.remove(e.actor.root);
@@ -3934,6 +3841,11 @@ export class DungeonEngine {
         continue;
       }
 
+      if (!this.floor) {
+        const far = Math.hypot(e.x-this.playerX,e.z-this.playerZ)>31;
+        e.actor.root.visible=!far;
+        if(far && !e.hitFlashTimer && !e.stunTimer && !e.slowTimer)continue;
+      }
       // Billboard overhead HP bar strictly parallel to screen (compensating parent yaw)
       if (e.actor.hpBarGroup && e.actor.hpBarGroup.visible) {
         _invQuat.copy(e.actor.root.quaternion).invert();
@@ -3987,7 +3899,7 @@ export class DungeonEngine {
       e.alertTimer = Math.max(0, e.alertTimer - dt);
 
       // Target closest visible among hero and allied skeletons (increased aggro radius)
-      const aggroRadius = e.isBoss ? 14.5 : 11.5;
+      const aggroRadius = !this.floor ? 7.8 : e.isBoss ? 14.5 : 11.5;
       const sightRadius = e.alertTimer > 0 ? aggroRadius + 4.5 : aggroRadius;
 
       let targetX = this.playerX;
@@ -4016,7 +3928,9 @@ export class DungeonEngine {
 
       const dx = targetX - e.x;
       const dz = targetZ - e.z;
-      const canAggro = hasTargetLos && dist <= sightRadius;
+      const sheltered = !this.floor && (Math.hypot(targetX-camp.x,targetZ-camp.z)<6 ||
+        trails.some(g=>Math.hypot(targetX-g.x,targetZ-g.z)<4.5));
+      const canAggro = !sheltered && hasTargetLos && dist <= sightRadius;
 
       if (canAggro) {
         const desiredYaw = Math.atan2(dx, dz);
@@ -4523,7 +4437,7 @@ export class DungeonEngine {
   }
 
   private damagePlayer(rawDmg: number): void {
-    if (this.invulnTimer > 0 || this.isDead) return;
+    if (this.invulnTimer > 0 || this.isDead || (!this.floor && Math.hypot(this.playerX-camp.x,this.playerZ-camp.z)<6)) return;
     const armor = this.getTotalArmor();
     const mitigation = 100 / (100 + armor * 2.2);
     const dmg = Math.max(2, Math.round(rawDmg * mitigation));
@@ -5046,7 +4960,7 @@ export class DungeonEngine {
       nearbyLoot,
       nearbyChest,
       nearbyAltar,
-      forestAction: this.floor ? null : (trail ? 'Войти · '+trail.title : null) ??
+      forestAction: this.floor || nearbyLoot ? null : (trail ? 'Войти · '+trail.title : null) ??
         (Math.hypot(camp.x-this.playerX,camp.z-this.playerZ)<3 ? 'Отдохнуть у костра' : null),
       nearPortal,
       inventory: [...this.inventory],

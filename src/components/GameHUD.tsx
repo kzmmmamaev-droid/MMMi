@@ -194,7 +194,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               {hud.minionCount > 0 && (
                 <span className="text-teal-400 mr-1.5">Скел: {hud.minionCount}</span>
               )}
-              {hud.floorInfo.floor ? 'Враги: '+hud.floorInfo.enemiesRemaining : '3 входа'}
+              Враги: {hud.floorInfo.enemiesRemaining}
             </span>
           </div>
         </div>
@@ -296,8 +296,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 stroke="rgba(168, 162, 158, 0.28)"
                 strokeWidth="0.04"
               />
+              {forest && <circle cx="0" cy=".04" r=".65" fill="none" stroke="#997a55" strokeWidth=".018" strokeDasharray=".04 .04" />}
               {forest && hud.minimap.map((dot,i)=>dot.kind==='portal' &&
-                <path key={i} d={`M0 .08 L${dot.x} ${dot.z}`} stroke="#a79976" strokeWidth=".033" strokeDasharray=".05 .04" />)}
+                <path key={i} d={`M0 .04 L${dot.x} ${dot.z}`} stroke="#a79976" strokeWidth=".033" strokeDasharray=".05 .04" />)}
               {floorRects.map((w, idx) => (
                 <rect
                   key={`mf_${idx}`}
@@ -350,8 +351,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                         : dot.kind === 'miniboss'
                         ? 0.095
                         : dot.kind === 'portal'
-                        ? 0.11
-                        : 0.062
+                        ? (forest ? 0.074 : 0.11)
+                        : forest && dot.kind === 'enemy' ? 0.032 : 0.062
                     }
                     fill={
                       dot.kind === 'boss'
@@ -375,7 +376,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               <circle
                 cx={hud.playerNormPos.x}
                 cy={hud.playerNormPos.z}
-                r="0.095"
+                r={forest ? .058 : .095}
                 fill="#ffffff"
               />
             </svg>
@@ -397,7 +398,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
       {/* CONTEXTUAL LOOT / CHEST / ALTAR / PORTAL PROMPT */}
       {(hud.nearbyLoot || hud.nearbyChest || hud.nearbyAltar || hud.nearPortal || hud.forestAction) && (
-        <div className={`pointer-events-auto absolute left-1/2 -translate-x-1/2 w-max [&_span]:whitespace-normal [&_button]:max-w-[88vw] sm:[&_button]:max-w-[42vw] ${forest ? 'bottom-[15%] sm:bottom-[23%]' : 'bottom-[38%] max-sm:bottom-[40%]'}`}>
+        <div className={`pointer-events-auto absolute left-1/2 -translate-x-1/2 w-max [&_span]:whitespace-normal [&_button]:max-w-[88vw] sm:[&_button]:max-w-[42vw] bottom-[38%] max-sm:bottom-[40%]`}>
           {hud.forestAction ? (
             <button type="button" onClick={onPickup} className="rounded-xl border border-amber-400/70 bg-stone-950/95 px-4 py-3 text-sm text-amber-100 font-bold shadow-lg">
               {hud.forestAction} <span className="opacity-60">(E)</span>
@@ -538,7 +539,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
 
           {/* Active Skills + Primary Attack Button */}
-          <div className={forest ? 'hidden' : 'relative flex flex-col items-end gap-2'}>
+          <div className="relative flex flex-col items-end gap-2">
             {/* Skill Arc Row */}
             <div className="flex items-center gap-2 max-sm:grid max-sm:grid-cols-2">
               {activeSkillList.map((cd) => {

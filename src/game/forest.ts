@@ -1,12 +1,17 @@
 import * as T from 'three';
 
 export const trails = [
-  { x: -17, z: -10, floor: 1, plans: [1,2,5], title: 'Склеп Серого Камня', color: 0x62f5d0 },
-  { x: 0, z: -22, floor: 3, plans: [3,6,7], title: 'Базальтовые Копи', color: 0xff9948 },
-  { x: 17, z: -10, floor: 4, plans: [4,8,10], title: 'Мшистые Руины', color: 0xd09aff },
+  { x: -35, z: -23, floor: 1, plans: [1,2,5], title: 'Склеп Серого Камня', color: 0x62f5d0 },
+  { x: 0, z: -45, floor: 3, plans: [3,6,7], title: 'Базальтовые Копи', color: 0xff9948 },
+  { x: 35, z: -23, floor: 4, plans: [4,8,10], title: 'Мшистые Руины', color: 0xd09aff },
 ];
-export const forestRadius=27;
+export const forestRadius=54;
 export const camp = {x:-2,z:2};
+// All three paths have a gentle first encounter. The outer ring is optional.
+export const woodlandPacks = [
+  [-12,-6], [1,-12], [13,-7], [-24,-16], [0,-30], [25,-16],
+  [-34,6], [33,7], [-24,26], [22,28], [-3,36], [0,18],
+] as const;
 const tau = Math.PI * 2;
 const V = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
 
@@ -25,7 +30,9 @@ export function createForest() {
   };
   // Paint forked tracks and moss in world coordinates, shared with the undergrowth mask.
   function path(x:number,z:number){
-    let d=Math.hypot(x,z-2)-2.4;
+    const radius=Math.hypot(x,z-2);
+    let d=Math.min(radius-2.4,Math.abs(radius-35+1.4*Math.sin(x*.18))-.96);
+    if(z>3)d=Math.min(d,Math.abs(x-2*Math.sin((z-3)*.17))-.86);
     for(const g of trails){
       d=Math.min(d,Math.hypot(x-g.x,z-g.z-1.6)-2.5);
       const dz=g.z-2, t=T.MathUtils.clamp((x*g.x+(z-2)*dz)/(g.x*g.x+dz*dz),0,1);
@@ -33,18 +40,18 @@ export function createForest() {
     }
     return d+0.18*Math.sin(x*3+z)+0.13*Math.cos(z*4);
   }
-  const soil=canvas(1024,1024), pixels=soil.createImageData(1024,1024);
-  for(let i=0;i<1024*1024;i++){
-    const x=((i%1024)-512)/14,z=((i>>10)-512)/14;
+  const soil=canvas(1536,1536), pixels=soil.createImageData(1536,1536);
+  for(let i=0;i<1536*1536;i++){
+    const x=((i%1536)-768)/11,z=(Math.floor(i/1536)-768)/11;
     const n=range(16)+7*Math.cos(x*3+z)*Math.sin(z*4)+6*Math.sin(x*13+z*2)*Math.cos(z*9);
     const dirt=T.MathUtils.clamp(0.55-path(x,z)+range(.42),0,1);
     pixels.data.set([39+n+83*dirt,64+n+30*dirt,48+n+26*dirt,255],i*4);
   }
   soil.putImageData(pixels,0,0);
-  soil.translate(512,512);soil.scale(14,14);
-  for(let i=0;i<18000;i++){
+  soil.translate(768,768);soil.scale(11,11);
+  for(let i=0;i<46000;i++){
     soil.fillStyle=['#cf8b484a','#1a181982','#c0ab8155','#452b2099'][i%4];
-    soil.fillRect(range(28),range(28),rand()*.16,.05);
+    soil.fillRect(range(55),range(55),rand()*.16,.05);
   }
   function shade(x:number,z:number,r:number){
     const g=soil.createRadialGradient(x,z,0,x,z,r);
@@ -69,7 +76,8 @@ export function createForest() {
     obj.position.set(x,y,z); obj.rotation.set(0,spin,tilt,'YXZ');
     if(dir)obj.quaternion.setFromUnitVectors(V(0,1,0),dir.normalize());
     obj.scale.set(w,h,d);obj.updateMatrix();
-    const k=shape+light;
+    // Batch by patch so the GPU skips distant trees, grass and rocks.
+    const k=shape+light+':'+Math.floor(x/16)+':'+Math.floor(z/16);
     if(!batches.has(k))batches.set(k,{geo:shapes[shape],light,items:[]});
     const mat=obj.matrix.clone();
     if(current)owners.set(mat,current);
@@ -86,7 +94,7 @@ export function createForest() {
     const base=V(x,-.35,z), mid=V(x+range(.45),h*.39,z+range(.4)),top=V(x+range(1),h,z);
     const bark=rand()<.5?0x362a28:0x493834;
     limb(base,mid,h*.135,bark);limb(mid,top,h*.09,bark);shade(x,z,2.4);
-    if(Math.hypot(x,z)<28)solids.push({x,z,radius:h*.056});
+    if(Math.hypot(x,z)<55)solids.push({x,z,radius:h*.056});
     for(let i=0;i<6;i++){
       const a=i*2.4,dx=Math.sin(a),dz=Math.cos(a);
       limb(V(x,.88,z),V(x+dx*1.6,-.15,z+dz*1.6),.42,bark);
@@ -100,15 +108,15 @@ export function createForest() {
     if(z<0)add('rock',0x16362f,top.x,h,top.z,5,4,5);
     current=undefined;
   }
-  for(let i=0;i<130;i++){
-    const a=rand()*tau,r=27.2+rand()*7,x=Math.sin(a)*r,z=Math.cos(a)*r;
+  for(let i=0;i<230;i++){
+    const a=rand()*tau,r=54.2+rand()*7,x=Math.sin(a)*r,z=Math.cos(a)*r;
     tree(x,z,6+rand()*7);
   }
   for(const s of [-1,1]){
     tree(s*5,-7.2,8);tree(s*12.7,-1,9);tree(s*7,4.8,7.2);
-    for(let i=0;i<45;i++){
-      const tx=s*(2+rand()*23),tz=range(25);
-      if(Math.hypot(tx,tz)>26 || path(tx,tz)<2 || (Math.abs(tx)<4 && tz>0 && tz<13) ||
+    for(let i=0;i<250;i++){
+      const tx=s*(2+rand()*50),tz=range(53);
+      if(Math.hypot(tx,tz)>53 || path(tx,tz)<2 || (Math.abs(tx)<4 && tz>0 && tz<13) ||
         solids.some(o=>Math.hypot(tx-o.x,tz-o.z)<3) ||
         trails.some(g=>Math.hypot(tx-g.x,tz-g.z)<5))continue;
       tree(tx,tz,6+rand()*5);
@@ -128,8 +136,22 @@ export function createForest() {
       solids.push({x,z,radius:.35});
     }
   }
-  for(let i=0;i<7800;i++){
-    const x=range(27),z=range(27),d=path(x,z);
+  // Fallen shrines mark the southern and western loop.
+  for(const [cx,cz] of [[-32,14],[29,22],[-7,39],[17,-31],[-21,-28]]){
+    for(let i=-2;i<=2;i++){
+      const x=cx+i*1.35,z=cz+Math.cos(i)*1.3;
+      if(path(x,z)<.5)continue;
+      shade(x,z,1.8);
+      solids.push({x,z,radius:.58});
+      const n=2+Math.floor(rand()*5);
+      for(let j=0;j<n;j++)add('box',j%3?0x536061:0x435949,x,.26+j*.52,z,1.26,.5,.89,range(.12));
+      if(i%2===0)add('gem',0x69dac2,x,n*.52+.38,z,.28,.74,.28,0,0,true);
+    }
+  }
+  for(let i=0;i<23800;i++){
+    const x=range(55),z=range(55);
+    if(x*x+z*z>56*56)continue;
+    const d=path(x,z);
     if(d<0){
       if(rand()<.18)add('rock',0x8c8070,x,.01,z,.3,.07,.23,range(3));
       continue;
@@ -155,6 +177,7 @@ export function createForest() {
     const sp=new T.Sprite(new T.SpriteMaterial({map:glowMap,color,opacity,transparent:true,blending:T.AdditiveBlending,depthWrite:false}));
     sp.position.set(x,y,z);sp.scale.set(r,r,1);root.add(sp);return sp;
   }
+  const labels:T.Sprite[]=[];
   for(const g of trails){
     const {x,z,color,floor}=g;
     shade(x,z,4.5);
@@ -195,7 +218,7 @@ export function createForest() {
     sign.strokeStyle='#'+color.toString(16);sign.lineWidth=4;sign.stroke();
     sign.fillStyle='#fff5dd';sign.font='bold 44px Georgia, serif';sign.textAlign='center';sign.fillText(g.title,320,63);
     const label=new T.Sprite(new T.SpriteMaterial({map:texture(sign),depthWrite:false,depthTest:false}));
-    label.renderOrder=4; label.scale.set(5.2,.78,1);label.position.set(x,floor===3?3.9:5.2,z+.8);root.add(label);
+    labels.push(label);label.renderOrder=4; label.scale.set(5.2,.78,1);label.position.set(x,floor===3?3.9:5.2,z+.8);root.add(label);
   }
   const {x,z}=camp;shade(x,z,2);solids.push({x,z,radius:.8});
   const fire=new T.PointLight(0xff7822,26,10,1.6);fire.position.set(x,1.6,z);root.add(fire);
@@ -210,22 +233,29 @@ export function createForest() {
   }
   const ember=glow(x,1,z,4.8,0xff8225,.7);
   const hiddenMatrix=new T.Matrix4().makeScale(0,0,0);
+  const patches:T.InstancedMesh[]=[];
   for(const {geo,light,items} of batches.values()){
     const mesh=new T.InstancedMesh(geo,light?new T.MeshBasicMaterial():new T.MeshStandardMaterial({roughness:1}),items.length);
     items.forEach(([mat,c],i)=>{
       owners.get(mat)?.parts.push({mesh,index:i,original:mat});
       mesh.setMatrixAt(i,mat);mesh.setColorAt(i,c);
     });
-    mesh.castShadow=geo!==shapes.spike&&!light;mesh.receiveShadow=true;root.add(mesh);
+    mesh.castShadow=geo!==shapes.spike&&!light;mesh.receiveShadow=true;mesh.computeBoundingSphere();patches.push(mesh);root.add(mesh);
   }
-  const ground=new T.Mesh(new T.PlaneGeometry(1024/14,1024/14),new T.MeshStandardMaterial({map:texture(soil)}));
+  const ground=new T.Mesh(new T.PlaneGeometry(1536/11,1536/11),new T.MeshStandardMaterial({map:texture(soil)}));
   ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;root.add(ground);
   const motes=new Float32Array(180*3);
   const attr=new T.BufferAttribute(motes,3);
   const dust=new T.Points(new T.BufferGeometry().setAttribute('position',attr),new T.PointsMaterial({color:0xffdf82, size:.18,map:glowMap,blending:T.AdditiveBlending,transparent:true,depthWrite:false}));
   dust.frustumCulled=false;root.add(dust);
-  const mist=Array.from({length:24},(_,i)=>glow(range(24),.62,range(24),9,0x7cc9d5,.13));
+  const mist=Array.from({length:30},(_,i)=>glow(range(52),.62,range(52),9,0x7cc9d5,.13));
   function update(t:number,px:number,pz:number,camera:T.Vector3){
+    for(const label of labels)label.visible=Math.hypot(label.position.x-px,label.position.z-pz)<25;
+    for(const mesh of patches){
+      const sphere=mesh.boundingSphere!;
+      const dist=Math.hypot(sphere.center.x-px,sphere.center.z-pz);
+      mesh.visible=dist<sphere.radius+(mesh.geometry===shapes.spike?23:42);
+    }
     // Hide entire foreground trees instead of letting their branches cut across the hero.
     for(const tree of grove){
       const hide=tree.z>pz-1.6 && tree.z<camera.z+2.8 && Math.abs(tree.x-px)<3.9;
@@ -239,11 +269,11 @@ export function createForest() {
     fire.intensity=25+Math.sin(t*13)*3+Math.sin(t*9)*3;
     ember.material.opacity=fire.intensity/36;
     flames.forEach((f,i)=>f.scale.set(.49,1.44+.66*Math.sin(i*37+t*9),.49));
-    mist.forEach((m,i)=>{m.position.x=23*Math.sin(i*41+t*.04);m.scale.y=1.6;});
+    mist.forEach((m,i)=>{m.position.x=px+23*Math.sin(i*41+t*.04);m.position.z=pz+18*Math.sin(i*7+t*.055);m.scale.y=1.6;});
     for(let i=0;i<180;i++){
       const phase=t*.53+i*31;
       if(i<32)attr.setXYZ(i,x+.44*Math.sin(phase*3),.6+3*(phase%1),z+.43*Math.cos(i));
-      else attr.setXYZ(i,24*Math.sin(i*21)+Math.cos(phase),1.25+.94*Math.sin(phase*2),24*Math.cos(i*13)+Math.sin(phase));
+      else attr.setXYZ(i,px+T.MathUtils.euclideanModulo(i*37.41-px,44)-22+Math.cos(phase),1.25+.94*Math.sin(phase*2),pz+T.MathUtils.euclideanModulo(i*i*13.53-pz,44)-22+Math.sin(phase));
     }
     attr.needsUpdate=true;
   }
