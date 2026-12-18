@@ -1,3 +1,4 @@
+import {forestTerrain,woodland} from './woodland';
 import * as T from 'three';
 
 import {camp,forestRadius,residents,trails} from './camp';
@@ -63,50 +64,35 @@ export function createForest() {
     rock:new T.DodecahedronGeometry(.5),
     box:new T.BoxGeometry(),
     spike:new T.ConeGeometry(.5,1,5),
+    grass:new T.ConeGeometry(.5,1,3,1,true),
     gem:new T.OctahedronGeometry(.5),
   };
   type Shape=keyof typeof shapes;
   const batches=new Map<string,{geo:T.BufferGeometry,light:boolean,items:[T.Matrix4,T.Color][]}>();
-  type Grove = {x:number,z:number,hidden:boolean,parts:{mesh:T.InstancedMesh,index:number,original:T.Matrix4}[]};
-  const grove:Grove[]=[];
-  let current:Grove|undefined;
-  const owners=new Map<T.Matrix4,Grove>();
+  const {geometry,height}=forestTerrain();
+  const trees=woodland(root);
   const obj=new T.Object3D();
   function add(shape:Shape,color:number,x:number,y:number,z:number,w:number,h:number,d:number,spin=0,tilt=0,light=false,dir?:T.Vector3){
-    obj.position.set(x,y,z); obj.rotation.set(0,spin,tilt,'YXZ');
+    obj.position.set(x,y+height(x,z),z); obj.rotation.set(0,spin,tilt,'YXZ');
     if(dir)obj.quaternion.setFromUnitVectors(V(0,1,0),dir.normalize());
     obj.scale.set(w,h,d);obj.updateMatrix();
     // Batch by patch so the GPU skips distant trees, grass and rocks.
     const k=shape+light+':'+Math.floor(x/16)+':'+Math.floor(z/16);
     if(!batches.has(k))batches.set(k,{geo:shapes[shape],light,items:[]});
     const mat=obj.matrix.clone();
-    if(current)owners.set(mat,current);
+
     batches.get(k)!.items.push([mat,new T.Color(color)]);
   }
   function limb(a:T.Vector3,b:T.Vector3,w:number,tint=0x43312b){
     const m=a.clone().lerp(b,.5);
     add('log',tint,m.x,m.y,m.z,w,a.distanceTo(b),w,0,0,false,b.clone().sub(a));
   }
-  // Keep the southern camera corridor clear of high branches.
   function tree(x:number,z:number,h:number){
-    current={x,z,hidden:false,parts:[]};
-    grove.push(current);
-    const base=V(x,-.35,z), mid=V(x+range(.45),h*.39,z+range(.4)),top=V(x+range(1),h,z);
-    const bark=rand()<.5?0x362a28:0x493834;
-    limb(base,mid,h*.135,bark);limb(mid,top,h*.09,bark);shade(x,z,2.4);
+    trees.add(x,height(x,z),z,h);
+    shade(x,z,2.4);
     if(Math.hypot(x,z)<66)solids.push({x,z,radius:h*.056});
-    for(let i=0;i<6;i++){
-      const a=i*2.4,dx=Math.sin(a),dz=Math.cos(a);
-      limb(V(x,.88,z),V(x+dx*1.6,-.15,z+dz*1.6),.42,bark);
-      const start=mid.clone().lerp(top,i*.12);
-      const joint=start.clone().add(V(dx*1.65,.45,dz*1.65));
-      const end=joint.clone().add(V(dx*.55,1.65,dz*.55));
-      limb(start,joint,.34,bark);limb(joint,end,.22,bark);
-      limb(joint,joint.clone().add(V(dx+dz,.45,dz-dx)),.13,bark);
-      if(z<0 || Math.abs(x)>14)add('rock',i%2?0x15382e:0x254839,end.x,end.y+.7,end.z,4.1,2.8,4,a,.4);
-    }
-    if(z<0)add('rock',0x16362f,top.x,h,top.z,5,4,5);
-    current=undefined;
+    // Preserve the established forest layout by consuming the old per-tree random sequence.
+    for(let i=0;i<5;i++)rand();
   }
   for(let i=0;i<230;i++){
     const a=rand()*tau,r=65.2+rand()*7,x=Math.sin(a)*r,z=Math.cos(a)*r;
@@ -160,7 +146,7 @@ export function createForest() {
         add('rock',x<0?0x37bea2:0x9861ce,mx,h,mz,h,h*.55,h,0,.2,true);
       }
     }
-    for(let j=0;j<3;j++)add('spike',[0x536d35,0x32523b,0x718041][j],x,.12,z,.1,.17+rand()*.47,.065,x+j*2,.53);
+    for(let j=0;j<3;j++)add('grass',[0x536d35,0x32523b,0x718041][j],x,.12,z,.1,.17+rand()*.47,.065,x+j*2,.53);
   }
   const halo=canvas(128,128), grad=halo.createRadialGradient(64,64,0,64,64,64);
   grad.addColorStop(0,'#fff');grad.addColorStop(.24,'#ffffff77');grad.addColorStop(1,'#ffffff00');
@@ -315,18 +301,18 @@ export function createForest() {
     flame.rotation.y=a;root.add(flame);
   }
   const ember=glow(x,1,z,4.8,0xff8225,.7);
-  const hiddenMatrix=new T.Matrix4().makeScale(0,0,0);
+  const updateTrees=trees.build();
   const patches:T.InstancedMesh[]=[];
   for(const {geo,light,items} of batches.values()){
     const mesh=new T.InstancedMesh(geo,light?new T.MeshBasicMaterial():new T.MeshStandardMaterial({roughness:1}),items.length);
     items.forEach(([mat,c],i)=>{
-      owners.get(mat)?.parts.push({mesh,index:i,original:mat});
+
       mesh.setMatrixAt(i,mat);mesh.setColorAt(i,c);
     });
-    mesh.castShadow=geo!==shapes.spike&&!light;mesh.receiveShadow=true;mesh.computeBoundingSphere();patches.push(mesh);root.add(mesh);
+    mesh.castShadow=geo!==shapes.grass&&!light;mesh.receiveShadow=true;mesh.computeBoundingSphere();patches.push(mesh);root.add(mesh);
   }
-  const ground=new T.Mesh(new T.PlaneGeometry(1536/11,1536/11),new T.MeshStandardMaterial({map:texture(soil)}));
-  ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;root.add(ground);
+  const ground=new T.Mesh(geometry,new T.MeshStandardMaterial({map:texture(soil)}));
+  ground.receiveShadow=true;root.add(ground);
   const motes=new Float32Array(180*3);
   const attr=new T.BufferAttribute(motes,3);
   const dust=new T.Points(new T.BufferGeometry().setAttribute('position',attr),new T.PointsMaterial({color:0xffdf82, size:.18,map:glowMap,blending:T.AdditiveBlending,transparent:true,depthWrite:false}));
@@ -337,30 +323,25 @@ export function createForest() {
     for(const mesh of patches){
       const sphere=mesh.boundingSphere!;
       const dist=Math.hypot(sphere.center.x-px,sphere.center.z-pz);
-      mesh.visible=dist<sphere.radius+(mesh.geometry===shapes.spike?23:42);
+      mesh.visible=dist<sphere.radius+(mesh.geometry===shapes.grass?23:42);
     }
-    // Hide entire foreground trees instead of letting their branches cut across the hero.
-    for(const tree of grove){
-      const hide=tree.z>pz-1.6 && tree.z<camera.z+2.8 && Math.abs(tree.x-px)<3.9;
-      if(hide===tree.hidden)continue;
-      tree.hidden=hide;
-      for(const {mesh,index,original} of tree.parts){
-        mesh.setMatrixAt(index,hide?hiddenMatrix:original);
-        mesh.instanceMatrix.needsUpdate=true;
-      }
-    }
+    updateTrees(t,px,pz,camera);
     fire.baseIntensity=25+Math.sin(t*13)*3+Math.sin(t*9)*3;
     ember.material.opacity=fire.baseIntensity/49;
     flameMat.uniforms.time.value=t;
-    mist.forEach((m,i)=>{m.position.x=px+23*Math.sin(i*41+t*.04);m.position.z=pz+18*Math.sin(i*7+t*.055);m.scale.y=1.6;});
+    mist.forEach((m,i)=>{m.position.x=px+23*Math.sin(i*41+t*.04);m.position.z=pz+18*Math.sin(i*7+t*.055);m.position.y=.62+height(m.position.x,m.position.z);m.scale.y=1.6;});
     for(let i=0;i<180;i++){
       const phase=t*(.43+.03*(i%7))+i*31.618;
       if(i<32)attr.setXYZ(i,x+.44*Math.sin(phase*3),.6+3*(phase%1),z+.43*Math.cos(i));
-      else attr.setXYZ(i,px+T.MathUtils.euclideanModulo(i*37.41-px,44)-22+Math.cos(phase),1.25+.94*Math.sin(phase*2),pz+T.MathUtils.euclideanModulo(i*i*13.53-pz,44)-22+Math.sin(phase));
+      else {
+        const mx=px+T.MathUtils.euclideanModulo(i*37.41-px,44)-22+Math.cos(phase);
+        const mz=pz+T.MathUtils.euclideanModulo(i*i*13.53-pz,44)-22+Math.sin(phase);
+        attr.setXYZ(i,mx,height(mx,mz)+1.25+.94*Math.sin(phase*2),mz);
+      }
     }
     attr.needsUpdate=true;
   }
-  return {root,solids,update,fire,dispose:()=>ground.material.map?.dispose()};
+  return {root,solids,update,fire,height,dispose(){trees.dispose();ground.material.map?.dispose();}};
 }
 
 // Steps rise toward the rear wall, terminating in a dark stairwell or a daylight exit.

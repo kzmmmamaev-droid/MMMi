@@ -290,7 +290,7 @@ const pools:Record<ItemSlot,Bonus[]>={
   greaves:['armor','maxHp','moveSpeed'],
   boots:['moveSpeed','armor','critChance'],
   belt:['maxHp','armor','maxMana','critDamage'],
-  ring:['damage','critChance','critDamage','maxMana'],
+  ring:['damage','critChance','critDamage','maxMana','maxHp','armor','moveSpeed'],
   amulet:['damage','maxHp','maxMana','moveSpeed','critDamage'],
 };
 

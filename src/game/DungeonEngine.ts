@@ -265,10 +265,6 @@ interface EnemyEntity {
   alertTimer: number;
   walkPhase: number;
   baseScale: number;
-  jumpTimer: number;
-  jumpDuration: number;
-  jumpHeight: number;
-  jumpCooldown: number;
   attackAnimTimer: number;
   moveBlend: number;
   telegraphRing: THREE.Mesh | null;
@@ -860,7 +856,7 @@ export class DungeonEngine {
       });
       this.totalFloorEnemies=this.enemies.length;
       this.playerYaw = returning ? 0 : Math.PI;
-      this.heroActor.root.position.set(this.playerX,0,this.playerZ);
+      this.heroActor.root.position.set(this.playerX,this.getGroundY(this.playerX,this.playerZ),this.playerZ);
       this.heroActor.root.rotation.y = this.playerYaw;
       this.updateCamera(1);
       this.showBanner(returning ? 'Вы снова в лесу · '+this.route.title : 'Лагерь у трёх троп · Подойдите к следопыту', 3.2);
@@ -1495,10 +1491,6 @@ export class DungeonEngine {
       alertTimer: 0,
       walkPhase: Math.random() * Math.PI * 2,
       baseScale: actor.bodyGroup.scale.x,
-      jumpTimer: 0,
-      jumpDuration: 0.46,
-      jumpHeight: 0,
-      jumpCooldown: 1.0 + Math.random() * 1.4,
       attackAnimTimer: 0,
       moveBlend: 0,
       telegraphRing,
@@ -1705,6 +1697,7 @@ export class DungeonEngine {
   }
 
   private getGroundY(x: number, z: number): number {
+    if (!this.floor && this.forest) return this.forest.height(x,z);
     if (!this.loadedCustomMap) return 0;
     return sampleLoadedMapHeight(this.loadedCustomMap, x, z);
   }
@@ -2480,11 +2473,11 @@ export class DungeonEngine {
       if(this.potions>=this.maxPotions)return 'Пояс заполнен.';
       this.potions++;
       message='Зелье добавлено в пояс.';
-    }else if(id==='ring'){
+    }else if('stats' in offer){
       this.inventory.unshift({id:'watch_'+(++this.nextEntityId),name:offer.title,slot:'ring',
-        iconId:'ring_iron_signet',material:'dark_steel',rarity:'magic',level:1,
-        stats:{maxHp:16},value:18,flavor:'На ободке выгравированы три лесные тропы.'});
-      message='Перстень в рюкзаке. Наденьте его для прибавки здоровья.';
+        iconId:offer.icon,material:'dark_steel',rarity:'magic',level:1,
+        stats:{...offer.stats},value:18,flavor:'На ободке выгравированы три лесные тропы.'});
+      message=offer.title+' · в рюкзаке. Наденьте для получения бонуса.';
     }else{
       const weapon=this.equipped.weapon;
       if(!weapon || weapon.tempered)return 'Нужно надеть незакалённое оружие.';
@@ -4000,7 +3993,6 @@ export class DungeonEngine {
 
       e.attackTimer = Math.max(0, e.attackTimer - dt * slowActionMul);
       e.attackAnimTimer = Math.max(0, e.attackAnimTimer - dt * slowActionMul);
-      e.jumpCooldown = Math.max(0, e.jumpCooldown - dt * slowActionMul);
       e.alertTimer = Math.max(0, e.alertTimer - dt);
 
       // Target closest visible among hero and allied skeletons (increased aggro radius)
@@ -4046,64 +4038,6 @@ export class DungeonEngine {
 
       const enemyGroundY = this.getGroundY(e.x, e.z);
       let isChasingMove = false;
-      const prevJumpTimer = e.jumpTimer;
-
-      // Dynamic tactical pounce / leap trigger for jumping monster types
-      if (
-        canAggro &&
-        !e.isRanged &&
-        !e.isWindingUp &&
-        e.jumpTimer <= 0 &&
-        e.jumpCooldown <= 0 &&
-        !isSlowed &&
-        dist > Math.max(2.35, e.attackRange + 0.7) &&
-        dist < 7.0
-      ) {
-        if (e.kind === 'toad') {
-          e.jumpDuration = 0.52;
-          e.jumpHeight = 0.96;
-          e.jumpTimer = e.jumpDuration;
-          e.jumpCooldown = 0.95;
-        } else if (e.kind === 'wolf') {
-          e.jumpDuration = 0.44;
-          e.jumpHeight = 0.74;
-          e.jumpTimer = e.jumpDuration;
-          e.jumpCooldown = 2.2;
-        } else if (e.kind === 'spider') {
-          e.jumpDuration = 0.36;
-          e.jumpHeight = 0.68;
-          e.jumpTimer = e.jumpDuration;
-          e.jumpCooldown = 2.4;
-        } else if (e.kind === 'goblin') {
-          e.jumpDuration = 0.4;
-          e.jumpHeight = 0.65;
-          e.jumpTimer = e.jumpDuration;
-          e.jumpCooldown = 2.9;
-        } else if (e.kind === 'gargoyle') {
-          e.jumpDuration = 0.54;
-          e.jumpHeight = 1.08;
-          e.jumpTimer = e.jumpDuration;
-          e.jumpCooldown = 2.8;
-        } else if (e.kind === 'mimic') {
-          e.jumpDuration = 0.44;
-          e.jumpHeight = 0.64;
-          e.jumpTimer = e.jumpDuration;
-          e.jumpCooldown = 1.75;
-        } else if (e.isBoss && dist > 3.6) {
-          e.jumpDuration = 0.58;
-          e.jumpHeight = 1.18;
-          e.jumpTimer = e.jumpDuration;
-          e.jumpCooldown = 5.2;
-        }
-      }
-
-      if (e.jumpTimer > 0) {
-        e.jumpTimer = Math.max(0, e.jumpTimer - dt * slowActionMul);
-        if (prevJumpTimer > 0 && e.jumpTimer === 0 && (e.isBoss || e.kind === 'toad' || e.kind === 'gargoyle')) {
-          this.spawnParticles(e.x, enemyGroundY + 0.14, e.z, 0x9ca3af, 5, 2.2);
-        }
-      }
-
       if (e.isWindingUp) {
         e.windupTimer -= dt * slowActionMul;
         if (e.telegraphRing) {
@@ -4182,18 +4116,9 @@ export class DungeonEngine {
           0,
           true
         );
-      } else if (
-        (canAggro && dist > e.attackRange * (e.isRanged ? 0.75 : 0.85)) ||
-        e.jumpTimer > 0
-      ) {
+      } else if (canAggro && dist > e.attackRange * (e.isRanged ? .75 : .85)) {
         isChasingMove = true;
-        const leapBoost = e.jumpTimer > 0 ? 1.72 : 1.0;
-        // Toads surge during airborne hop phase and pause briefly while crouching
-        const toadStrideMod =
-          e.kind === 'toad' && e.jumpTimer <= 0
-            ? 0.45 + 1.25 * Math.max(0, Math.sin(e.walkPhase))
-            : 1.0;
-        const moveSpeed = e.speed * slowMoveMul * leapBoost * toadStrideMod;
+        const moveSpeed = e.speed * slowMoveMul;
         const stepDist = moveSpeed * dt;
         const nx = dx / Math.max(0.01, dist);
         const nz = dz / Math.max(0.01, dist);
@@ -4264,12 +4189,8 @@ export class DungeonEngine {
       const roaming=!canAggro && !isChasingMove && !e.isWindingUp && !e.isBoss &&
         e.attackAnimTimer<=0 && e.alertTimer<=0 && !this.loadedCustomMap &&
         this.wander(e,dt,slowMoveMul);
-      // Smoothly blend procedural locomotion, articulated knees, jumps, wingbeats, and 3-phase attack arcs
+      // Smoothly blend procedural locomotion, articulated knees, wingbeats, and 3-phase attack arcs
       e.moveBlend = THREE.MathUtils.damp(e.moveBlend, isChasingMove ? 1 : roaming ? .46 : 0, 10, dt);
-      const isJumping = e.jumpTimer > 0;
-      const jumpProg = isJumping ? 1 - e.jumpTimer / Math.max(0.05, e.jumpDuration) : 0;
-      const jumpArcY = isJumping ? Math.sin(jumpProg * Math.PI) * e.jumpHeight : 0;
-
       if(roaming)e.walkPhase+=dt*3.65*slowMoveMul;
       if (isChasingMove) {
         const cadenceScale =
@@ -4308,18 +4229,13 @@ export class DungeonEngine {
       let scaleXZ = 1.0;
 
       if (e.kind === 'toad') {
-        // Rhythmic hopping gait + squash-and-stretch on gather & landing
-        const hopSin = Math.sin(ph);
-        const hopArc = Math.max(0, hopSin);
-        const gather = Math.max(0, -hopSin);
-        targetBodyY = (hopArc * 0.56 - gather * 0.08) * mb + idleBreath * 0.02 * (1 - mb);
-        targetLeftLegX = (hopArc * 1.1 - gather * 0.65) * mb;
-        targetRightLegX = targetLeftLegX;
-        targetLeftArmX = (-hopArc * 0.9 + gather * 0.25) * mb;
-        targetRightArmX = targetLeftArmX;
-        targetBodyPitch = (gather * 0.22 - Math.cos(ph) * 0.28) * mb;
-        scaleY = 1 + (hopArc * 0.14 - gather * 0.16) * mb + idleBreath * 0.03 * (1 - mb);
-        scaleXZ = 1 / Math.sqrt(Math.max(0.7, scaleY));
+        // A low alternating gait keeps the feet near the ground while pursuing.
+        const stride=Math.sin(ph)*mb;
+        targetLeftLegX=targetRightArmX=.58*stride;
+        targetRightLegX=targetLeftArmX=-.58*stride;
+        targetBodyY+=.044*Math.abs(stride);
+        targetBodyRoll=.075*stride;
+        targetBodyPitch=.1*mb;
       } else if (e.kind === 'spider') {
         // High-frequency tripod skitter with outward leg lifting
         const sw = Math.sin(ph);
@@ -4353,33 +4269,26 @@ export class DungeonEngine {
         targetBodyRoll = sw * 0.09 * mb;
         targetBodyPitch = 0.06 * mb;
       } else if (e.kind === 'wolf') {
-        // Authentic bounding canine gallop (front legs lead hind pair)
-        const frontL = Math.sin(ph);
-        const frontR = Math.sin(ph + 0.45);
-        const hindL = Math.sin(ph + Math.PI + 0.15);
-        const hindR = Math.sin(ph + Math.PI + 0.6);
-        targetLeftArmX = frontL * 0.96 * mb;
-        targetRightArmX = frontR * 0.96 * mb;
-        targetLeftLegX = hindL * 0.96 * mb;
-        targetRightLegX = hindR * 0.96 * mb;
-        targetBodyY = Math.max(0, Math.sin(ph + 0.5)) * 0.32 * mb + idleBreath * 0.02;
-        targetBodyPitch = Math.cos(ph) * 0.22 * mb;
-        targetBodyRoll = Math.sin(ph) * 0.06 * mb;
+        // A grounded trot pairs each foreleg with the opposite rear leg.
+        const stride=Math.sin(ph)*mb;
+        targetLeftArmX=targetRightLegX=.77*stride;
+        targetRightArmX=targetLeftLegX=-.77*stride;
+        targetBodyY=.065*Math.abs(stride)+idleBreath*.02;
+        targetBodyPitch=.052*Math.cos(ph*2)*mb;
+        targetBodyRoll=.054*stride;
         if (e.actor.tailPivot) {
           e.actor.tailPivot.rotation.y = Math.sin(elapsed * 8.5 + e.id) * (0.22 + 0.3 * mb);
           e.actor.tailPivot.rotation.x = 0.18 * mb + Math.cos(ph) * 0.18 * mb;
         }
       } else if (e.kind === 'mimic') {
-        // Heavy hopping chest + chomping hinged lid
-        const hop = Math.abs(Math.sin(ph));
+        // Short alternating steps under the hinged chest.
         const sw = Math.sin(ph);
-        targetBodyY = hop * 0.44 * mb + idleBreath * 0.03;
+        targetBodyY = Math.abs(sw) * 0.065 * mb + idleBreath * 0.03;
         targetLeftLegX = sw * 0.88 * mb;
         targetRightLegX = -sw * 0.88 * mb;
         targetBodyRoll = sw * 0.16 * mb;
         targetBodyPitch = (0.14 - Math.cos(ph * 2) * 0.12) * mb;
-        scaleY = 1 + (hop * 0.12 - 0.06) * mb;
-        scaleXZ = 1 / Math.sqrt(scaleY);
+
         if (e.actor.jawPivot) {
           const chomp = -0.35 - Math.abs(Math.sin(elapsed * 4.5 + e.id)) * (0.28 + 0.48 * mb);
           e.actor.jawPivot.rotation.x = THREE.MathUtils.damp(e.actor.jawPivot.rotation.x, chomp, 14, dt);
@@ -4435,23 +4344,6 @@ export class DungeonEngine {
         targetBodyYaw = Math.sin(ph) * (isAgile ? 0.15 : 0.11) * mb;
       }
 
-      // Airborne leap posture overlay (works smoothly atop any species gait)
-      if (isJumping) {
-        const takeoff = 1 - Math.min(1, jumpProg * 2.2);
-        const landing = Math.max(0, (jumpProg - 0.65) / 0.35);
-        targetBodyPitch += -0.34 * takeoff + 0.32 * landing;
-        scaleY *= 1 + Math.sin(jumpProg * Math.PI) * 0.14 - landing * 0.12;
-        scaleXZ = 1 / Math.sqrt(Math.max(0.75, scaleY));
-        if (e.kind !== 'toad') {
-          targetLeftLegX = THREE.MathUtils.lerp(targetLeftLegX, 0.72, 0.75);
-          targetRightLegX = THREE.MathUtils.lerp(targetRightLegX, 0.55, 0.75);
-          targetLeftKneeX = THREE.MathUtils.lerp(targetLeftKneeX, 1.05, 0.8);
-          targetRightKneeX = THREE.MathUtils.lerp(targetRightKneeX, 0.95, 0.8);
-          targetLeftArmX = THREE.MathUtils.lerp(targetLeftArmX, -1.05, 0.8);
-          targetRightArmX = THREE.MathUtils.lerp(targetRightArmX, -1.05, 0.8);
-        }
-      }
-
       // Heavy slam windup telegraph pose
       if (e.isWindingUp) {
         const wFrac = 1 - Math.max(0, e.windupTimer) / Math.max(0.05, e.windupDuration);
@@ -4488,10 +4380,10 @@ export class DungeonEngine {
         }
       }
 
-      // Wing flapping (stronger during leaps & chasing)
+      // Wing flapping (while chasing)
       if (e.actor.wings) {
-        const wingFreq = e.isBoss ? 6.5 : e.kind === 'gargoyle' ? (isJumping ? 14 : 4.2) : 15;
-        const wingAmp = e.kind === 'gargoyle' ? (isJumping ? 0.78 : 0.22 + 0.18 * mb) : 0.64;
+        const wingFreq = e.isBoss ? 6.5 : e.kind === 'gargoyle' ? 4.2 : 15;
+        const wingAmp = e.kind === 'gargoyle' ? (0.22 + 0.18 * mb) : 0.64;
         const flap = Math.sin(elapsed * wingFreq + e.id) * wingAmp;
         e.actor.wings.left.rotation.y = THREE.MathUtils.damp(e.actor.wings.left.rotation.y, flap, 14, dt);
         e.actor.wings.right.rotation.y = THREE.MathUtils.damp(e.actor.wings.right.rotation.y, -flap, 14, dt);
@@ -4499,7 +4391,7 @@ export class DungeonEngine {
 
       // Billowing cape on knights & bosses
       if (e.actor.cape) {
-        const targetCape = 0.12 + 0.26 * mb + Math.sin(ph * 1.5 + elapsed * 3) * (0.04 + 0.12 * mb) + (isJumping ? 0.32 : 0);
+        const targetCape = 0.12 + 0.26 * mb + Math.sin(ph * 1.5 + elapsed * 3) * (0.04 + 0.12 * mb);
         e.actor.cape.rotation.x = THREE.MathUtils.damp(e.actor.cape.rotation.x, targetCape, 10, dt);
       }
 
@@ -4526,7 +4418,7 @@ export class DungeonEngine {
 
       e.actor.bodyGroup.position.y = THREE.MathUtils.damp(
         e.actor.bodyGroup.position.y,
-        targetBodyY + jumpArcY,
+        targetBodyY,
         16,
         dt
       );
@@ -4574,8 +4466,10 @@ export class DungeonEngine {
       p.life -= dt;
       p.age += dt;
       p.trailTimer -= dt;
+      const ground=this.floor?0:this.getGroundY(p.x,p.z);
       p.x += p.vx * dt;
       p.z += p.vz * dt;
+      if(!this.floor)p.y+=this.getGroundY(p.x,p.z)-ground;
       p.mesh.position.set(p.x, p.y, p.z);
 
       // Animate chaotic sub-particles inside the bolt
@@ -4730,7 +4624,7 @@ export class DungeonEngine {
           if (d.kind === 'gold') {
             this.gold += d.amount;
             soundEngine.playCoin();
-            this.emitFloatingText(this.playerX, 1.8, this.playerZ, `+${d.amount} з.`, 'gold');
+            this.emitFloatingText(this.playerX, this.getGroundY(this.playerX,this.playerZ)+1.8, this.playerZ, `+${d.amount} з.`, 'gold');
           } else {
             const heal = Math.round(this.getMaxHp() * 0.16);
             this.hp = Math.min(this.getMaxHp(), this.hp + heal);
@@ -4738,7 +4632,7 @@ export class DungeonEngine {
               this.potions++;
             }
             soundEngine.playPotion();
-            this.emitFloatingText(this.playerX, 1.9, this.playerZ, `+${heal}`, 'heal');
+            this.emitFloatingText(this.playerX, this.getGroundY(this.playerX,this.playerZ)+1.9, this.playerZ, `+${heal}`, 'heal');
           }
           this.lootGroup.remove(d.group);
           this.drops.splice(i, 1);
