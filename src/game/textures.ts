@@ -1410,7 +1410,7 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
     repaintTileFromSamples(warriorOliveColor, oliveSamples, 0.34, 53, true);
     repaintTileFromSamples(warriorLeatherColor, leatherSamples, 0.38, 79);
   };
-  warriorRefImg.src = '/assets/aistudio/777d811d-8a29-4708-a25e-da4e6f552720_16764b72.jpg';
+  warriorRefImg.src = './assets/aistudio/777d811d-8a29-4708-a25e-da4e6f552720_16764b72.jpg';
 
   // 9b. Creature Surface Textures + Reference Turnaround Sheet Calibration (20 monsters)
   const makeCreatureTile = (
@@ -1795,7 +1795,7 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
   };
 
   // Sheet 1 (17 mushroom, 18 toad, 19 leshy, 20 cultist)
-  extractSheetRowPalettes('/assets/aistudio/add81a23-b19a-40a3-a2b6-53546801e19d_a495aa8c.jpg', [
+  extractSheetRowPalettes('./assets/aistudio/add81a23-b19a-40a3-a2b6-53546801e19d_a495aa8c.jpg', [
     {
       row: 0,
       tex: mushroomCapColor,
@@ -1834,7 +1834,7 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
   ]);
 
   // Sheet 2 (13 golem, 14 gargoyle, 15 sentinel, 16 mimic)
-  extractSheetRowPalettes('/assets/aistudio/8a6b7616-20d2-4df7-90de-885749282847_ef388f3d.jpg', [
+  extractSheetRowPalettes('./assets/aistudio/8a6b7616-20d2-4df7-90de-885749282847_ef388f3d.jpg', [
     {
       row: 0,
       tex: mossyStoneColor,
@@ -1864,7 +1864,7 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
   ]);
 
   // Sheet 3 (05 goblin, 06 ratman, 07 kobold, 08 ogre)
-  extractSheetRowPalettes('/assets/aistudio/4dda7bbd-7301-4307-bfe3-3f96ed051d94_1263325a.jpg', [
+  extractSheetRowPalettes('./assets/aistudio/4dda7bbd-7301-4307-bfe3-3f96ed051d94_1263325a.jpg', [
     {
       row: 0,
       tex: goblinSkinColor,
@@ -1881,7 +1881,7 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
   ]);
 
   // Sheet 4 (09 spider, 10 beetle, 11 bat, 12 wolf)
-  extractSheetRowPalettes('/assets/aistudio/33dd6dd0-4be3-4b2c-a22a-8957e9a7fd57_c1d26657.jpg', [
+  extractSheetRowPalettes('./assets/aistudio/33dd6dd0-4be3-4b2c-a22a-8957e9a7fd57_c1d26657.jpg', [
     {
       row: 0,
       tex: spiderCapColor,
@@ -1905,7 +1905,7 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
   ]);
 
   // Sheet 5 (01 skeleton, 02 knight, 03 wraith, 04 flesh brute)
-  extractSheetRowPalettes('/assets/aistudio/3f84c3c1-6ad1-41ab-9cc0-4448fee853f5_27afa11b.jpg', [
+  extractSheetRowPalettes('./assets/aistudio/3f84c3c1-6ad1-41ab-9cc0-4448fee853f5_27afa11b.jpg', [
     {
       row: 3,
       tex: stitchedFleshColor,
@@ -2155,8 +2155,8 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
     floorSheetReady = true;
     applyFloorTheme(activeFloorTheme);
   };
-  wallSheetImg.src = '/assets/aistudio/0550f29f-37dc-4ed1-89ab-958bd73647ca_b1c5abcb.jpg';
-  floorSheetImg.src = '/assets/aistudio/6c0f5f32-1dde-4f7c-bda5-1d71e31b4da7_380e4e99.jpg';
+  wallSheetImg.src = './assets/aistudio/0550f29f-37dc-4ed1-89ab-958bd73647ca_b1c5abcb.jpg';
+  floorSheetImg.src = './assets/aistudio/6c0f5f32-1dde-4f7c-bda5-1d71e31b4da7_380e4e99.jpg';
 
   // 8b. 15 Corner Aging RGBA Textures (5 cobwebs, 5 moss/ivy/ferns, 5 overgrowth/flora) extracted from uploaded strips
   const buildFallbackCornerRGBA = (
@@ -2317,17 +2317,17 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
   };
 
   extractCornerStrip(
-    '/assets/aistudio/90e42dbe-dea4-4718-ab26-541b456ba1e5_ce59cef1.jpg',
+    './assets/aistudio/90e42dbe-dea4-4718-ab26-541b456ba1e5_ce59cef1.jpg',
     cornerWebTextures,
     true
   );
   extractCornerStrip(
-    '/assets/aistudio/c59344df-501b-4436-b026-e5f8b5747e6d_c67edfb8.jpg',
+    './assets/aistudio/c59344df-501b-4436-b026-e5f8b5747e6d_c67edfb8.jpg',
     cornerMossTextures,
     false
   );
   extractCornerStrip(
-    '/assets/aistudio/c296431f-a3f3-40aa-be7c-a18df33dbde8_2bce173e.jpg',
+    './assets/aistudio/c296431f-a3f3-40aa-be7c-a18df33dbde8_2bce173e.jpg',
     cornerFloraTextures,
     false
   );

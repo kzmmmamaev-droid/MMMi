@@ -5,5 +5,5 @@ export function getHandDrawnItemIcon(
   _material: ItemMaterialId,
   _rarity: ItemRarity
 ): string {
-  return `/assets/icons/${iconId}.png`;
+  return `./assets/icons/${iconId}.png`;
 }

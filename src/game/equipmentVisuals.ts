@@ -344,7 +344,7 @@ export function attachIconSwatchTexture(
     img.onerror = () => {
       pendingSwatchMats.delete(iconId);
     };
-    img.src = `/assets/icons/${iconId}.png`;
+    img.src = `./assets/icons/${iconId}.png`;
   }
   waiters.add(mat);
 }
