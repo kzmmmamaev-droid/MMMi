@@ -1,3 +1,4 @@
+import {storySites,bellReward,village,belfry} from './camp';
 import type {PassiveKey} from './types';
 import {type Companion,buildCompanion,familiars} from './companions';
 import { SceneLighting } from './lighting';
@@ -845,6 +846,8 @@ export class DungeonEngine {
       this.forest.root.visible = true;
       this.torchSpots.push(this.forest.fire);
       this.obstacles = [...this.forest.solids];
+      this.wallBoxes.push(...this.forest.hamlet.walls);
+      this.forest.hamlet.setStage(this.bellStage);
       this.totalFloorEnemies = 0;
       this.scene.background = new THREE.Color(0x243d48);
       this.scene.fog = new THREE.FogExp2(0x254655,.029);
@@ -864,6 +867,7 @@ export class DungeonEngine {
           this.spawnEnemyFromSpec({x:x+side*1.38,z:z+side*.78,kind},1,1);
         }
       });
+      if(this.bellStage===4)this.spawnRinger();
       this.totalFloorEnemies=this.enemies.length;
       this.playerYaw = returning ? 0 : Math.PI;
       this.heroActor.root.position.set(this.playerX,this.getGroundY(this.playerX,this.playerZ),this.playerZ);
@@ -1406,7 +1410,9 @@ export class DungeonEngine {
         : 1.0;
 
     const original = MONSTER_COMBAT_SPECS[kind] ?? MONSTER_COMBAT_SPECS.skeleton;
-    const baseStats = this.floor ? original : {
+    const baseStats = this.floor ? original : isBoss ? {
+      ...original,hp:630,dmg:16,xp:125,spd:3.85,cd:1.55,range:3.15
+    } : {
       ...original, hp:kind==='wolf'?38:30, dmg:kind==='wolf'?5:4, xp:9,
       cd:1.18, spd:original.spd*.68, radius:original.radius*.86,
     };
@@ -1424,7 +1430,7 @@ export class DungeonEngine {
       true
     );
     const groundY = this.getGroundY(x, z);
-    if (!this.floor) actor.root.scale.setScalar(.86);
+    if (!this.floor&&!isBoss) actor.root.scale.setScalar(.86);
     actor.root.position.set(x, groundY, z);
     this.levelGroup.add(actor.root);
 
@@ -1495,7 +1501,7 @@ export class DungeonEngine {
       attackCooldown: baseStats.cd,
       attackTimer: Math.random() * 0.2,
       windupTimer: 0,
-      windupDuration: isBoss ? 0.28 : 0.23,
+      windupDuration: !this.floor&&isBoss ? .82 : isBoss ? 0.28 : 0.23,
       isWindingUp: false,
       hitFlashTimer: 0,
       stunTimer: 0,
@@ -2524,6 +2530,58 @@ export class DungeonEngine {
     this.pushHudSnapshot();
   }
 
+  // 0..3 index the next clue, 4 is combat, 5 is complete.
+  private bellStage=0;
+  private storyPage:number|null=null;
+
+  private spawnRinger(){
+    this.spawnEnemyFromSpec({x:belfry.x,z:belfry.z-4,kind:'boss',boss:true,
+      bossTitle:'Звонарь без лица',bossArchetype:'bone_reaper'},1,1);
+    this.spawnRingWave(belfry.x,.12,belfry.z,6,0xffbb46);
+  }
+
+  private nearbyClue(){
+    const site=storySites[this.bellStage];
+    if(!this.floor&&site&&Math.hypot(site.x-this.playerX,site.z-this.playerZ)<3.35 &&
+      (this.bellStage!==0||this.playerZ> -100.6))return site;
+  }
+
+  public clickClue(x:number,y:number){
+    const site=this.nearbyClue();
+    if(!site||this.isDead||this.isPaused)return false;
+    const rect=this.renderer.domElement.getBoundingClientRect();
+    const point=new THREE.Vector3(site.x,[1.15,1,.28,2.4][this.bellStage],site.z);
+    const mark=this.forest!.hamlet.mark.position.clone();
+    for(const v of [point,mark]){
+      v.project(this.camera);
+      if(Math.hypot(x-rect.left-(1+v.x)*rect.width/2,y-rect.top-(1-v.y)*rect.height/2)<Math.max(32,rect.height*.09)){
+        this.readClue();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  public closeStory(){
+    this.storyPage=null;
+    this.pushHudSnapshot();
+  }
+
+  private readClue(){
+    const step=this.bellStage++;
+    this.forest!.hamlet.setStage(this.bellStage);
+    if(step===3){
+      soundEngine.playBell();
+      this.spawnRinger();
+      this.totalFloorEnemies++;
+      this.showBanner('Один удар. Тысяча голосов.',2.4);
+    }else{
+      soundEngine.playCoin();
+      this.storyPage=step;
+    }
+    this.pushHudSnapshot();
+  }
+
   private expedition:HudSnapshot['expedition']='available';
   private huntStart:number|null=null;
   private get huntKills(){
@@ -2582,6 +2640,7 @@ export class DungeonEngine {
 
   public pickupNearestLoot(): Resident | undefined {
     if (this.isPaused || this.isDead) return;
+    if(this.nearbyClue()){this.readClue();return;}
     if (!this.floor && !this.drops.some(d=>d.item && Math.hypot(d.x-this.playerX,d.z-this.playerZ)<3.8)) {
       const npc=this.nearResident();
       if(npc)return npc;
@@ -2834,6 +2893,7 @@ export class DungeonEngine {
     this.potions = 3;
     this.kills = 0;
     this.huntStart=null;
+    this.bellStage=0;this.storyPage=null;
     this.expedition='available';
     this.drainBudget=.03;
     this.drainRemainder=0;
@@ -3026,7 +3086,14 @@ export class DungeonEngine {
     );
 
     const isMainBoss = e.isBoss && !e.isMiniBoss;
-    if (isMainBoss) {
+    if(!this.floor&&isMainBoss&&this.bellStage===4){
+      this.bellStage=5;
+      this.forest!.hamlet.setStage(5);
+      this.gold+=bellReward;
+      this.spawnItemDrop(e.x,e.z+1.6,generateLootItem(3,this.heroClass,'rare'));
+      this.storyPage=3;
+      this.pushHudSnapshot();
+    }else if (isMainBoss) {
       this.spawnOrbDrop(e.x - 1.1, e.z + 0.9);
       this.spawnOrbDrop(e.x + 1.1, e.z + 0.9);
 
@@ -3488,7 +3555,8 @@ export class DungeonEngine {
     }
 
     // Resolve circle vs Pillar / Furniture / Prop circles
-    for (const obs of this.obstacles) {
+    const localObstacles=!this.floor&&this.forest?this.forest.nearby(actor.x,actor.z):this.obstacles;
+    for (const obs of localObstacles) {
       const dx = actor.x - obs.x;
       const dz = actor.z - obs.z;
       const minD = obs.radius + actor.radius;
@@ -4071,7 +4139,7 @@ export class DungeonEngine {
       if (e.dead) {
         e.deathTimer -= dt;
         const p = Math.max(0, e.deathTimer / 0.45);
-        e.actor.root.scale.setScalar(p*(this.floor ? 1 : .86));
+        e.actor.root.scale.setScalar(p*(this.floor||e.isBoss ? 1 : .86));
         e.actor.root.rotation.x += dt * 2.5;
         if (e.deathTimer <= 0) {
           this.levelGroup.remove(e.actor.root);
@@ -4137,7 +4205,7 @@ export class DungeonEngine {
       e.alertTimer = Math.max(0, e.alertTimer - dt);
 
       // Target closest visible among hero and allied skeletons (increased aggro radius)
-      const aggroRadius = !this.floor ? 7.8 : e.isBoss ? 14.5 : 11.5;
+      const aggroRadius = e.isBoss ? 14.5 : !this.floor ? 7.8 : 11.5;
       const sightRadius = e.alertTimer > 0 ? aggroRadius + 4.5 : aggroRadius;
 
       let targetX = this.playerX;
@@ -4969,7 +5037,7 @@ export class DungeonEngine {
       minimap.push({x:camp.x/arenaHalf,z:camp.z/arenaHalf,kind:'loot'});
     }
     for (const e of this.enemies) {
-      if (e.dead) continue;
+      if (e.dead||(!this.floor&&!e.isBoss&&Math.hypot(e.x-this.playerX,e.z-this.playerZ)>38)) continue;
       minimap.push({
         x: e.x / arenaHalf,
         z: e.z / arenaHalf,
@@ -5036,7 +5104,8 @@ export class DungeonEngine {
       kills: this.kills,
       floorInfo: {
         floor: this.floor,
-        zoneName: !this.floor ? "Мрачный лес" : this.customMapConfig
+        zoneName: !this.floor ? (Math.hypot(this.playerX-village.x,this.playerZ-village.z)<23?'Ольхово':
+          Math.hypot(this.playerX-belfry.x,this.playerZ-belfry.z)<14?'Звонница':'Мрачный лес') : this.customMapConfig
           ? this.customMapConfig.name
           : ZONE_NAMES[this.route.plans[this.floor-1]-1],
         enemiesRemaining: this.enemies.filter((e) => !e.dead).length,
@@ -5113,11 +5182,12 @@ export class DungeonEngine {
       nearbyChest,
       nearbyAltar,
       huntKills:this.huntKills,
+      bellStage:this.bellStage,storyPage:this.storyPage,
       expedition:this.expedition,
       canTalk:!!this.nearResident(),
-      forestAction: this.floor || nearbyLoot ? null : this.nearResident()?.role ??
+      forestAction: this.nearbyClue()?.action ?? (this.floor || nearbyLoot ? null : this.nearResident()?.role ??
         (trail ? trail.title+' · '+trail.grade : null) ??
-        (Math.hypot(camp.x-this.playerX,camp.z-this.playerZ)<3 ? 'Отдохнуть у костра' : null),
+        (Math.hypot(camp.x-this.playerX,camp.z-this.playerZ)<3 ? 'Отдохнуть у костра' : null)),
       nearPortal,
       inventory: [...this.inventory],
       equipped: { ...this.equipped },

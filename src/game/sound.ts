@@ -25,6 +25,22 @@ class SoundEngine {
     return this.muted;
   }
 
+  public playBell(){
+    const ctx=this.ensureContext();
+    if(!ctx)return;
+    const start=ctx.currentTime;
+    for(const [hz,volume,tail] of [[110,.095,3.8],[220,.12,3.2],[264,.056,2.4],[332,.04,1.9],[451,.043,1.4],[602,.022,.7],[890,.014,.32]]){
+      const partial=ctx.createOscillator(),gain=ctx.createGain();
+      partial.frequency.value=hz;
+      gain.gain.setValueAtTime(0,start);
+      gain.gain.linearRampToValueAtTime(volume,start+.007);
+      gain.gain.exponentialRampToValueAtTime(.0001,start+tail);
+      partial.connect(gain).connect(ctx.destination);
+      partial.start(start);
+      partial.stop(start+tail);
+    }
+  }
+
   public playSwing(pitch = 1.0): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

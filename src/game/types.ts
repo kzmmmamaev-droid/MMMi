@@ -457,6 +457,8 @@ export interface HudSnapshot {
   huntKills: number | null;
   expedition:'available'|'active'|'return';
   canTalk:boolean;
+  bellStage:number;
+  storyPage:number|null;
   forestAction: string | null;
   nearPortal: boolean;
   inventory: LootItem[];

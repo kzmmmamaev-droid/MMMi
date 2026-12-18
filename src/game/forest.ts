@@ -1,10 +1,13 @@
 import {forestTerrain,woodland} from './woodland';
 import * as T from 'three';
 
-import {camp,forestRadius,residents,trails} from './camp';
+import {buildVillage} from './village';
+import {highRoad,branch,bellPath,terrainSize,village,belfry,camp,forestRadius,residents,trails} from './camp';
 // All three paths have a gentle first encounter. The outer ring is optional.
 export const woodlandPacks = [
   [-12,-6], [1,-12], [13,-7], [-23,-8], [-3,-30], [25,-19], [40,-21], [1,-41], [-42,15], [20,43],
+  [29,-42],[46,-49],[64,-66],[15,-81],[21,-112],[9,-143],[13,-170],
+  [-3,68],[0,96],[4,121],[-9,155],[0,180],[-84,-35],[-114,45],[-77,114],[97,63],[140,-7],
   [-34,6], [33,7], [-24,26], [22,28], [-3,36], [0,18],
 ] as const;
 const tau = Math.PI * 2;
@@ -24,35 +27,46 @@ export function createForest() {
     const map=new T.CanvasTexture(ctx.canvas); map.colorSpace=T.SRGBColorSpace;return map;
   };
   // Paint forked tracks and moss in world coordinates, shared with the undergrowth mask.
-  const segments=trails.flatMap(g=>g.road.slice(1).map(([x,z],i)=>{
-    const [u,v]=g.road[i],dx=x-u,dz=z-v;
-    return {u,v,dx,dz,inv:1/(dx*dx+dz*dz)};
-  }));
+  // Index nearby road sections once rather than testing every segment per texel.
+  type Section={x:number,z:number,dx:number,dz:number,inv:number,width:number};
+  const roads=new Map<number,Section[]>();
+  for(const road of [highRoad,branch,bellPath,...trails.map(g=>g.road)]){
+    for(let i=1;i<road.length;i++){
+      const [x,z]=road[i-1],[u,v]=road[i],dx=u-x,dz=v-z;
+      const section={x,z,dx,dz,inv:1/(dx*dx+dz*dz),width:road===highRoad?2.45:road===branch?1.7:1.26};
+      for(let a=Math.floor((Math.min(x,u)-7)/16);a<=Math.floor((Math.max(x,u)+7)/16);a++)
+        for(let b=Math.floor((Math.min(z,v)-7)/16);b<=Math.floor((Math.max(z,v)+7)/16);b++){
+          const key=a*100+b;
+          if(!roads.has(key))roads.set(key,[]);
+          roads.get(key)!.push(section);
+        }
+    }
+  }
+  const empty:Section[]=[];
   function path(x:number,z:number){
     const radius=Math.sqrt(x*x+(z-2)**2);
-    let d=Math.min(radius-5.3,Math.abs(radius-42+1.4*Math.sin(x*.18))-.96);
-    if(z>3)d=Math.min(d,Math.abs(x-2*Math.sin((z-3)*.17))-.86);
-    for(const g of trails)d=Math.min(d,Math.sqrt((x-g.x)**2+(z-g.z-1.6)**2)-2.5);
-    let best=1e6;
-    for(const {u,v,dx,dz,inv} of segments){
-      const t=T.MathUtils.clamp(((x-u)*dx+(z-v)*dz)*inv,0,1);
-      best=Math.min(best,(x-u-t*dx)**2+(z-v-t*dz)**2);
+    let d=Math.min(radius-5.3,Math.abs(radius-42+1.4*Math.sin(x*.18))-.96,
+      Math.sqrt((x-village.x)**2+(z-village.z)**2)-8,Math.sqrt((x-belfry.x)**2+(z-belfry.z)**2)-7);
+    if(radius<64)for(const g of trails)d=Math.min(d,Math.sqrt((x-g.x)**2+(z-g.z-1.6)**2)-2.5);
+    for(const g of roads.get(Math.floor(x/16)*100+Math.floor(z/16))??empty){
+      const a=x-g.x,b=z-g.z,t=T.MathUtils.clamp((a*g.dx+b*g.dz)*g.inv,0,1);
+      d=Math.min(d,Math.sqrt((a-t*g.dx)**2+(b-t*g.dz)**2)-g.width);
     }
-    d=Math.min(d,Math.sqrt(best)-1.3);
-    return d+0.18*Math.sin(x*3+z)+0.13*Math.cos(z*4);
+    return d+.18*Math.sin(x*3+z)+.13*Math.cos(z*4);
   }
-  const soil=canvas(1536,1536), pixels=soil.createImageData(1536,1536);
-  for(let i=0;i<1536*1536;i++){
-    const x=((i%1536)-768)/11,z=(Math.floor(i/1536)-768)/11;
+  const res=2048,scale=res/terrainSize;
+  const soil=canvas(res,res), pixels=soil.createImageData(res,res);
+  for(let i=0;i<res*res;i++){
+    const x=((i%res)-res/2)/scale,z=(Math.floor(i/res)-res/2)/scale;
     const n=range(16)+7*Math.cos(x*3+z)*Math.sin(z*4)+6*Math.sin(x*13+z*2)*Math.cos(z*9);
     const dirt=T.MathUtils.clamp(0.55-path(x,z)+range(.42),0,1);
     pixels.data.set([39+n+83*dirt,64+n+30*dirt,48+n+26*dirt,255],i*4);
   }
   soil.putImageData(pixels,0,0);
-  soil.translate(768,768);soil.scale(11,11);
-  for(let i=0;i<46000;i++){
+  soil.translate(res/2,res/2);soil.scale(scale,scale);
+  for(let i=0;i<110000;i++){
     soil.fillStyle=['#cf8b484a','#1a181982','#c0ab8155','#452b2099'][i%4];
-    soil.fillRect(range(66),range(66),rand()*.16,.05);
+    soil.fillRect(range(198),range(198),rand()*.16,.05);
   }
   function shade(x:number,z:number,r:number){
     const g=soil.createRadialGradient(x,z,0,x,z,r);
@@ -125,27 +139,28 @@ export function createForest() {
   function tree(x:number,z:number,h:number){
     trees.add(x,height(x,z),z,h);
     shade(x,z,2.4);
-    if(Math.hypot(x,z)<66)solids.push({x,z,radius:h*.056});
+    if(Math.hypot(x,z)<forestRadius+1)solids.push({x,z,radius:h*.056});
     // Preserve the established forest layout by consuming the old per-tree random sequence.
     for(let i=0;i<5;i++)rand();
   }
-  for(let i=0;i<230;i++){
-    const a=rand()*tau,r=65.2+rand()*7,x=Math.sin(a)*r,z=Math.cos(a)*r;
-    tree(x,z,6+rand()*7);
+  for(let i=0;i<580;i++){
+    const a=rand()*tau,r=forestRadius+.9+rand()*6;
+    tree(Math.sin(a)*r,Math.cos(a)*r,6+rand()*7);
   }
   for(const s of [-1,1]){
     tree(s*6,-8.8,8);tree(s*12.7,-1,9);tree(s*9,6.8,7.2);
-    for(let i=0;i<350;i++){
-      const tx=s*(2+rand()*62),tz=range(64);
-      if(Math.hypot(tx,tz)>64 || path(tx,tz)<2 || (Math.abs(tx)<4 && tz>0 && tz<13) ||
-        solids.some(o=>Math.hypot(tx-o.x,tz-o.z)<3) ||
-        trails.some(g=>Math.hypot(tx-g.x,tz-g.z)<5))continue;
-      tree(tx,tz,6+rand()*5);
-    }
   }
-  for(let i=0;i<30000;i++){
-    const x=range(66),z=range(66);
-    if(x*x+z*z>67*67)continue;
+  // Jittered cells guarantee spacing without a quadratic search.
+  for(let a=-36;a<=36;a++)for(let b=-36;b<=36;b++){
+    const x=a*5.45+range(1.48),z=b*5.45+range(1.48);
+    if(x*x+z*z>194*194||path(x,z)<1.9||Math.hypot(x-94,z+85)<21||
+       Math.hypot(x-124,z+110)<12||Math.hypot(x-111,z+86)<6||
+       (Math.abs(x)<16&&Math.abs(z)<12)||trails.some(g=>Math.hypot(x-g.x,z-g.z)<6))continue;
+    tree(x,z,6+rand()*5);
+  }
+  for(let i=0;i<92000;i++){
+    const x=range(198),z=range(198);
+    if(x*x+z*z>198*198||Math.hypot(x-94,z+85)<20)continue;
     const d=path(x,z);
     if(d<0){
       if(rand()<.18)add('stone',0x9b9383,x,.01,z,.3,.07,.23,range(3));
@@ -369,7 +384,15 @@ export function createForest() {
     });
     mesh.castShadow=geo!==shapes.grass&&!light;mesh.receiveShadow=true;mesh.computeBoundingSphere();patches.push(mesh);root.add(mesh);
   }
+  const hamlet=buildVillage(root,height,shade);
   const ground=new T.Mesh(geometry,new T.MeshStandardMaterial({map:texture(soil)}));
+  ground.material.onBeforeCompile=shader=>{
+    shader.uniforms.soilDetail={value:hamlet.grainMap};
+    shader.fragmentShader='uniform sampler2D soilDetail;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      diffuseColor.rgb*=.35+.78*texture2D(soilDetail,vMapUv*90.).r;
+    `);
+  };
   ground.receiveShadow=true;root.add(ground);
   const motes=new Float32Array(180*3);
   const attr=new T.BufferAttribute(motes,3);
@@ -383,6 +406,7 @@ export function createForest() {
       const dist=Math.hypot(sphere.center.x-px,sphere.center.z-pz);
       mesh.visible=dist<sphere.radius+(mesh.geometry===shapes.grass?23:42);
     }
+    hamlet.update(t,px,pz,dt);
     updateTrees(t,px,pz,camera,dt);
     fire.baseIntensity=25+Math.sin(t*13)*3+Math.sin(t*9)*3;
     ember.material.opacity=fire.baseIntensity/49;
@@ -399,7 +423,22 @@ export function createForest() {
     }
     attr.needsUpdate=true;
   }
-  return {root,solids,update,fire,height,dispose(){trees.dispose();mineral.dispose();ground.material.map?.dispose();}};
+  // Populate overlapping buckets once. Each actor only tests solids in its own cell.
+  const buckets=new Map<number,typeof solids>();
+  const noSolids:typeof solids=[];
+  for(const solid of solids){
+    const r=solid.radius+2.5;
+    for(let a=Math.floor((solid.x-r)/12);a<=Math.floor((solid.x+r)/12);a++)
+      for(let b=Math.floor((solid.z-r)/12);b<=Math.floor((solid.z+r)/12);b++){
+        const key=a*100+b;
+        if(!buckets.has(key))buckets.set(key,[]);
+        buckets.get(key)!.push(solid);
+      }
+  }
+  function nearby(x:number,z:number){
+    return buckets.get(Math.floor(x/12)*100+Math.floor(z/12))??noSolids;
+  }
+  return {root,hamlet,solids,nearby,update,fire,height,dispose(){hamlet.dispose();trees.dispose();mineral.dispose();ground.material.map?.dispose();}};
 }
 
 // Steps rise toward the rear wall, terminating in a dark stairwell or a daylight exit.

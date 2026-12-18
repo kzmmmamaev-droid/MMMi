@@ -1,4 +1,4 @@
-import {trails,forestRadius,hunt} from '../game/camp';
+import {highRoad,branch,bellPath,storySites,trails,forestRadius,hunt} from '../game/camp';
 import React, { useRef, useState } from 'react';
 import {
   Backpack, EyeOff, PawPrint, Gem,
@@ -200,6 +200,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             {hud.stealthRemaining>0&&<span className="mr-2">В тенях · {Math.ceil(hud.stealthRemaining)} с</span>}
             {hud.companionName&&<span>◆ {hud.companionName}</span>}
           </div>}
+          {forest&&hud.bellStage<5&&<div className="text-xs text-amber-300 pt-1">
+            {hud.bellStage===0?'Ольхово · золотая тропа ↗':hud.bellStage===4?
+              <>{hud.floorInfo.bossName} · {hud.floorInfo.bossHp}/{hud.floorInfo.bossMaxHp}</>:storySites[hud.bellStage].goal}
+          </div>}
           {hud.expedition!=='available'&&<div className="text-xs text-teal-200 pt-1">
             {hud.expedition==='return'?'Из глубин · к Радану':forest?'Из глубин · войдите в подземелье':'Из глубин · этаж '+hud.floorInfo.floor+'/3'}
           </div>}
@@ -291,7 +295,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 stroke="rgba(168, 162, 158, 0.28)"
                 strokeWidth="0.04"
               />
-              {forest && <circle cx="0" cy=".04" r=".65" fill="none" stroke="#997a55" strokeWidth=".018" strokeDasharray=".04 .04" />}
+              {forest && <circle cx="0" cy=".01" r=".215" fill="none" stroke="#997a55" strokeWidth=".018" strokeDasharray=".04 .04" />}
               {forest && trails.map(g=><polyline key={g.floor} fill="none"
                 points={g.road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}
                 stroke={'#'+g.color.toString(16)} strokeWidth=".031" strokeDasharray=".055 .03" />)}
@@ -368,11 +372,16 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   />
                 )
               )}
+              {forest&&[highRoad,branch,...(hud.bellStage>0?[bellPath]:[])].map((road,i)=>
+                <polyline key={'road'+i} fill="none" stroke={i?'#ffcd61':'#c3a683'} strokeWidth=".026"
+                  points={road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}/>)}
+              {forest&&hud.bellStage<4&&<circle cx={storySites[hud.bellStage].x/forestRadius} cy={storySites[hud.bellStage].z/forestRadius}
+                r=".056" fill="#ffca52" stroke="#382014" strokeWidth=".018"/>}
               {/* Player Indicator */}
               <circle
                 cx={hud.playerNormPos.x}
                 cy={hud.playerNormPos.z}
-                r={forest ? .058 : .095}
+                r={forest ? .036 : .095}
                 fill="#ffffff"
               />
             </svg>

@@ -1,3 +1,4 @@
+import {storyNotes,storySites,bellReward} from './game/camp';
 import {CampDialog} from './components/CampDialog';
 import type {Resident} from './game/camp';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,6 +20,7 @@ export default function App() {
   const [selectedClass, setSelectedClass] = useState<HeroClassId | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [floatingDamages, setFloatingDamages] = useState<FloatingDamageEvent[]>([]);
+  const page=hud?.storyPage??null;
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const [npc,setNpc]=useState<Resident>();
   const [manualPause, setManualPause] = useState(false);
@@ -87,8 +89,13 @@ export default function App() {
 
   // Pause engine when inventory, dialogue, or pause menu is open
   useEffect(() => {
-    engineRef.current?.setPaused(!!npc || inventoryOpen || manualPause);
-  }, [inventoryOpen, manualPause,npc]);
+    if(page!==null){
+      keysPressed.current.clear();
+      joyMove.current={x:0,y:0};
+      syncCombinedMovement();
+    }
+    engineRef.current?.setPaused(page!==null||!!npc || inventoryOpen || manualPause);
+  }, [inventoryOpen, manualPause,npc,page]);
 
   // Desktop keyboard bindings
   useEffect(() => {
@@ -100,6 +107,10 @@ export default function App() {
         return;
       }
 
+      if(page!==null){
+        if(!e.repeat&&['Escape','KeyE','Enter'].includes(e.code))engineRef.current?.closeStory();
+        return;
+      }
       if(npc){
         if(e.code==='Escape')setNpc(undefined);
         return;
@@ -187,7 +198,7 @@ export default function App() {
       window.removeEventListener('pointerup', onPointerUpGlobal);
       window.removeEventListener('blur', onBlur);
     };
-  }, [selectedClass, inventoryOpen, syncCombinedMovement,npc,interact,attack]);
+  }, [selectedClass, inventoryOpen, syncCombinedMovement,npc,interact,attack,page]);
 
   const handleJoystickMove = useCallback(
     (x: number, y: number) => {
@@ -215,6 +226,7 @@ export default function App() {
       <div
         ref={canvasMountRef}
         onPointerDown={(e) => {
+          if(engineRef.current?.clickClue(e.clientX,e.clientY))return;
           // Allow mouse click/hold on desktop canvas for cursor-aimed rapid casting & attacks
           if (
             e.pointerType === 'mouse' &&
@@ -230,6 +242,16 @@ export default function App() {
         className="w-full h-full"
       />
 
+      {page!==null&&<div className="absolute inset-0 z-[90] grid place-items-center bg-black/60 p-4">
+        <section role="dialog" aria-modal="true" className="max-w-md max-h-full overflow-auto bg-stone-950 border border-amber-700 rounded-xl p-5 shadow-2xl text-stone-200">
+          <div className="text-xs tracking-widest text-amber-400">ОЛЬХОВО · ПОСЛЕДНИЙ ЗВОН</div>
+          <h2 className="font-display text-xl text-amber-100 my-3">{storyNotes[page][0]}</h2>
+          <p className="leading-relaxed text-sm">{storyNotes[page][1]}</p>
+          <p className="border-t border-amber-900 pt-3 my-4 text-amber-300 text-sm">{page===3?
+            'Задание выполнено · +'+bellReward+' золота. Редкая вещь лежит у поверженного Звонаря.':storySites[page+1].goal}</p>
+          <button className="rounded-lg bg-amber-700 w-full py-3 font-bold" onClick={()=>engineRef.current?.closeStory()}>Продолжить</button>
+        </section>
+      </div>}
       {hud && (
         <GameHUD
           heroClass={selectedClass}

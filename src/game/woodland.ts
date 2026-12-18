@@ -1,21 +1,21 @@
 import * as T from 'three';
-import {camp,trails} from './camp';
+import {camp,trails,village,belfry,terrainSize} from './camp';
 
 const tau=Math.PI*2;
 const v=(x:number,y:number,z:number)=>new T.Vector3(x,y,z);
 const radial=(a:number,r:number,y:number)=>v(Math.cos(a)*r,y,Math.sin(a)*r);
 
 export function forestTerrain(){
-  const size=1536/11,n=136;
+  const size=terrainSize,n=224;
   const geometry=new T.PlaneGeometry(size,size,n,n).rotateX(-Math.PI/2);
   const pos=geometry.attributes.position;
   const heights=new Float32Array(pos.count);
-  const clearings=[camp,...trails];
+  const clearings=[camp,...trails,village,belfry];
   for(let i=0;i<pos.count;i++){
     const x=pos.getX(i),z=pos.getZ(i);
     let fade=1;
     for(const c of clearings){
-      const r=c===camp?8:6;
+      const r=c===village?24:c===belfry?13:c===camp?8:6;
       fade=Math.min(fade,T.MathUtils.smoothstep(Math.hypot(x-c.x,z-c.z),r,r+7));
     }
     const y=fade*(1.12*Math.sin(.165*x+.06*z)*Math.cos(.153*z)
