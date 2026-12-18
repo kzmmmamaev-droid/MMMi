@@ -1,18 +1,14 @@
 import React, { useState } from 'react';
-import { Flame, Map as MapIcon, Shield, Skull, Sparkles, Sword, Zap } from 'lucide-react';
+import { Flame, Shield, Skull, Sparkles, Sword, Zap } from 'lucide-react';
 import { HERO_CLASSES, HeroClassId } from '../game/types';
 
 interface TitleScreenProps {
-  customMapName?: string | null;
-  onOpenMapLoader: () => void;
   onStart: (heroClass: HeroClassId) => void;
 }
 
 const CLASS_ORDER: HeroClassId[] = ['warrior', 'rogue', 'mage', 'necromancer'];
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
-  customMapName,
-  onOpenMapLoader,
   onStart,
 }) => {
   const [selected, setSelected] = useState<HeroClassId>('warrior');
@@ -162,29 +158,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 pt-3 border-t border-stone-800/80">
               <div className="text-xs text-stone-400 leading-relaxed">
                 Сенсорное управление: джойстик слева, навыки справа.
-                <br className="hidden sm:block" /> На ПК: WASD — движение, Пробел / ЛКМ — удар, 1–4 — навыки, M — карта.
+                <br className="hidden sm:block" /> На ПК: WASD — движение, Пробел / ЛКМ — удар, 1–4 — навыки, E — взаимодействие.
               </div>
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={onOpenMapLoader}
-                  className={`px-4 py-3.5 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap min-h-[48px] ${
-                    customMapName
-                      ? 'bg-[#1c1623] border-amber-500/70 text-amber-300 hover:border-amber-400'
-                      : 'bg-[#120f17] border-stone-700 text-stone-200 hover:border-stone-500'
-                  }`}
-                >
-                  <MapIcon className="w-4 h-4 shrink-0" />
-                  <span className="truncate max-w-[180px]">
-                    {customMapName ? `Карта: ${customMapName}` : 'Своя 3D-карта'}
-                  </span>
-                </button>
                 <button
                   type="button"
                   onClick={enterWorld}
                   className="px-7 py-3.5 rounded-xl bg-red-700 hover:bg-red-600 active:scale-[0.98] text-white font-display font-bold text-base tracking-wide transition-all shadow-lg shadow-red-950/50 whitespace-nowrap shrink-0 min-h-[48px]"
                 >
-                  {customMapName ? 'Войти в подземелье' : 'Войти в Мрачный лес'}
+                  Войти в Мрачный лес
                 </button>
               </div>
             </div>

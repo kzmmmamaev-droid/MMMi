@@ -8,7 +8,6 @@ import {
   FlaskConical,
   Hand,
   Hammer,
-  Map as MapIcon,
   Pause,
   Play,
   Shield,
@@ -36,7 +35,6 @@ interface GameHUDProps {
   onPickup: () => void;
   onDescend: () => void;
   onToggleInventory: () => void;
-  onToggleMapLoader: () => void;
   onToggleCamera: () => void;
   onToggleMute: () => void;
   onTogglePause: () => void;
@@ -55,7 +53,6 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onPickup,
   onDescend,
   onToggleInventory,
-  onToggleMapLoader,
   onToggleCamera,
   onToggleMute,
   onTogglePause,
@@ -234,20 +231,6 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     : hud.inventory.length}
                 </span>
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleMapLoader}
-              title="Загрузить карту и окружение (M)"
-              className={`min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center transition-colors ${
-                hud.customMapName
-                  ? 'border-amber-500/80 text-amber-300'
-                  : 'border-stone-700/70 text-stone-200 hover:border-amber-500/70'
-              }`}
-              style={{ backgroundColor: 'rgba(14, 11, 18, 0.88)' }}
-            >
-              <MapIcon className="w-5 h-5" />
             </button>
 
             <button

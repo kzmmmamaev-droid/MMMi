@@ -4,20 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DeathOverlay } from './components/DeathOverlay';
 import { GameHUD } from './components/GameHUD';
 import { InventoryModal } from './components/InventoryModal';
-import { MapLoaderModal } from './components/MapLoaderModal';
 import { TitleScreen } from './components/TitleScreen';
 import { DungeonEngine } from './game/DungeonEngine';
-import { ENVIRONMENT_PRESETS } from './game/mapLoader';
-import {
-  clearDefaultMapRecord,
-  loadDefaultMapRecord,
-  saveDefaultMapRecord,
-} from './game/mapStorage';
 import { soundEngine } from './game/sound';
 import {
-  CustomMapConfig,
-  CustomMapMetrics,
-  EnvironmentPresetId,
   FloatingDamageEvent,
   HeroAttributes,
   HeroClassId,
@@ -30,62 +20,14 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [floatingDamages, setFloatingDamages] = useState<FloatingDamageEvent[]>([]);
   const [inventoryOpen, setInventoryOpen] = useState(false);
-  const [mapModalOpen, setMapModalOpen] = useState(false);
   const [npc,setNpc]=useState<Resident>();
   const [manualPause, setManualPause] = useState(false);
   const [muted, setMuted] = useState(false);
-
-  const [customMapConfig, setCustomMapConfig] = useState<CustomMapConfig | null>(null);
-  const [customMapMetrics, setCustomMapMetrics] = useState<CustomMapMetrics | null>(null);
-  const [envPreset, setEnvPreset] = useState<EnvironmentPresetId>('crypt');
-  const [fogDensity, setFogDensity] = useState(ENVIRONMENT_PRESETS.crypt.defaultFog);
-  const [exposure, setExposure] = useState(ENVIRONMENT_PRESETS.crypt.defaultExposure);
 
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<DungeonEngine | null>(null);
   const keysPressed = useRef<Set<string>>(new Set());
   const joyMove = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const initialMapRef = useRef<CustomMapConfig | null>(null);
-
-  initialMapRef.current = customMapConfig ?? {
-    id: 'env_only',
-    name: '',
-    sourceType: 'url',
-    url: '',
-    format: 'glb',
-    autoFit: true,
-    scale: 1,
-    offsetY: 0,
-    rotationDeg: 0,
-    collisionMode: 'auto',
-    envPreset,
-    fogDensity,
-    exposure,
-  };
-
-  // Restore user's saved standard map from IndexedDB on startup
-  useEffect(() => {
-    let cancelled = false;
-    void loadDefaultMapRecord().then(async (restored) => {
-      if (cancelled || !restored) return;
-      const { config } = restored;
-      setCustomMapConfig(config);
-      setEnvPreset(config.envPreset);
-      setFogDensity(config.fogDensity);
-      setExposure(config.exposure);
-      if (engineRef.current && config.url) {
-        try {
-          const metrics = await engineRef.current.loadCustomMap(config);
-          if (!cancelled) setCustomMapMetrics(metrics);
-        } catch (err) {
-          console.warn('Failed to restore saved custom map into engine:', err);
-        }
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const syncCombinedMovement = useCallback(() => {
     const keys = keysPressed.current;
@@ -118,8 +60,7 @@ export default function App() {
             setFloatingDamages((prev) => prev.filter((item) => item.id !== evt.id));
           }, 860);
         },
-      },
-      initialMapRef.current
+      }
     );
     engineRef.current = engine;
 
@@ -140,10 +81,10 @@ export default function App() {
     setNpc(resident);
   },[syncCombinedMovement]);
 
-  // Pause engine when Inventory, Map loader, or Pause menu is open
+  // Pause engine when inventory, dialogue, or pause menu is open
   useEffect(() => {
-    engineRef.current?.setPaused(!!npc || inventoryOpen || mapModalOpen || manualPause);
-  }, [inventoryOpen, mapModalOpen, manualPause,npc]);
+    engineRef.current?.setPaused(!!npc || inventoryOpen || manualPause);
+  }, [inventoryOpen, manualPause,npc]);
 
   // Desktop keyboard bindings
   useEffect(() => {
@@ -152,7 +93,6 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
-        if (e.code === 'Escape' && mapModalOpen) setMapModalOpen(false);
         return;
       }
 
@@ -197,16 +137,10 @@ export default function App() {
         case 'KeyI':
         case 'Tab':
           e.preventDefault();
-          setMapModalOpen(false);
           setInventoryOpen((v) => !v);
           break;
-        case 'KeyM':
-          setInventoryOpen(false);
-          setMapModalOpen((v) => !v);
-          break;
         case 'Escape':
-          if (mapModalOpen) setMapModalOpen(false);
-          else if (inventoryOpen) setInventoryOpen(false);
+          if (inventoryOpen) setInventoryOpen(false);
           else setManualPause((v) => !v);
           break;
       }
@@ -249,7 +183,7 @@ export default function App() {
       window.removeEventListener('pointerup', onPointerUpGlobal);
       window.removeEventListener('blur', onBlur);
     };
-  }, [selectedClass, inventoryOpen, mapModalOpen, syncCombinedMovement,npc,interact]);
+  }, [selectedClass, inventoryOpen, syncCombinedMovement,npc,interact]);
 
   const handleJoystickMove = useCallback(
     (x: number, y: number) => {
@@ -267,149 +201,8 @@ export default function App() {
     });
   }, []);
 
-  const handleLoadMap = useCallback(
-    async (nextConfig: CustomMapConfig, fileBlob?: Blob) => {
-      if (engineRef.current) {
-        const metrics = await engineRef.current.loadCustomMap(nextConfig);
-        setCustomMapMetrics(metrics);
-      } else {
-        setCustomMapMetrics(null);
-      }
-      if (customMapConfig?.sourceType === 'file' && customMapConfig.url !== nextConfig.url) {
-        URL.revokeObjectURL(customMapConfig.url);
-      }
-      setCustomMapConfig(nextConfig);
-      void saveDefaultMapRecord(nextConfig, fileBlob);
-    },
-    [customMapConfig]
-  );
-
-  const handleUpdateTransform = useCallback(
-    (
-      patch: Partial<
-        Pick<CustomMapConfig, 'autoFit' | 'scale' | 'offsetY' | 'rotationDeg' | 'collisionMode'>
-      >
-    ) => {
-      setCustomMapConfig((prev) => {
-        if (!prev) return prev;
-        const updated = { ...prev, ...patch };
-        void saveDefaultMapRecord(updated);
-        return updated;
-      });
-      if (engineRef.current) {
-        const metrics = engineRef.current.updateCustomMapTransform(patch);
-        if (metrics) setCustomMapMetrics(metrics);
-      }
-    },
-    []
-  );
-
-  const handleUpdateEnvironment = useCallback(
-    (preset: EnvironmentPresetId, fog: number, exp: number) => {
-      setEnvPreset(preset);
-      setFogDensity(fog);
-      setExposure(exp);
-      setCustomMapConfig((prev) => {
-        if (!prev) return prev;
-        const updated = { ...prev, envPreset: preset, fogDensity: fog, exposure: exp };
-        void saveDefaultMapRecord(updated);
-        return updated;
-      });
-      engineRef.current?.setEnvironmentSettings(preset, fog, exp);
-    },
-    []
-  );
-
-  const handleLoadEnvMap = useCallback(
-    async (url: string, name: string, ext: 'hdr' | 'exr', fileBlob?: Blob) => {
-      if (engineRef.current) {
-        await engineRef.current.loadCustomEnvMap(url, ext);
-      }
-      setCustomMapConfig((prev) => {
-        const next: CustomMapConfig = prev
-          ? { ...prev, envMapUrl: url, envMapName: name, envMapExt: ext }
-          : {
-              id: 'env_hdr',
-              name: 'Стандартная карта',
-              sourceType: 'url',
-              url: '',
-              format: 'glb',
-              autoFit: true,
-              scale: 1,
-              offsetY: 0,
-              rotationDeg: 0,
-              collisionMode: 'auto',
-              envPreset,
-              fogDensity,
-              exposure,
-              envMapUrl: url,
-              envMapName: name,
-              envMapExt: ext,
-            };
-        void saveDefaultMapRecord(next, undefined, fileBlob);
-        return next;
-      });
-    },
-    [envPreset, fogDensity, exposure]
-  );
-
-  const handleClearEnvMap = useCallback(() => {
-    engineRef.current?.clearCustomEnvMap();
-    setCustomMapConfig((prev) => {
-      if (!prev) return null;
-      if (prev.envMapUrl?.startsWith('blob:')) URL.revokeObjectURL(prev.envMapUrl);
-      if (!prev.url) {
-        void clearDefaultMapRecord();
-        return null;
-      }
-      const next = {
-        ...prev,
-        envMapUrl: undefined,
-        envMapName: undefined,
-        envMapExt: undefined,
-      };
-      void saveDefaultMapRecord(next);
-      return next;
-    });
-  }, []);
-
-  const handleResetMap = useCallback(() => {
-    if (customMapConfig?.sourceType === 'file' && customMapConfig.url) {
-      URL.revokeObjectURL(customMapConfig.url);
-    }
-    setCustomMapConfig(null);
-    setCustomMapMetrics(null);
-    void clearDefaultMapRecord();
-    engineRef.current?.clearCustomMap();
-  }, [customMapConfig]);
-
   if (!selectedClass) {
-    return (
-      <>
-        <TitleScreen
-          customMapName={customMapConfig?.url ? customMapConfig.name : null}
-          onOpenMapLoader={() => setMapModalOpen(true)}
-          onStart={(cls) => setSelectedClass(cls)}
-        />
-        {mapModalOpen && (
-          <MapLoaderModal
-            inGame={false}
-            config={customMapConfig}
-            metrics={customMapMetrics}
-            envPreset={envPreset}
-            fogDensity={fogDensity}
-            exposure={exposure}
-            onClose={() => setMapModalOpen(false)}
-            onLoadMap={handleLoadMap}
-            onUpdateTransform={handleUpdateTransform}
-            onUpdateEnvironment={handleUpdateEnvironment}
-            onLoadEnvMap={handleLoadEnvMap}
-            onClearEnvMap={handleClearEnvMap}
-            onResetMap={handleResetMap}
-          />
-        )}
-      </>
-    );
+    return <TitleScreen onStart={setSelectedClass} />;
   }
 
   return (
@@ -423,7 +216,6 @@ export default function App() {
             e.pointerType === 'mouse' &&
             e.button === 0 &&
             !inventoryOpen &&
-            !mapModalOpen &&
             !manualPause
           ) {
             engineRef.current?.setCursorAim(e.clientX, e.clientY, true);
@@ -447,14 +239,7 @@ export default function App() {
           onPotion={() => engineRef.current?.usePotion()}
           onPickup={interact}
           onDescend={() => engineRef.current?.descendNextFloor()}
-          onToggleInventory={() => {
-            setMapModalOpen(false);
-            setInventoryOpen((v) => !v);
-          }}
-          onToggleMapLoader={() => {
-            setInventoryOpen(false);
-            setMapModalOpen((v) => !v);
-          }}
+          onToggleInventory={() => setInventoryOpen((v) => !v)}
           onToggleCamera={() =>
             engineRef.current?.setCameraMode(
               hud.cameraMode === 'third_person' ? 'isometric' : 'third_person'
@@ -479,26 +264,7 @@ export default function App() {
         />
       )}
 
-      {mapModalOpen && (
-        <MapLoaderModal
-          inGame={true}
-          config={customMapConfig}
-          metrics={customMapMetrics}
-          envPreset={envPreset}
-          fogDensity={fogDensity}
-          exposure={exposure}
-          onClose={() => setMapModalOpen(false)}
-          onLoadMap={handleLoadMap}
-          onUpdateTransform={handleUpdateTransform}
-          onUpdateEnvironment={handleUpdateEnvironment}
-          onLoadEnvMap={handleLoadEnvMap}
-          onClearEnvMap={handleClearEnvMap}
-          onResetMap={handleResetMap}
-          onRecenterHero={() => engineRef.current?.recenterHeroOnMap()}
-        />
-      )}
-
-      {hud && (hud.isDead || (manualPause && !inventoryOpen && !mapModalOpen)) && (
+      {hud && (hud.isDead || (manualPause && !inventoryOpen)) && (
         <DeathOverlay
           hud={hud}
           isPauseOnly={!hud.isDead && manualPause}
