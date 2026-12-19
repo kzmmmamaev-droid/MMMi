@@ -259,6 +259,7 @@ export function woodland(root:T.Group){
       changing=false;lastX=px;lastZ=pz;previousCamera.copy(camera);
       const blend=snap?1:1-Math.exp(-9*dt);
       const distance=Math.hypot(camera.x-px,camera.z-pz)||1;
+      const drawRadius=44+Math.min(45,Math.max(0,Math.hypot(distance,camera.y)-24));
       const viewX=(camera.x-px)/distance,viewZ=(camera.z-pz)/distance;
       if(Math.hypot(viewX-sortX,viewZ-sortZ)>.075){
         for(const trees of groups)trees.sort((a,b)=>(a.x-b.x)*viewX+(a.z-b.z)*viewZ);
@@ -276,7 +277,7 @@ export function woodland(root:T.Group){
         for(const item of items){
           const x=item.x-px,z=item.z-pz,d2=x*x+z*z;
           const dx=Math.abs(x*viewZ-z*viewX),dz=x*viewX+z*viewZ;
-          if(d2>44*44||dz>distance+5)continue;
+          if(d2>drawRadius*drawRadius||dz>distance+5)continue;
           const front=T.MathUtils.smoothstep(dz,-2.5,-.35);
           const crownWidth=4.8+3.6*T.MathUtils.smoothstep(dz,0,6);
           item.wood=approach(item.wood,1-.82*front*(1-T.MathUtils.smoothstep(dx,2.4,4.6)));

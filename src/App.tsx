@@ -30,6 +30,7 @@ export default function App() {
   const engineRef = useRef<DungeonEngine | null>(null);
   const keysPressed = useRef<Set<string>>(new Set());
   const cameraDrag = useRef<{id:number;x:number;y:number;startX:number;startY:number;moved:boolean;touch:boolean}|null>(null);
+  const cameraTouches = useRef(new Map<number,{x:number;y:number}>());
   const joyMove = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const syncCombinedMovement = useCallback(() => {
@@ -66,8 +67,18 @@ export default function App() {
       }
     );
     engineRef.current = engine;
+    const mount=canvasMountRef.current;
+    const onWheel=(e:WheelEvent)=>{
+      e.preventDefault();
+      const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?mount.clientHeight:1);
+      engine.zoomCamera(Math.exp(Math.max(-300,Math.min(300,delta))*.0018));
+    };
+    mount.addEventListener('wheel',onWheel,{passive:false});
 
     return () => {
+      mount.removeEventListener('wheel',onWheel);
+      cameraDrag.current=null;
+      cameraTouches.current.clear();
       engine.dispose();
       engineRef.current = null;
       setHud(null);
@@ -182,6 +193,7 @@ export default function App() {
 
     const onBlur = () => {
       cameraDrag.current=null;
+      cameraTouches.current.clear();
       keysPressed.current.clear();
       joyMove.current = { x: 0, y: 0 };
       engineRef.current?.setAttackHeld(false);
@@ -218,6 +230,23 @@ export default function App() {
     });
   }, []);
 
+  const finishCameraPointer=(id:number,allowTap=false,x=0,y=0)=>{
+    const touches=cameraTouches.current,drag=cameraDrag.current;
+    if(touches.delete(id)){
+      if(touches.size===1){
+        const [remaining,point]=touches.entries().next().value!;
+        // Continue one-finger orbit smoothly, but never treat a pinch as a tap.
+        cameraDrag.current={id:remaining,x:point.x,y:point.y,startX:point.x,startY:point.y,moved:true,touch:true};
+      }else{
+        cameraDrag.current=null;
+        if(allowTap&&drag?.id===id&&!drag.moved)engineRef.current?.clickClue(x,y);
+      }
+      return true;
+    }
+    if(drag?.id===id){cameraDrag.current=null;return true;}
+    return false;
+  };
+
   if (!selectedClass) {
     return <TitleScreen onStart={setSelectedClass} />;
   }
@@ -230,9 +259,22 @@ export default function App() {
         onContextMenu={e=>e.preventDefault()}
         onPointerDown={(e) => {
           if(inventoryOpen || manualPause || npc || page!==null)return;
-          if(e.pointerType!=='mouse'||e.button===2){
+          if(e.pointerType!=='mouse'){
+            const touches=cameraTouches.current;
+            if(touches.size>=2 || (cameraDrag.current&&!cameraDrag.current.touch))return;
+            touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+            if(touches.size===1){
+              cameraDrag.current={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,touch:true};
+            }else if(cameraDrag.current){
+              cameraDrag.current.moved=true;
+            }
+            e.currentTarget.setPointerCapture(e.pointerId);
+            e.preventDefault();
+            return;
+          }
+          if(e.button===2){
             if(cameraDrag.current)return;
-            cameraDrag.current={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,touch:e.pointerType!=='mouse'};
+            cameraDrag.current={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,touch:false};
             e.currentTarget.setPointerCapture(e.pointerId);
             e.preventDefault();
             return;
@@ -243,6 +285,19 @@ export default function App() {
           attack(true,true);
         }}
         onPointerMove={e=>{
+          const touches=cameraTouches.current;
+          if(touches.has(e.pointerId)){
+            if(touches.size===2){
+              const [a,b]=touches.values();
+              const previous=Math.hypot(a.x-b.x,a.y-b.y);
+              touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+              const [c,d]=touches.values();
+              const current=Math.hypot(c.x-d.x,c.y-d.y);
+              if(previous>8&&current>8)engineRef.current?.zoomCamera(previous/current);
+              return;
+            }
+            touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+          }
           const drag=cameraDrag.current;
           if(!drag||drag.id!==e.pointerId)return;
           if(!drag.moved && Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<5)return;
@@ -251,16 +306,11 @@ export default function App() {
           drag.x=e.clientX;drag.y=e.clientY;
         }}
         onPointerUp={e=>{
-          const drag=cameraDrag.current;
-          if(drag?.id===e.pointerId){
-            cameraDrag.current=null;
-            if(drag.touch&&!drag.moved)engineRef.current?.clickClue(e.clientX,e.clientY);
-            return;
-          }
+          if(finishCameraPointer(e.pointerId,true,e.clientX,e.clientY))return;
           if(e.pointerType==='mouse'&&e.button===0)engineRef.current?.setAttackHeld(false);
         }}
-        onPointerCancel={e=>{if(cameraDrag.current?.id===e.pointerId)cameraDrag.current=null;else if(e.pointerType==='mouse')engineRef.current?.setAttackHeld(false);}}
-        onLostPointerCapture={e=>{if(cameraDrag.current?.id===e.pointerId)cameraDrag.current=null;}}
+        onPointerCancel={e=>{if(!finishCameraPointer(e.pointerId)&&e.pointerType==='mouse')engineRef.current?.setAttackHeld(false);}}
+        onLostPointerCapture={e=>{finishCameraPointer(e.pointerId);}}
         className="w-full h-full touch-none"
       />
 

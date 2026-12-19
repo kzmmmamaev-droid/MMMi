@@ -250,8 +250,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               onClick={onToggleCamera}
               title={
                 hud.cameraMode === 'third_person'
-                  ? 'Камера: От третьего лица (ПКМ или свайп — вращение)'
-                  : 'Камера: Изометрия (ПКМ или свайп — вращение)'
+                  ? 'Камера: От третьего лица (ПКМ/свайп — вращение, колёсико/два пальца — масштаб)'
+                  : 'Камера: Изометрия (ПКМ/свайп — вращение, колёсико/два пальца — масштаб)'
               }
               className="min-w-[44px] min-h-[44px] rounded-xl border border-stone-700/70 flex items-center justify-center text-stone-200 hover:border-amber-500/70 transition-colors"
               style={{ backgroundColor: 'rgba(14, 11, 18, 0.88)' }}

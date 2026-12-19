@@ -521,6 +521,9 @@ export class DungeonEngine {
   private cameraAzimuth = 0;
   private cameraOrbit = 0;
   private cameraTilt = 0;
+  private cameraZoom = 1;
+  private cameraZoomVisual = 1;
+  private cameraFogBase = ENVIRONMENT_PRESETS.crypt.defaultFog;
   private camPos = new THREE.Vector3(0, 10, 40);
   private camLook = new THREE.Vector3(0, 1.2, 28);
   private shakeTimer = 0;
@@ -622,7 +625,8 @@ export class DungeonEngine {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(cryptPreset.bgHex);
-    this.scene.fog = new THREE.FogExp2(cryptPreset.bgHex, cryptPreset.defaultFog);
+    this.cameraFogBase=cryptPreset.defaultFog;
+    this.scene.fog = new THREE.FogExp2(cryptPreset.bgHex, this.cameraFogBase);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.defaultEnvTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -865,7 +869,7 @@ export class DungeonEngine {
         this.forest = createForest();
         this.scene.add(this.forest.root);
       }
-      this.savedLight = {fog:(this.scene.fog as THREE.FogExp2).density,exposure:this.renderer.toneMappingExposure};
+      this.savedLight = {fog:this.cameraFogBase,exposure:this.renderer.toneMappingExposure};
       this.forest.root.visible = true;
       this.torchSpots.push(this.forest.fire);
       this.obstacles = [...this.forest.solids];
@@ -873,7 +877,8 @@ export class DungeonEngine {
       this.forest.hamlet.setStage(this.bellStage);
       this.totalFloorEnemies = 0;
       this.scene.background = new THREE.Color(0x243d48);
-      this.scene.fog = new THREE.FogExp2(0x254655,.029);
+      this.cameraFogBase=.029;
+      this.scene.fog = new THREE.FogExp2(0x254655,this.cameraFogBase);
       this.hemiLight.color.setHex(0xbde2ff);
       this.hemiLight.groundColor.setHex(0x58412b);
       this.hemiLight.intensity = .83;
@@ -1739,6 +1744,11 @@ export class DungeonEngine {
     this.cameraTilt = THREE.MathUtils.clamp(this.cameraTilt + dy * .0035, -.28, .32);
   }
 
+  public zoomCamera(multiplier: number): void {
+    if (this.isPaused || this.isDead || !Number.isFinite(multiplier) || multiplier <= 0) return;
+    this.cameraZoom = THREE.MathUtils.clamp(this.cameraZoom * multiplier, .45, 3);
+  }
+
   private movementInWorld(x: number, z: number) {
     // Use the rendered camera direction, including orbit smoothing.
     const dx = this.camPos.x - this.camLook.x, dz = this.camPos.z - this.camLook.z;
@@ -1949,7 +1959,8 @@ export class DungeonEngine {
 
     const spec = ENVIRONMENT_PRESETS[presetId];
     this.scene.background = new THREE.Color(spec.bgHex);
-    this.scene.fog = new THREE.FogExp2(spec.bgHex, Math.max(0, fogDensity));
+    this.cameraFogBase=Math.max(0,fogDensity);
+    this.scene.fog = new THREE.FogExp2(spec.bgHex, this.cameraFogBase);
     this.scene.environmentIntensity =
       presetId === 'crypt' ? 0.28 : presetId === 'ashen_day' ? 1.0 : 0.52;
     this.hemiLight.color.setHex(spec.hemiSky);
@@ -4986,11 +4997,15 @@ export class DungeonEngine {
     const playerY = this.getGroundY(this.playerX, this.playerZ);
     this.cameraOrbit = dt>=.9 ? this.cameraAzimuth : THREE.MathUtils.damp(this.cameraOrbit,this.cameraAzimuth,17,dt);
     const sin=Math.sin(this.cameraOrbit), cos=Math.cos(this.cameraOrbit);
-    const radius=Math.hypot(targetOffsetY-1.15,targetOffsetZ);
+    this.cameraZoomVisual=dt>=.9?this.cameraZoom:THREE.MathUtils.damp(this.cameraZoomVisual,this.cameraZoom,7.5,dt);
+    if(this.scene.fog instanceof THREE.FogExp2){
+      this.scene.fog.density=this.cameraFogBase/Math.max(1,this.cameraZoomVisual);
+    }
+    const radius=Math.hypot(targetOffsetY-1.15,targetOffsetZ)*this.cameraZoom;
     const tilt=THREE.MathUtils.clamp(Math.atan2(targetOffsetY-1.15,targetOffsetZ)+this.cameraTilt,.24,1.18);
     const horizontal=radius*Math.cos(tilt), vertical=radius*Math.sin(tilt);
     _v1.set(this.playerX+sin*horizontal,playerY+1.15+vertical,this.playerZ+cos*horizontal);
-    const lead=!this.floor ? 4.5 : this.cameraMode === 'third_person' ? 1.8 : 0;
+    const lead=(!this.floor ? 4.5 : this.cameraMode === 'third_person' ? 1.8 : 0)*this.cameraZoom;
     _v2.set(this.playerX-sin*lead,playerY+1.15,this.playerZ-cos*lead);
 
     if (dt >= 0.9) {
