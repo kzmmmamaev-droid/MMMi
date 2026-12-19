@@ -1,4 +1,4 @@
-import { camp, village, belfry, trails, forestRadius } from './camp';
+import { camp, village, belfry, templeClearingRadius, trails, forestRadius } from './camp';
 import type { EnemySpawnSpec } from './dungeonLayouts';
 import type { EnemyKind } from './models';
 
@@ -11,7 +11,7 @@ export function forestSheltered(x:number,z:number,padding=0):boolean {
 export function forestSpawnAllowed(x:number,z:number,padding=0):boolean {
   return Math.hypot(x,z)<forestRadius-3-padding &&
     !forestSheltered(x,z,padding) &&
-    Math.hypot(x-belfry.x,z-belfry.z)>12+padding;
+    Math.hypot(x-belfry.x,z-belfry.z)>templeClearingRadius+padding;
 }
 
 // Distance to the nearest sanctuary, measured from its protected boundary.

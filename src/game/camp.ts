@@ -34,11 +34,15 @@ export const trails = [
 export const terrainSize=forestRadius*2+30;
 export const highRoad=[[0,193],[-9,158],[4,124],[1,87],[-6,63],[2,43],[-2,27],[0,2],[12,-7],[23,-21],[29,-40],[26,-57],[13,-80],[20,-110],[8,-140],[14,-164],[4,-193]];
 export const branch=[[29,-40],[47,-48],[63,-66],[76,-73],[77,-83],[91,-85]];
-export const bellPath=[[94,-85],[111,-86],[120,-95],[124,-110]];
 export const village={x:94,z:-85};
 export const belfry={x:124,z:-110};
 // The interaction is in the open courtyard, outside the temple footprint.
-export const templeEntrance={x:belfry.x,z:belfry.z+7};
+export const templeScale=3;
+export const templeHalfWidth=3.60*templeScale;
+export const templeHalfDepth=5.50*templeScale;
+export const templeClearingRadius=26;
+export const templeEntrance={x:belfry.x,z:belfry.z+templeHalfDepth+2};
+export const bellPath=[[94,-85],[111,-86],[120,-90],[templeEntrance.x,templeEntrance.z]];
 export const villageName='Рейвенвуд';
 export const storyTitle='Долг Рейвенвуда';
 export const storyBossName='Сборщик долга';

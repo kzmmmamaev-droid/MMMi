@@ -1,10 +1,10 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { belfry } from './camp';
+import { belfry, templeScale, templeHalfWidth, templeHalfDepth } from './camp';
 
 // The imported model has no UVs. Project in model metres after applying the
 // exporter transforms, so adjacent faces share the same masonry courses.
-export const templeFootprint = { minX: belfry.x-3.60, maxX: belfry.x+3.60, minZ: belfry.z-5.50, maxZ: belfry.z+5.50 };
+export const templeFootprint = { minX: belfry.x-templeHalfWidth, maxX: belfry.x+templeHalfWidth, minZ: belfry.z-templeHalfDepth, maxZ: belfry.z+templeHalfDepth };
 
 function surfaceTiles(roof: boolean) {
   const size=256, color=new Uint8Array(size*size*4), relief=new Uint8Array(color.length);
@@ -157,8 +157,8 @@ export function textureTemple(model:T.Object3D) {
       }
       for(let j=i;j<i+3;j++){
         q.fromBufferAttribute(p,j);
-        uv[j*2]=q.dot(u)/(isRoof?1.8:2.4);
-        uv[j*2+1]=q.dot(v)/(isRoof?2.16:1.6);
+        uv[j*2]=q.dot(u)*templeScale/(isRoof?1.8:2.4);
+        uv[j*2+1]=q.dot(v)*templeScale/(isRoof?2.16:1.6);
       }
     }
     if(last>=0)geo.addGroup(start,p.count-start,last);
@@ -187,7 +187,7 @@ export function textureTemple(model:T.Object3D) {
 
 export function buildTemple(parent:T.Group,height:(x:number,z:number)=>number){
   const anchor=new T.Group();
-  anchor.position.set(belfry.x,height(belfry.x,belfry.z),belfry.z);parent.add(anchor);
+  anchor.position.set(belfry.x,height(belfry.x,belfry.z),belfry.z);anchor.scale.setScalar(templeScale);parent.add(anchor);
   let disposed=false, temple:ReturnType<typeof textureTemple>|undefined;
   new GLTFLoader().load('./assets/temple.glb',gltf=>{
     if(!disposed){

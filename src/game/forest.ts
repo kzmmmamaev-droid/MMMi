@@ -2,7 +2,7 @@ import {forestTerrain,woodland} from './woodland';
 import * as T from 'three';
 
 import {buildVillage} from './village';
-import {highRoad,branch,bellPath,terrainSize,village,belfry,camp,forestRadius,residents,trails} from './camp';
+import {highRoad,branch,bellPath,terrainSize,village,belfry,templeClearingRadius,camp,forestRadius,residents,trails} from './camp';
 const tau = Math.PI * 2;
 const V = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
 
@@ -39,7 +39,7 @@ export function createForest() {
   function path(x:number,z:number){
     const radius=Math.sqrt(x*x+(z-2)**2);
     let d=Math.min(radius-5.3,Math.abs(radius-42+1.4*Math.sin(x*.18))-.96,
-      Math.sqrt((x-village.x)**2+(z-village.z)**2)-8,Math.sqrt((x-belfry.x)**2+(z-belfry.z)**2)-7);
+      Math.sqrt((x-village.x)**2+(z-village.z)**2)-8,Math.sqrt((x-belfry.x)**2+(z-belfry.z)**2)-(templeClearingRadius-4));
     if(radius<64)for(const g of trails)d=Math.min(d,Math.sqrt((x-g.x)**2+(z-g.z-1.6)**2)-2.5);
     for(const g of roads.get(Math.floor(x/16)*100+Math.floor(z/16))??empty){
       const a=x-g.x,b=z-g.z,t=T.MathUtils.clamp((a*g.dx+b*g.dz)*g.inv,0,1);
@@ -150,7 +150,7 @@ export function createForest() {
   for(let a=-36;a<=36;a++)for(let b=-36;b<=36;b++){
     const x=a*5.45+range(1.48),z=b*5.45+range(1.48);
     if(x*x+z*z>194*194||path(x,z)<1.9||Math.hypot(x-94,z+85)<21||
-       Math.hypot(x-124,z+110)<12||Math.hypot(x-111,z+86)<6||
+       Math.hypot(x-belfry.x,z-belfry.z)<templeClearingRadius||Math.hypot(x-111,z+86)<6||
        (Math.abs(x)<16&&Math.abs(z)<12)||trails.some(g=>Math.hypot(x-g.x,z-g.z)<6))continue;
     tree(x,z,6+rand()*5,(a&1)===0&&(b&1)===0);
   }
