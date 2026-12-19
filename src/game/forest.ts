@@ -129,11 +129,13 @@ export function createForest() {
     const m=a.clone().lerp(b,.5);
     add('log',tint,m.x,m.y,m.z,w,a.distanceTo(b),w,0,0,false,b.clone().sub(a));
   }
-  function tree(x:number,z:number,h:number){
-    trees.add(x,height(x,z),z,h);
-    shade(x,z,2.4);
-    if(Math.hypot(x,z)<forestRadius+1)solids.push({x,z,radius:h*.056});
-    // Preserve the established forest layout by consuming the old per-tree random sequence.
+  function tree(x:number,z:number,h:number,plant=true){
+    if(plant){
+      trees.add(x,height(x,z),z,h);
+      shade(x,z,2.4);
+      if(Math.hypot(x,z)<forestRadius+1)solids.push({x,z,radius:h*.056});
+    }
+    // Preserve the established random sequence even for thinned trees.
     for(let i=0;i<5;i++)rand();
   }
   for(let i=0;i<580;i++){
@@ -143,13 +145,14 @@ export function createForest() {
   for(const s of [-1,1]){
     tree(s*6,-8.8,8);tree(s*12.7,-1,9);tree(s*9,6.8,7.2);
   }
-  // Jittered cells guarantee spacing without a quadratic search.
+  // Keep alternating jittered cells: roughly half as many interior trees,
+  // with the forest boundary, camp trees and other scenery unchanged.
   for(let a=-36;a<=36;a++)for(let b=-36;b<=36;b++){
     const x=a*5.45+range(1.48),z=b*5.45+range(1.48);
     if(x*x+z*z>194*194||path(x,z)<1.9||Math.hypot(x-94,z+85)<21||
        Math.hypot(x-124,z+110)<12||Math.hypot(x-111,z+86)<6||
        (Math.abs(x)<16&&Math.abs(z)<12)||trails.some(g=>Math.hypot(x-g.x,z-g.z)<6))continue;
-    tree(x,z,6+rand()*5);
+    tree(x,z,6+rand()*5,((a+b)&1)===0);
   }
   for(let i=0;i<92000;i++){
     const x=range(198),z=range(198);

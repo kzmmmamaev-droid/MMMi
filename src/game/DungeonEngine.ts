@@ -1434,13 +1434,15 @@ export class DungeonEngine {
     // Do not place a fallback forest mob inside a tree, house or protected zone.
     if(!this.floor&&!isBoss&&!this.isEnemySpotClear(x,z,entityRadius))return;
     const danger = !this.floor && !isBoss ? forestDanger(x,z) : 0;
+    // Quadratic extra scaling keeps the starting area gentle, but makes deep woods dangerous.
+    const deepWoods = danger*danger;
     const baseStats = this.floor ? original : isBoss ? {
       ...original,hp:630,dmg:16,xp:125,spd:3.85,cd:1.55,range:3.15
     } : {
       ...original,
-      hp:Math.round((kind==='wolf'?38:30)+danger*(58+original.hp*.48)),
-      dmg:Math.round((kind==='wolf'?5:4)+danger*(5+original.dmg*.32)),
-      xp:Math.round(9+danger*(7+original.xp*.2)),
+      hp:Math.round((kind==='wolf'?38:30)+danger*(58+original.hp*.48)+deepWoods*(150+original.hp*.90)),
+      dmg:Math.round((kind==='wolf'?5:4)+danger*(5+original.dmg*.32)+deepWoods*(10+original.dmg*.65)),
+      xp:Math.round(9+danger*(7+original.xp*.2)+deepWoods*(12+original.xp*.25)),
       cd:1.18-danger*.32, spd:original.spd*(.68+danger*.20),
       radius:entityRadius,
     };
