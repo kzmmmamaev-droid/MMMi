@@ -1,4 +1,4 @@
-import {storySites,bellReward,village,belfry} from './camp';
+import {storySites,bellReward,village,belfry,villageName,storyBossName} from './camp';
 import type {PassiveKey} from './types';
 import {type Companion,buildCompanion,familiars} from './companions';
 import { SceneLighting } from './lighting';
@@ -2537,7 +2537,7 @@ export class DungeonEngine {
 
   private spawnRinger(){
     this.spawnEnemyFromSpec({x:belfry.x,z:belfry.z-4,kind:'boss',boss:true,
-      bossTitle:'Звонарь без лица',bossArchetype:'bone_reaper'},1,1);
+      bossTitle:storyBossName,bossArchetype:'bone_reaper'},1,1);
     this.spawnRingWave(belfry.x,.12,belfry.z,6,0xffbb46);
   }
 
@@ -2575,7 +2575,7 @@ export class DungeonEngine {
       soundEngine.playBell();
       this.spawnRinger();
       this.totalFloorEnemies++;
-      this.showBanner('Один удар. Тысяча голосов.',2.4);
+      this.showBanner('Договор пробуждён. Сборщик долга явился.',2.4);
     }else{
       soundEngine.playCoin();
       this.storyPage=step;
@@ -5106,7 +5106,7 @@ export class DungeonEngine {
       kills: this.kills,
       floorInfo: {
         floor: this.floor,
-        zoneName: !this.floor ? (Math.hypot(this.playerX-village.x,this.playerZ-village.z)<23?'Ольхово':
+        zoneName: !this.floor ? (Math.hypot(this.playerX-village.x,this.playerZ-village.z)<23?villageName:
           Math.hypot(this.playerX-belfry.x,this.playerZ-belfry.z)<14?'Звонница':'Мрачный лес') : this.customMapConfig
           ? this.customMapConfig.name
           : ZONE_NAMES[this.route.plans[this.floor-1]-1],

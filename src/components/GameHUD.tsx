@@ -1,4 +1,4 @@
-import {highRoad,branch,bellPath,storySites,trails,forestRadius,hunt} from '../game/camp';
+import {highRoad,branch,bellPath,storySites,trails,forestRadius,hunt,villageName} from '../game/camp';
 import React, { useRef, useState } from 'react';
 import {
   Backpack, EyeOff, PawPrint, Gem,
@@ -201,7 +201,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             {hud.companionName&&<span>◆ {hud.companionName}</span>}
           </div>}
           {forest&&hud.bellStage<5&&<div className="text-xs text-amber-300 pt-1">
-            {hud.bellStage===0?'Ольхово · золотая тропа ↗':hud.bellStage===4?
+            {hud.bellStage===0?villageName+' · журнал в северном доме ↗':hud.bellStage===4?
               <>{hud.floorInfo.bossName} · {hud.floorInfo.bossHp}/{hud.floorInfo.bossMaxHp}</>:storySites[hud.bellStage].goal}
           </div>}
           {hud.expedition!=='available'&&<div className="text-xs text-teal-200 pt-1">

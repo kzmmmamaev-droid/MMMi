@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {storySites} from './camp';
+import {storySites,villageName} from './camp';
 
 export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,shade:(x:number,z:number,r:number)=>void){
   const walls:{minX:number,maxX:number,minZ:number,maxZ:number}[]=[];
@@ -180,7 +180,7 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   join(fixed,district);
   const sign=document.createElement('canvas');sign.width=512;sign.height=112;
   const ctx=sign.getContext('2d')!;ctx.fillStyle='#382720';ctx.fillRect(0,0,512,112);
-  ctx.font='bold 64px Georgia';ctx.fillStyle='#ffda91';ctx.textAlign='center';ctx.fillText('Ольхово  →',256,80);
+  ctx.font='bold 64px Georgia';ctx.fillStyle='#ffda91';ctx.textAlign='center';ctx.fillText(villageName+'  →',256,80,480);
   const map=new T.CanvasTexture(sign);map.colorSpace=T.SRGBColorSpace;
   const board=new T.Mesh(new T.PlaneGeometry(3.87,.85),new T.MeshBasicMaterial({map}));
   board.position.set(32,y+2.52,-39.85);district.add(board);

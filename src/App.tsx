@@ -1,4 +1,4 @@
-import {storyNotes,storySites,bellReward} from './game/camp';
+import {storyNotes,storySites,bellReward,villageName,storyTitle} from './game/camp';
 import {CampDialog} from './components/CampDialog';
 import type {Resident} from './game/camp';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -244,11 +244,11 @@ export default function App() {
 
       {page!==null&&<div className="absolute inset-0 z-[90] grid place-items-center bg-black/60 p-4">
         <section role="dialog" aria-modal="true" className="max-w-md max-h-full overflow-auto bg-stone-950 border border-amber-700 rounded-xl p-5 shadow-2xl text-stone-200">
-          <div className="text-xs tracking-widest text-amber-400">ОЛЬХОВО · ПОСЛЕДНИЙ ЗВОН</div>
+          <div className="text-xs tracking-widest text-amber-400">{villageName.toUpperCase()} · {storyTitle.toUpperCase()}</div>
           <h2 className="font-display text-xl text-amber-100 my-3">{storyNotes[page][0]}</h2>
           <p className="leading-relaxed text-sm">{storyNotes[page][1]}</p>
           <p className="border-t border-amber-900 pt-3 my-4 text-amber-300 text-sm">{page===3?
-            'Задание выполнено · +'+bellReward+' золота. Редкая вещь лежит у поверженного Звонаря.':storySites[page+1].goal}</p>
+            'Задание выполнено · +'+bellReward+' золота. Редкая вещь лежит у поверженного Сборщика долга.':storySites[page+1].goal}</p>
           <button className="rounded-lg bg-amber-700 w-full py-3 font-bold" onClick={()=>engineRef.current?.closeStory()}>Продолжить</button>
         </section>
       </div>}
