@@ -56,5 +56,25 @@ export function forestEncounters():EnemySpawnSpec[] {
         elite:d>.60&&rand()<.12});
     }
   });
-  return specs;
+  // Add a second nearby encounter for each original spawn, without placing
+  // two enemies on top of one another or inside sanctuary circles.
+  const extras:EnemySpawnSpec[]=[];
+  for(const spec of specs){
+    const angle=rand()*Math.PI*2;
+    let placed=false;
+    for(const radius of [7,10,13,5,16,19]){
+      if(placed)break;
+      for(let i=0;i<16;i++){
+        const a=angle+i*Math.PI/8;
+        const x=spec.x+Math.cos(a)*radius,z=spec.z+Math.sin(a)*radius;
+        if(!forestSpawnAllowed(x,z,1.5))continue;
+        if(specs.some(m=>Math.hypot(x-m.x,z-m.z)<3.8)||extras.some(m=>Math.hypot(x-m.x,z-m.z)<3.8))continue;
+        const d=forestDanger(x,z),pool=d<.22?low:d<.55?mid:high;
+        extras.push({x,z,kind:pool[Math.floor(rand()*pool.length)],elite:d>.60&&rand()<.12});
+        placed=true;
+        break;
+      }
+    }
+  }
+  return [...specs,...extras];
 }

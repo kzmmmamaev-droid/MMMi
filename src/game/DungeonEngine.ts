@@ -439,7 +439,7 @@ export class DungeonEngine {
   // RPG Progression
   private level = 1;
   private xp = 0;
-  private xpToNext = 100;
+  private xpToNext = 110;
   private gold = 0;
   private potions = 3;
   private maxPotions = 5;
@@ -2910,7 +2910,7 @@ export class DungeonEngine {
     this.isPaused = false;
     this.level = 1;
     this.xp = 0;
-    this.xpToNext = 100;
+    this.xpToNext = 110;
     this.gold = 0;
     this.potions = 3;
     this.kills = 0;
@@ -3191,7 +3191,7 @@ export class DungeonEngine {
       if (earnedSkillPt) {
         this.skillPoints += 1;
       }
-      this.xpToNext = Math.round(this.xpToNext * 1.38);
+      this.xpToNext = Math.round(this.xpToNext * 1.40);
       this.hp = this.getMaxHp();
       this.mana = this.getMaxMana();
       soundEngine.playLevelUp();

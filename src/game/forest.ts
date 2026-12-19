@@ -145,14 +145,14 @@ export function createForest() {
   for(const s of [-1,1]){
     tree(s*6,-8.8,8);tree(s*12.7,-1,9);tree(s*9,6.8,7.2);
   }
-  // Keep alternating jittered cells: roughly half as many interior trees,
+  // Retain a quarter of the original jittered cells (half of the previous density),
   // with the forest boundary, camp trees and other scenery unchanged.
   for(let a=-36;a<=36;a++)for(let b=-36;b<=36;b++){
     const x=a*5.45+range(1.48),z=b*5.45+range(1.48);
     if(x*x+z*z>194*194||path(x,z)<1.9||Math.hypot(x-94,z+85)<21||
        Math.hypot(x-124,z+110)<12||Math.hypot(x-111,z+86)<6||
        (Math.abs(x)<16&&Math.abs(z)<12)||trails.some(g=>Math.hypot(x-g.x,z-g.z)<6))continue;
-    tree(x,z,6+rand()*5,((a+b)&1)===0);
+    tree(x,z,6+rand()*5,(a&1)===0&&(b&1)===0);
   }
   for(let i=0;i<92000;i++){
     const x=range(198),z=range(198);
