@@ -1,5 +1,11 @@
 export type HeroClassId = 'warrior' | 'rogue' | 'mage' | 'necromancer';
 
+// One basic shot per second at starting wisdom, up to 25% faster.
+export function magicAttacksPerSecond(wisdom: number): number {
+  return 1 + Math.min(0.25, Math.max(0, wisdom - 10) * 0.01);
+}
+
+
 export type CameraMode = 'third_person' | 'isometric';
 
 export type ItemRarity = 'common' | 'magic' | 'rare' | 'legendary';

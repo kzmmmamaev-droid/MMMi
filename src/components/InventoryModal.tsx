@@ -4,7 +4,7 @@ import { getHandDrawnItemIcon } from '../game/itemIcons';
 import { EQUIP_SLOT_LABELS, MATERIAL_META, RARITY_META, SLOT_LABELS } from '../game/loot';
 import {
   EquipSlotKey,
-  HERO_CLASSES, PASSIVES, type PassiveKey,
+  HERO_CLASSES, PASSIVES, magicAttacksPerSecond, type PassiveKey,
   HeroAttributes,
   HeroClassId,
   HudSnapshot,
@@ -453,6 +453,12 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                 <span className="text-stone-400">Макс. мана</span>
                 <span className="text-sky-300 font-bold">{hud.maxMana}</span>
               </div>
+              {(hud.heroClass === 'mage' || hud.heroClass === 'necromancer') && (
+                <div className="p-2.5 rounded-lg bg-[#0d0a12] border border-stone-800 flex items-center justify-between col-span-2 lg:col-span-1">
+                  <span className="text-stone-400">Атак в секунду</span>
+                  <span className="text-violet-300 font-bold">{magicAttacksPerSecond(hud.attributes.wisdom).toFixed(2)}</span>
+                </div>
+              )}
               {hud.heroClass === 'mage' && (
                 <div className="p-2.5 rounded-lg bg-[#0d0a12] border border-stone-800 flex items-center justify-between col-span-2 lg:col-span-1">
                   <span className="text-stone-400">Область закл.</span>
@@ -486,7 +492,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-medium text-stone-200">{s.label}</div>
-                      <div className="text-[11px] text-stone-500">{s.desc}</div>
+                      <div className="text-[11px] text-stone-500">{s.desc}{s.key === 'wisdom' && (hud.heroClass === 'mage' || hud.heroClass === 'necromancer') ? ', +1% скорости обычных атак (до +25%)' : ''}</div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span className="font-mono-num text-sm font-bold text-stone-100">

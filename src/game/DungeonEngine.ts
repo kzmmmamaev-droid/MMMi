@@ -66,6 +66,7 @@ import {
   EquippedGear,
   FloatingDamageEvent,
   HERO_CLASSES,
+  magicAttacksPerSecond,
   HeroAttributes,
   HeroClassId,
   HudSnapshot,
@@ -2161,15 +2162,12 @@ export class DungeonEngine {
 
     const cls = HERO_CLASSES[this.heroClass];
     if(this.stealth)this.setStealth(0);
-    this.attackCooldown =
-      this.heroClass === 'mage'
-        ? 0.13
-        : this.heroClass === 'necromancer'
-        ? 0.22
-        : this.heroClass === 'rogue'
-        ? 0.26
-        : 0.36;
-    this.swingDuration=this.attackCooldown;
+    const isCaster = this.heroClass === 'mage' || this.heroClass === 'necromancer';
+    this.attackCooldown = isCaster
+      ? 1 / magicAttacksPerSecond(this.attributes.wisdom)
+      : this.heroClass === 'rogue' ? 0.26 : 0.36;
+    // Keep the casting animation responsive during the longer recovery.
+    this.swingDuration=isCaster ? 0.36 : this.attackCooldown;
     this.attackSwingTimer=this.swingDuration;
     this.strikePending=true;
     this.skillSwing=false;
