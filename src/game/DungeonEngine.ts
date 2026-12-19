@@ -4,7 +4,8 @@ import {type Companion,buildCompanion,familiars} from './companions';
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
 import {camp,forestRadius,trails,residents,hunt,expeditionReward,offers,type Offer,type Resident} from './camp';
-import {createForest,makeStairs,woodlandPacks} from './forest';
+import {createForest,makeStairs} from './forest';
+import {forestDanger,forestEncounters,forestSheltered,forestSpawnAllowed} from './forestEncounters';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
@@ -15,7 +16,7 @@ import {
   getFloorBlueprint,
   WallRectSpec,
 } from './dungeonLayouts';
-import { createStarterWeapon, generateLootItem, RARITY_META } from './loot';
+import { createStarterWeapon, generateLootItem, RARITY_META, treasureRarity, equipmentDropChance } from './loot';
 import {
   applyEquipmentRarityGlow,
   ArticulatedActor,
@@ -792,6 +793,22 @@ export class DungeonEngine {
     return this.floor === 0 ? trails.find(g => Math.hypot(g.x-this.playerX,g.z-this.playerZ)<4.4) : undefined;
   }
 
+  private pendingForestSpawns: EnemySpawnSpec[] = [];
+
+  private spawnNearbyForestEnemies(budget=3):void {
+    if(this.floor || !this.pendingForestSpawns.length)return;
+    for(let i=this.pendingForestSpawns.length-1;i>=0&&budget>0;i--){
+      const spec=this.pendingForestSpawns[i];
+      if(Math.hypot(spec.x-this.playerX,spec.z-this.playerZ)>45)continue;
+      // Build models just outside the rendering radius rather than all at startup.
+      this.pendingForestSpawns.splice(i,1);
+      const before=this.enemies.length;
+      this.spawnEnemyFromSpec(spec,1,1);
+      if(this.enemies.length===before)this.totalFloorEnemies--;
+      budget--;
+    }
+  }
+
   private loadFloor(floorNum: number, returning = false): void {
     this.dashTimer = 0;
     this.attackSwingTimer = 0;
@@ -813,6 +830,7 @@ export class DungeonEngine {
     this.chests = [];
     this.altars = [];
     this.enemies = [];
+    this.pendingForestSpawns=[];
     this.setStealth(0);
     this.allies=this.allies.filter(a=>!a.dead);
     for(const a of this.allies)a.actor.root.removeFromParent();
@@ -861,15 +879,10 @@ export class DungeonEngine {
       this.rimLight.intensity = .89;
       this.playerX = returning ? this.route.x : .7;
       this.playerZ = returning ? this.route.z+3.1 : 5.6;
-      const species = ['spider','goblin','wolf'] as const;
-      woodlandPacks.forEach(([x,z],i)=>{
-        for(const side of [-1,1]){
-          const kind = species[(i+(side>0?1:0))%species.length];
-          this.spawnEnemyFromSpec({x:x+side*1.38,z:z+side*.78,kind},1,1);
-        }
-      });
-      if(this.bellStage===4)this.spawnRinger();
-      this.totalFloorEnemies=this.enemies.length;
+      this.pendingForestSpawns=forestEncounters();
+      this.totalFloorEnemies=this.pendingForestSpawns.length;
+      this.spawnNearbyForestEnemies(12);
+      if(this.bellStage===4){this.spawnRinger();this.totalFloorEnemies++;}
       this.playerYaw = returning ? 0 : Math.PI;
       this.heroActor.root.position.set(this.playerX,this.getGroundY(this.playerX,this.playerZ),this.playerZ);
       this.heroActor.root.rotation.y = this.playerYaw;
@@ -1351,14 +1364,15 @@ export class DungeonEngine {
   private isEnemySpotClear(cx: number, cz: number, radius: number): boolean {
     const half = this.getArenaHalf();
     if (Math.abs(cx) > half - 1.5 || Math.abs(cz) > half - 1.5) return false;
+    if (!this.floor && !forestSpawnAllowed(cx,cz,radius+.6)) return false;
     if (this.isPointInsideWall(cx, cz, radius + 0.35)) return false;
     if (this.getGroundY(cx, cz) > 2.4) return false;
 
     if (Math.hypot(cx - this.playerX, cz - this.playerZ) < radius + 2.3) return false;
     if (Math.hypot(cx - this.portalPos.x, cz - this.portalPos.z) < radius + 1.4) return false;
 
-    for (let i = 0; i < this.obstacles.length; i++) {
-      const obs = this.obstacles[i];
+    const spawnObstacles=!this.floor&&this.forest?this.forest.nearby(cx,cz):this.obstacles;
+    for (const obs of spawnObstacles) {
       if (Math.hypot(cx - obs.x, cz - obs.z) < obs.radius + radius + 0.25) return false;
     }
     for (let i = 0; i < this.barrels.length; i++) {
@@ -1411,16 +1425,25 @@ export class DungeonEngine {
         : 1.0;
 
     const original = MONSTER_COMBAT_SPECS[kind] ?? MONSTER_COMBAT_SPECS.skeleton;
-    const baseStats = this.floor ? original : isBoss ? {
-      ...original,hp:630,dmg:16,xp:125,spd:3.85,cd:1.55,range:3.15
-    } : {
-      ...original, hp:kind==='wolf'?38:30, dmg:kind==='wolf'?5:4, xp:9,
-      cd:1.18, spd:original.spd*.68, radius:original.radius*.86,
-    };
-    const entityRadius = Math.min(isBoss ? 1.45 : 1.02, baseStats.radius * tierScaleMult);
+    const initialDanger = !this.floor && !isBoss ? forestDanger(rawX,rawZ) : 0;
+    const entityRadius = Math.min(isBoss ? 1.45 : 1.02, original.radius * tierScaleMult *
+      (!this.floor && !isBoss ? .86+initialDanger*.14 : 1));
     const [x, z] = isBoss && !isMiniBoss
       ? [rawX, rawZ]
       : this.findSafeEnemySpawn(rawX, rawZ, entityRadius);
+    // Do not place a fallback forest mob inside a tree, house or protected zone.
+    if(!this.floor&&!isBoss&&!this.isEnemySpotClear(x,z,entityRadius))return;
+    const danger = !this.floor && !isBoss ? forestDanger(x,z) : 0;
+    const baseStats = this.floor ? original : isBoss ? {
+      ...original,hp:630,dmg:16,xp:125,spd:3.85,cd:1.55,range:3.15
+    } : {
+      ...original,
+      hp:Math.round((kind==='wolf'?38:30)+danger*(58+original.hp*.48)),
+      dmg:Math.round((kind==='wolf'?5:4)+danger*(5+original.dmg*.32)),
+      xp:Math.round(9+danger*(7+original.xp*.2)),
+      cd:1.18-danger*.32, spd:original.spd*(.68+danger*.20),
+      radius:entityRadius,
+    };
 
     const actor = buildEnemyModel(
       kind,
@@ -2707,15 +2730,11 @@ export class DungeonEngine {
       this.spawnGoldDrop(nearChest.x, nearChest.z + 1.1, 45 + this.floor * 25);
       this.spawnOrbDrop(nearChest.x - 1.1, nearChest.z + 0.8);
 
-      const rareOrLeg1 = generateLootItem(this.floor + 1, this.heroClass, Math.random() < 0.45 ? 'legendary' : 'rare');
-      const rareOrLeg2 = generateLootItem(this.floor + 1, this.heroClass, Math.random() < 0.65 ? 'rare' : 'legendary');
-      this.spawnItemDrop(nearChest.x - 1.2, nearChest.z - 0.5, rareOrLeg1);
-      this.spawnItemDrop(nearChest.x + 1.2, nearChest.z - 0.5, rareOrLeg2);
-      if (Math.random() < 0.5) {
-        const bonusItem = generateLootItem(this.floor + 1, this.heroClass, 'rare');
-        this.spawnItemDrop(nearChest.x, nearChest.z + 1.4, bonusItem);
+      if (Math.random() < .75) {
+        const item=generateLootItem(this.floor+1,this.heroClass,treasureRarity('chest'));
+        this.spawnItemDrop(nearChest.x-1.2,nearChest.z-.5,item);
       }
-      this.showBanner('Сундук открыт! Добыты ценные реликвии', 2.4);
+      this.showBanner('Сундук открыт!',2.4);
       this.pushHudSnapshot();
       return;
     }
@@ -3066,6 +3085,9 @@ export class DungeonEngine {
     if(this.huntStart!==null && this.kills-this.huntStart===hunt.goal)this.showBanner("Охота окончена · Вернитесь к Радану",3);
     if (e.telegraphRing) {
       this.levelGroup.remove(e.telegraphRing);
+      e.telegraphRing.geometry.dispose();
+      (e.telegraphRing.material as THREE.Material).dispose();
+      e.telegraphRing=null;
     }
     if (e.actor.hpBarGroup) {
       e.actor.hpBarGroup.visible = false;
@@ -3099,25 +3121,14 @@ export class DungeonEngine {
       this.spawnOrbDrop(e.x - 1.1, e.z + 0.9);
       this.spawnOrbDrop(e.x + 1.1, e.z + 0.9);
 
-      // Guaranteed high-tier legendary & rare loot from floor boss
-      const legWeapon = generateLootItem(this.floor + 1, this.heroClass, 'legendary', 'weapon');
-      const legGear = generateLootItem(this.floor + 1, this.heroClass, 'legendary');
-      const bonusRare = generateLootItem(
-        this.floor + 1,
-        this.heroClass,
-        Math.random() < 0.35 ? 'legendary' : 'rare'
-      );
-      this.spawnItemDrop(e.x - 1.2, e.z - 0.6, legWeapon);
-      this.spawnItemDrop(e.x + 1.3, e.z - 0.7, legGear);
-      this.spawnItemDrop(e.x, e.z + 1.3, bonusRare);
+      const reward=generateLootItem(this.floor+1,this.heroClass,treasureRarity('boss'));
+      this.spawnItemDrop(e.x-1.2,e.z-.6,reward);
     } else if (e.isMiniBoss) {
       this.spawnOrbDrop(e.x, e.z + 0.9);
-      const mbLoot = generateLootItem(
-        this.floor,
-        this.heroClass,
-        Math.random() < 0.32 ? 'legendary' : 'rare'
-      );
-      this.spawnItemDrop(e.x, e.z - 0.7, mbLoot);
+      if(Math.random()<.65){
+        const reward=generateLootItem(this.floor,this.heroClass,treasureRarity('miniBoss'));
+        this.spawnItemDrop(e.x,e.z-.7,reward);
+      }
 
       if (e.linkedChestId !== undefined) {
         const linked = this.chests.find((c) => c.id === e.linkedChestId);
@@ -3132,9 +3143,10 @@ export class DungeonEngine {
       if (Math.random() < 0.22) {
         this.spawnOrbDrop(e.x + (Math.random() - 0.5) * 1.4, e.z + (Math.random() - 0.5) * 1.4);
       }
-      const dropChance = e.isElite ? 0.85 : 0.22;
+      const dropChance = equipmentDropChance(!this.floor,e.isElite,forestDanger(e.patrol.x,e.patrol.z));
       if (Math.random() < dropChance) {
-        const item = generateLootItem(Math.max(1,this.floor), this.heroClass);
+        const itemLevel=this.floor||1+Math.floor(forestDanger(e.patrol.x,e.patrol.z)*3);
+        const item = generateLootItem(itemLevel, this.heroClass);
         this.spawnItemDrop(e.x + (Math.random() - 0.5) * 1.3, e.z + (Math.random() - 0.5) * 1.3, item);
       }
     }
@@ -3664,6 +3676,7 @@ export class DungeonEngine {
       applyEquipmentRarityGlow(this.heroActor, this.equipped, elapsed);
     }
     this.updateAllies(dt, elapsed);
+    this.spawnNearbyForestEnemies();
     this.updateEnemies(dt, elapsed);
     this.updateProjectiles(dt);
     this.updateVfx(dt);
@@ -4125,8 +4138,7 @@ export class DungeonEngine {
     e.x+=Math.sin(e.yaw)*step;
     e.z+=Math.cos(e.yaw)*step;
     const blocked=this.constrainToArena(e) ||
-      (!this.floor && (Math.hypot(e.x-camp.x,e.z-camp.z)<7 ||
-        trails.some(g=>Math.hypot(e.x-g.x,e.z-g.z)<4.6))) ||
+      (!this.floor && !forestSpawnAllowed(e.x,e.z,0)) ||
       this.enemies.some(o=>o!==e&&!o.dead&&(o.x-e.x)**2+(o.z-e.z)**2<(o.radius+e.radius)**2);
     if(blocked){
       e.x=x;e.z=z;p.timer=0;
@@ -4145,6 +4157,15 @@ export class DungeonEngine {
         e.actor.root.rotation.x += dt * 2.5;
         if (e.deathTimer <= 0) {
           this.levelGroup.remove(e.actor.root);
+          // Free defeated monster meshes while preserving the shared dungeon textures.
+          const geometry=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>();
+          e.actor.root.traverse(part=>{
+            if(!(part instanceof THREE.Mesh))return;
+            geometry.add(part.geometry);
+            for(const material of Array.isArray(part.material)?part.material:[part.material])materials.add(material);
+          });
+          geometry.forEach(g=>g.dispose());
+          materials.forEach(m=>m.dispose());
           this.enemies.splice(i, 1);
         }
         continue;
@@ -4236,8 +4257,7 @@ export class DungeonEngine {
 
       const dx = targetX - e.x;
       const dz = targetZ - e.z;
-      const sheltered = !this.floor && (Math.hypot(targetX-camp.x,targetZ-camp.z)<6 ||
-        trails.some(g=>Math.hypot(targetX-g.x,targetZ-g.z)<4.5));
+      const sheltered = !this.floor && forestSheltered(targetX,targetZ);
       const canAggro = !sheltered && hasTargetLos && dist <= sightRadius;
 
       if (canAggro) {
@@ -4381,6 +4401,9 @@ export class DungeonEngine {
             e.x = bestX;
             e.z = bestZ;
           }
+        }
+        if(!this.floor&&!e.isBoss&&!forestSpawnAllowed(e.x,e.z,0)){
+          e.x=prevX;e.z=prevZ;isChasingMove=false;
         }
       } else if (!e.isRanged && canAggro && dist <= e.attackRange + 0.5 && e.attackTimer <= 0) {
         if (e.heavySlam) {
@@ -4649,7 +4672,7 @@ export class DungeonEngine {
   }
 
   private damagePlayer(rawDmg: number): void {
-    if (this.stealth>0 || this.invulnTimer > 0 || this.isDead || (!this.floor && Math.hypot(this.playerX-camp.x,this.playerZ-camp.z)<6)) return;
+    if (this.stealth>0 || this.invulnTimer > 0 || this.isDead || (!this.floor && forestSheltered(this.playerX,this.playerZ))) return;
     const armor = this.getTotalArmor();
     const mitigation = 100 / (100 + armor * 2.2);
     const dmg = Math.max(2, Math.round(rawDmg * mitigation));
@@ -5110,7 +5133,7 @@ export class DungeonEngine {
           Math.hypot(this.playerX-belfry.x,this.playerZ-belfry.z)<14?'Звонница':'Мрачный лес') : this.customMapConfig
           ? this.customMapConfig.name
           : ZONE_NAMES[this.route.plans[this.floor-1]-1],
-        enemiesRemaining: this.enemies.filter((e) => !e.dead).length,
+        enemiesRemaining: this.enemies.filter((e) => !e.dead).length + (!this.floor?this.pendingForestSpawns.length:0),
         totalEnemies: this.totalFloorEnemies,
         portalOpen: this.portalOpen,
         bossName: boss ? boss.name : null,

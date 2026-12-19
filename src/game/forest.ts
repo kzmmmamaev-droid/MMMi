@@ -3,13 +3,6 @@ import * as T from 'three';
 
 import {buildVillage} from './village';
 import {highRoad,branch,bellPath,terrainSize,village,belfry,camp,forestRadius,residents,trails} from './camp';
-// All three paths have a gentle first encounter. The outer ring is optional.
-export const woodlandPacks = [
-  [-12,-6], [1,-12], [13,-7], [-23,-8], [-3,-30], [25,-19], [40,-21], [1,-41], [-42,15], [20,43],
-  [29,-42],[46,-49],[64,-66],[15,-81],[21,-112],[9,-143],[13,-170],
-  [-3,68],[0,96],[4,121],[-9,155],[0,180],[-84,-35],[-114,45],[-77,114],[97,63],[140,-7],
-  [-34,6], [33,7], [-24,26], [22,28], [-3,36], [0,18],
-] as const;
 const tau = Math.PI * 2;
 const V = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
 

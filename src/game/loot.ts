@@ -464,14 +464,29 @@ function pickMaterialForRarity(candidates: ItemMaterialId[], rarity: ItemRarity)
 
 export function rollRarity(floor: number, guaranteedRareOrBetter = false): ItemRarity {
   const r = Math.random();
-  const legBonus = Math.min(0.18, floor * 0.025);
-  const rareBonus = Math.min(0.28, floor * 0.04);
-
-  if (r < 0.07 + legBonus) return 'legendary';
-  if (r < 0.28 + legBonus + rareBonus) return 'rare';
-  if (guaranteedRareOrBetter) return 'rare';
-  if (r < 0.68) return 'magic';
+  const depth = Math.max(0, floor - 1);
+  const legendary = .006 + Math.min(.018, depth * .002);
+  const rare = .035 + Math.min(.045, depth * .006);
+  if (r < legendary) return 'legendary';
+  if (r < legendary + rare || guaranteedRareOrBetter) return 'rare';
+  if (r < .25 + Math.min(.10, depth * .012)) return 'magic';
   return 'common';
+}
+
+// One roll per treasure source; legendary items are never guaranteed.
+export function treasureRarity(source:'boss'|'miniBoss'|'chest'):ItemRarity {
+  const r=Math.random();
+  const legendary=source==='boss'?.025:source==='miniBoss'?.012:.008;
+  const rare=source==='boss'?.22:source==='miniBoss'?.16:.10;
+  if(r<legendary)return 'legendary';
+  if(r<legendary+rare)return 'rare';
+  if(source==='boss'||r<.65)return 'magic';
+  return 'common';
+}
+
+export function equipmentDropChance(inForest:boolean,elite:boolean,danger=0):number {
+  if(inForest)return elite?.10:.025+.012*Math.max(0,Math.min(1,danger));
+  return elite?.30:.09;
 }
 
 export function generateLootItem(

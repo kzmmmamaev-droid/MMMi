@@ -1,0 +1,60 @@
+import { camp, village, belfry, trails, forestRadius } from './camp';
+import type { EnemySpawnSpec } from './dungeonLayouts';
+import type { EnemyKind } from './models';
+
+// Peaceful zones and dungeon entrances remain navigable even with dense encounters.
+export function forestSheltered(x:number,z:number,padding=0):boolean {
+  return Math.hypot(x-camp.x,z-camp.z)<7+padding ||
+    Math.hypot(x-village.x,z-village.z)<20+padding ||
+    trails.some(g=>Math.hypot(x-g.x,z-g.z)<4.6+padding);
+}
+export function forestSpawnAllowed(x:number,z:number,padding=0):boolean {
+  return Math.hypot(x,z)<forestRadius-3-padding &&
+    !forestSheltered(x,z,padding) &&
+    Math.hypot(x-belfry.x,z-belfry.z)>12+padding;
+}
+
+// Distance to the nearest sanctuary, measured from its protected boundary.
+export function forestDanger(x:number,z:number):number {
+  const d=Math.min(Math.hypot(x-camp.x,z-camp.z)-7,Math.hypot(x-village.x,z-village.z)-20);
+  return Math.max(0,Math.min(1,(d-5)/155));
+}
+
+const starterPacks = [
+  [-12,-6], [1,-12], [13,-7], [-23,-8], [-3,-30], [25,-19], [40,-21], [1,-41],
+  [-42,15], [20,43], [29,-42],[46,-49],[64,-66],[15,-81],[21,-112],[9,-143],[13,-170],
+  [-3,68],[0,96],[4,121],[-9,155],[0,180],[-84,-35],[-114,45],[-77,114],[97,63],[140,-7],
+  [-34,6], [33,7], [-24,26], [22,28], [-3,36], [0,18],
+] as const;
+const low:EnemyKind[]=['spider','goblin','wolf'];
+const mid:EnemyKind[]=['wolf','goblin','beetle','toad','ratman','mushroom','spider'];
+const high:EnemyKind[]=['leshy','golem','ogre','mushroom','wraith','beetle','cultist','wolf','toad'];
+
+// Seeded jittered grid covers the entire circular forest, including off-road areas.
+// Entries are cheap spawn descriptors, not allocated Three.js meshes.
+export function forestEncounters():EnemySpawnSpec[] {
+  let seed=76213;
+  const rand=()=> (seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
+  const centers:[number,number][] = starterPacks.filter(([x,z])=>forestSpawnAllowed(x,z,3)).map(([x,z])=>[x,z]);
+  const originalCount=centers.length;
+  for(let i=-6;i<=6;i++)for(let j=-6;j<=6;j++){
+    const x=i*30+(rand()-.5)*12,z=j*30+(rand()-.5)*12;
+    if(!forestSpawnAllowed(x,z,5)||centers.some(([u,v])=>Math.hypot(x-u,z-v)<17))continue;
+    centers.push([x,z]);
+  }
+  const specs:EnemySpawnSpec[]=[];
+  centers.forEach(([x,z],i)=>{
+    const d=forestDanger(x,z);
+    const pool=d<.22?low:d<.55?mid:high;
+    const count=i>=originalCount&&d>.65&&rand()<.45?3:2;
+    const angle=rand()*Math.PI*2;
+    for(let n=0;n<count;n++){
+      const a=angle+n*Math.PI*2/count,r=1.5+rand()*1.25;
+      const sx=x+r*Math.cos(a),sz=z+r*Math.sin(a);
+      if(!forestSpawnAllowed(sx,sz,1.5))continue;
+      specs.push({x:sx,z:sz,kind:pool[Math.floor(rand()*pool.length)],
+        elite:d>.60&&rand()<.12});
+    }
+  });
+  return specs;
+}
