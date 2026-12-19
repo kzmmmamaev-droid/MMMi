@@ -320,7 +320,7 @@ export default function App() {
           <h2 className="font-display text-xl text-amber-100 my-3">{storyNotes[page][0]}</h2>
           <p className="leading-relaxed text-sm">{storyNotes[page][1]}</p>
           <p className="border-t border-amber-900 pt-3 my-4 text-amber-300 text-sm">{page===3?
-            'Задание выполнено · +'+bellReward+' золота. Редкая вещь лежит у поверженного Сборщика долга.':storySites[page+1].goal}</p>
+            'Задание выполнено · +'+bellReward+' золота. Монстр оставил редкую вещь.':storySites[page+1].goal}</p>
           <button className="rounded-lg bg-amber-700 w-full py-3 font-bold" onClick={()=>engineRef.current?.closeStory()}>Продолжить</button>
         </section>
       </div>}

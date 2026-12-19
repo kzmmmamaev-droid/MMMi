@@ -1,10 +1,10 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {storySites,villageName,belfry,templeHalfWidth,templeScale} from './camp';
+import {storySites,villageName,belfry,templeHalfWidth,templeScale,storyCompleteStage} from './camp';
 import {buildTemple,templeFootprint} from './temple';
 import {buildPeasant} from './peasant';
 
-export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,shade:(x:number,z:number,r:number)=>void){
+export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,shade:(x:number,z:number,r:number)=>void,vendors:T.Group){
   const walls:{minX:number,maxX:number,minZ:number,maxZ:number}[]=[];
   const district=new T.Group();
   root.add(district);
@@ -182,16 +182,17 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   const mark=new T.Mesh(new T.OctahedronGeometry(.26),new T.MeshBasicMaterial({color:0xffd277}));
   district.add(mark);
   let stage=0;
-  return {walls,mark,grainMap,setStage(n:number){stage=n;mark.visible=n<4;
-      lid.position.x=n>=3?1.8:0;
-      daughter.visible=n>=3;survivors.visible=n===5;peasant.setVisible(n===5);},
+  return {walls,mark,grainMap,setStage(n:number){stage=n;mark.visible=n<storyCompleteStage;
+      const complete=n===storyCompleteStage;
+      lid.position.x=complete?1.8:0;
+      daughter.visible=complete;survivors.visible=complete;peasant.setVisible(complete);vendors.visible=complete;},
     update(t:number,px:number,pz:number,dt:number){
       district.visible=Math.hypot(px-88,pz+76)<117;
       if(!district.visible)return;
       peasant.update(dt,px,pz);
       const site=storySites[stage];
       if(site){
-        mark.position.set(site.x,[2.1,2.05,1.18,1.9][stage]+.12*Math.sin(t*3),site.z);
+        mark.position.set(site.x,[2.1,2.05,1.9,1.18][stage]+.12*Math.sin(t*3),site.z);
         mark.rotation.y=t*1.6;
       }
       const fade=canopy.material;

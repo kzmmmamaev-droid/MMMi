@@ -8,6 +8,9 @@ const V = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
 
 export function createForest() {
   const root = new T.Group();
+  const vendors = new T.Group();vendors.visible=false;root.add(vendors);
+  const vendorSolids:{x:number,z:number,radius:number}[]=[];
+  let vendorLayer=false;
   const solids: {x:number,z:number,radius:number}[] = [];
   let seed = 375;
   const rand = () => (seed = Math.imul(seed,1664525)+1013904223 >>> 0) / 4294967296;
@@ -105,7 +108,7 @@ export function createForest() {
     gem:new T.OctahedronGeometry(.5),
   };
   type Shape=keyof typeof shapes;
-  const batches=new Map<string,{geo:T.BufferGeometry,light:boolean,items:[T.Matrix4,T.Color][]}>();
+  const batches=new Map<string,{geo:T.BufferGeometry,light:boolean,vendor:boolean,items:[T.Matrix4,T.Color][]}>();
   const {geometry,height}=forestTerrain();
   const trees=woodland(root);
   const obj=new T.Object3D();
@@ -119,8 +122,8 @@ export function createForest() {
     if(dir)obj.quaternion.setFromUnitVectors(V(0,1,0),dir.normalize());
     obj.scale.set(w,h,d);obj.updateMatrix();
     // Batch by patch so the GPU skips distant trees, grass and rocks.
-    const k=shape+light+':'+Math.floor(x/16)+':'+Math.floor(z/16);
-    if(!batches.has(k))batches.set(k,{geo:shapes[shape],light,items:[]});
+    const k=shape+light+':'+Math.floor(x/16)+':'+Math.floor(z/16)+':'+vendorLayer;
+    if(!batches.has(k))batches.set(k,{geo:shapes[shape],light,vendor:vendorLayer,items:[]});
     const mat=obj.matrix.clone();
 
     batches.get(k)!.items.push([mat,new T.Color(color)]);
@@ -228,14 +231,16 @@ export function createForest() {
   }
   // Seated figures use the same instanced geometry as the woods.
   for(const n of residents){
-    const a=Math.atan2(camp.x-n.x,camp.z-n.z),cs=Math.cos(a),sn=Math.sin(a);
+    vendorLayer=n.id!=='hunter';
+    const center=vendorLayer?village:camp;
+    const a=Math.atan2(center.x-n.x,center.z-n.z),cs=Math.cos(a),sn=Math.sin(a);
     const point=(u:number,y:number,v:number)=>V(n.x+u*cs+v*sn,y,n.z+v*cs-u*sn);
     function part(shape:Shape,c:number,u:number,y:number,v:number,w:number,h:number,d:number){
       const p=point(u,y,v);add(shape,c,p.x,y,p.z,w,h,d,a);
     }
     const skin=0xd69969, boot=0x34241e,smith=n.id==='smith',hunter=n.id==='hunter';
-    shade(n.x,n.z,1.3);
-    solids.push({x:n.x,z:n.z,radius:.56});
+    if(!vendorLayer)shade(n.x,n.z,1.3);
+    (vendorLayer?vendorSolids:solids).push({x:n.x,z:n.z,radius:.56});
     limb(point(-.73,.26,0),point(.73,.26,0),.62,0x563925);
     part('log',n.cloth,0,.91,0,smith?.9:.73,.9,.66);
     part('rock',n.cloth,0,1.25,0,smith?1.06:.86,.56,.64);
@@ -313,11 +318,13 @@ export function createForest() {
     badge.fillText(n.role,192,62);
     const label=new T.Sprite(new T.SpriteMaterial({map:texture(badge),depthWrite:false}));
     label.position.set(n.x,n.id==='hunter'?2.98:2.52,n.z);label.scale.set(2.85,.65,1);
-    labels.push(label);root.add(label);
+    labels.push(label);(vendorLayer?vendors:root).add(label);
   }
+  vendorLayer=true;
   for(const s of [-1,1]){
-    const cx=s*5.2,cz=1.1,cloth=s<0?0x28645e:0x873828;
-    shade(cx,cz,2.4);solids.push({x:cx,z:cz,radius:1.42});
+    const npc=residents.find(n=>n.id===(s<0?'merchant':'smith'))!;
+    const cx=npc.x+s*2.7,cz=npc.z-2,benchZ=cz+2.48,cloth=s<0?0x28645e:0x873828;
+    vendorSolids.push({x:cx,z:cz,radius:1.42});
     for(const side of [-1,1]){
       add('box',cloth,cx+side*.77,1.18,cz,.09,2.87,3.3,0,side*.57);
       limb(V(cx+side*1.56,0,cz+1.66),V(cx,2.47,cz+1.66),.12,0xc79962);
@@ -325,17 +332,18 @@ export function createForest() {
     }
     limb(V(cx,2.39,cz-1.82),V(cx,2.39,cz+1.93),.13);
     add('box',0x322827,cx,.6,cz-.85,1.5,1.2,.6);
-    add('log',0x553623,cx,.35,3.58,1.03,.72,1.03);
-    solids.push({x:cx,z:3.58,radius:.48});
+    add('log',0x553623,cx,.35,benchZ,1.03,.72,1.03);
+    vendorSolids.push({x:cx,z:benchZ,radius:.48});
     if(s>0){
-      add('box',0x464657,cx,.84,3.58,.55,.46,.49);
-      add('box',0x85909c,cx,1.11,3.58,1.19,.21,.51);
-      limb(V(cx+.85,1.1,3.58),V(cx+.53,1.1,3.58),.32,0x85909c);
+      add('box',0x464657,cx,.84,benchZ,.55,.46,.49);
+      add('box',0x85909c,cx,1.11,benchZ,1.19,.21,.51);
+      limb(V(cx+.85,1.1,benchZ),V(cx+.53,1.1,benchZ),.32,0x85909c);
     }else for(let j=0;j<3;j++){
-      add('rock',[0xda3431,0x42cbb2,0xec992f][j],cx+j*.26-.26,.87,3.58,.26,.33,.26,0,0,true);
-      add('log',0xc09a64,cx+j*.26-.26,1.05,3.58,.11,.14,.11);
+      add('rock',[0xda3431,0x42cbb2,0xec992f][j],cx+j*.26-.26,.87,benchZ,.26,.33,.26,0,0,true);
+      add('log',0xc09a64,cx+j*.26-.26,1.05,benchZ,.11,.14,.11);
     }
   }
+  vendorLayer=false;
   const {x,z}=camp;shade(x,z,2);solids.push({x,z,radius:.8});
   const fire={x,y:1.6,z,baseIntensity:25};
   for(let j=0;j<13;j++){
@@ -372,15 +380,15 @@ export function createForest() {
   const ember=glow(x,1,z,4.8,0xff8225,.7);
   const updateTrees=trees.build();
   const patches:T.InstancedMesh[]=[];
-  for(const {geo,light,items} of batches.values()){
+  for(const {geo,light,vendor,items} of batches.values()){
     const mesh=new T.InstancedMesh(geo,(geo===stone||geo===boulder)?granite:light?new T.MeshBasicMaterial():new T.MeshStandardMaterial({roughness:1}),items.length);
     items.forEach(([mat,c],i)=>{
 
       mesh.setMatrixAt(i,mat);mesh.setColorAt(i,c);
     });
-    mesh.castShadow=geo!==shapes.grass&&!light;mesh.receiveShadow=true;mesh.computeBoundingSphere();patches.push(mesh);root.add(mesh);
+    mesh.castShadow=geo!==shapes.grass&&!light;mesh.receiveShadow=true;mesh.computeBoundingSphere();patches.push(mesh);(vendor?vendors:root).add(mesh);
   }
-  const hamlet=buildVillage(root,height,shade);
+  const hamlet=buildVillage(root,height,shade,vendors);
   const ground=new T.Mesh(geometry,new T.MeshStandardMaterial({map:texture(soil)}));
   ground.material.onBeforeCompile=shader=>{
     shader.uniforms.soilDetail={value:hamlet.grainMap};
@@ -433,7 +441,10 @@ export function createForest() {
       }
   }
   function nearby(x:number,z:number){
-    return buckets.get(Math.floor(x/12)*100+Math.floor(z/12))??noSolids;
+    const local=buckets.get(Math.floor(x/12)*100+Math.floor(z/12))??noSolids;
+    if(vendors.visible&&Math.hypot(x-village.x,z-village.z)<20)
+      return [...local,...vendorSolids.filter(s=>Math.hypot(x-s.x,z-s.z)<s.radius+3)];
+    return local;
   }
   return {root,hamlet,solids,nearby,update,fire,height,dispose(){hamlet.dispose();trees.dispose();mineral.dispose();ground.material.map?.dispose();}};
 }

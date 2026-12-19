@@ -1,4 +1,4 @@
-import {storySites,bellReward,village,belfry,templeEntrance,templeClearingRadius,villageName,storyBossName} from './camp';
+import {storySites,bellReward,village,belfry,templeEntrance,templeClearingRadius,villageName,storyBossName,storyCombatStage,storyCompleteStage} from './camp';
 import type {PassiveKey} from './types';
 import {type Companion,buildCompanion,familiars} from './companions';
 import { SceneLighting } from './lighting';
@@ -918,7 +918,7 @@ export class DungeonEngine {
       this.pendingForestSpawns=forestEncounters();
       this.totalFloorEnemies=this.pendingForestSpawns.length;
       this.spawnNearbyForestEnemies(12);
-      if(this.bellStage===4){this.spawnRinger();this.totalFloorEnemies++;}
+      if(this.bellStage===storyCombatStage){this.spawnStoryMonster();this.totalFloorEnemies++;}
       this.playerYaw = returning ? 0 : Math.PI;
       this.heroActor.root.position.set(this.playerX,this.getGroundY(this.playerX,this.playerZ),this.playerZ);
       this.heroActor.root.rotation.y = this.playerYaw;
@@ -2610,19 +2610,18 @@ export class DungeonEngine {
     this.pushHudSnapshot();
   }
 
-  // 0..3 index the next clue, 4 is combat, 5 is complete.
+  // 0 diary, 1 key, 2 combat, 3 open the cellar, 4 complete.
   private bellStage=0;
   private storyPage:number|null=null;
 
-  private spawnRinger(){
+  private spawnStoryMonster(){
     this.spawnEnemyFromSpec({x:templeEntrance.x,z:templeEntrance.z+3.5,kind:'boss',boss:true,
       bossTitle:storyBossName,bossArchetype:'bone_reaper'},1,1);
-    this.spawnRingWave(templeEntrance.x,.12,templeEntrance.z,6,0xffbb46);
   }
 
   private nearbyClue(){
     const site=storySites[this.bellStage];
-    if(!this.floor&&site&&Math.hypot(site.x-this.playerX,site.z-this.playerZ)<3.35 &&
+    if(!this.floor&&site?.action&&Math.hypot(site.x-this.playerX,site.z-this.playerZ)<3.35 &&
       (this.bellStage!==0||this.playerZ> -100.6))return site;
   }
 
@@ -2630,7 +2629,7 @@ export class DungeonEngine {
     const site=this.nearbyClue();
     if(!site||this.isDead||this.isPaused)return false;
     const rect=this.renderer.domElement.getBoundingClientRect();
-    const point=new THREE.Vector3(site.x,[1.15,1,.28,2.4][this.bellStage],site.z);
+    const point=new THREE.Vector3(site.x,[1.15,1,2.4,.28][this.bellStage],site.z);
     const mark=this.forest!.hamlet.mark.position.clone();
     for(const v of [point,mark]){
       v.project(this.camera);
@@ -2648,17 +2647,17 @@ export class DungeonEngine {
   }
 
   private readClue(){
+    if(this.floor||!storySites[this.bellStage]?.action)return;
     const step=this.bellStage++;
     this.forest!.hamlet.setStage(this.bellStage);
-    if(step===3){
-      soundEngine.playBell();
-      this.spawnRinger();
+    soundEngine.playCoin();
+    if(step===1){
+      this.spawnStoryMonster();
       this.totalFloorEnemies++;
-      this.showBanner('Договор пробуждён. Сборщик долга явился.',2.4);
-    }else{
-      soundEngine.playCoin();
-      this.storyPage=step;
+    }else if(step===3){
+      this.gold+=bellReward;
     }
+    this.storyPage=step;
     this.pushHudSnapshot();
   }
 
@@ -2669,7 +2668,7 @@ export class DungeonEngine {
   }
   private nearResident(){
     if(this.floor)return;
-    return residents.find(n=>Math.hypot(n.x-this.playerX,n.z-this.playerZ)<1.94);
+    return residents.find(n=>(n.id==='hunter'||this.bellStage===storyCompleteStage)&&Math.hypot(n.x-this.playerX,n.z-this.playerZ)<1.94);
   }
 
   public campAction(id:Offer):string {
@@ -3172,12 +3171,11 @@ export class DungeonEngine {
     );
 
     const isMainBoss = e.isBoss && !e.isMiniBoss;
-    if(!this.floor&&isMainBoss&&this.bellStage===4){
-      this.bellStage=5;
-      this.forest!.hamlet.setStage(5);
-      this.gold+=bellReward;
+    if(!this.floor&&isMainBoss&&this.bellStage===storyCombatStage){
+      this.bellStage=3;
+      this.forest!.hamlet.setStage(3);
       this.spawnItemDrop(e.x,e.z+1.6,generateLootItem(3,this.heroClass,'rare'));
-      this.storyPage=3;
+      this.storyPage=2;
       this.pushHudSnapshot();
     }else if (isMainBoss) {
       this.spawnOrbDrop(e.x - 1.1, e.z + 0.9);

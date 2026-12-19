@@ -1,4 +1,4 @@
-import {highRoad,branch,bellPath,storySites,trails,forestRadius,hunt,villageName} from '../game/camp';
+import {highRoad,branch,bellPath,storySites,trails,forestRadius,hunt,villageName,storyCombatStage,storyCompleteStage} from '../game/camp';
 import React, { useRef, useState } from 'react';
 import {
   Backpack, EyeOff, PawPrint, Gem,
@@ -200,9 +200,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             {hud.stealthRemaining>0&&<span className="mr-2">В тенях · {Math.ceil(hud.stealthRemaining)} с</span>}
             {hud.companionName&&<span>◆ {hud.companionName}</span>}
           </div>}
-          {forest&&hud.bellStage<5&&<div className="text-xs text-amber-300 pt-1">
-            {hud.bellStage===0?villageName+' · журнал в северном доме ↗':hud.bellStage===4?
-              <>{hud.floorInfo.bossName} · {hud.floorInfo.bossHp}/{hud.floorInfo.bossMaxHp}</>:storySites[hud.bellStage].goal}
+          {forest&&hud.bellStage<storyCompleteStage&&<div className="text-xs text-amber-300 pt-1">
+            {hud.bellStage===0?villageName+' · дневник в северном доме ↗':hud.bellStage===storyCombatStage?
+              <>{storySites[hud.bellStage].goal} · {hud.floorInfo.bossHp}/{hud.floorInfo.bossMaxHp}</>:storySites[hud.bellStage].goal}
           </div>}
           {hud.expedition!=='available'&&<div className="text-xs text-teal-200 pt-1">
             {hud.expedition==='return'?'Из глубин · к Радану':forest?'Из глубин · войдите в подземелье':'Из глубин · этаж '+hud.floorInfo.floor+'/3'}
@@ -375,7 +375,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               {forest&&[highRoad,branch,...(hud.bellStage>0?[bellPath]:[])].map((road,i)=>
                 <polyline key={'road'+i} fill="none" stroke={i?'#ffcd61':'#c3a683'} strokeWidth=".026"
                   points={road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}/>)}
-              {forest&&hud.bellStage<4&&<circle cx={storySites[hud.bellStage].x/forestRadius} cy={storySites[hud.bellStage].z/forestRadius}
+              {forest&&hud.bellStage<storyCompleteStage&&<circle cx={storySites[hud.bellStage].x/forestRadius} cy={storySites[hud.bellStage].z/forestRadius}
                 r=".056" fill="#ffca52" stroke="#382014" strokeWidth=".018"/>}
               {/* Player Indicator */}
               <circle
