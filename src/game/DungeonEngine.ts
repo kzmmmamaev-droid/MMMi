@@ -802,6 +802,30 @@ export class DungeonEngine {
   }
 
   private pendingForestSpawns: EnemySpawnSpec[] = [];
+  private forestRespawns: {spec:EnemySpawnSpec;readyAt:number}[] = [];
+  private forestRespawnClock=0;
+  private nextForestRespawn=0;
+
+  private updateForestRespawns(dt:number):void {
+    if(this.floor)return;
+    this.forestRespawnClock+=dt;
+    if(this.forestRespawnClock<this.nextForestRespawn)return;
+    const now=this.forestRespawnClock;
+    for(let i=0;i<this.forestRespawns.length;i++){
+      const entry=this.forestRespawns[i];
+      if(entry.readyAt>now)continue;
+      const distance=Math.hypot(entry.spec.x-this.playerX,entry.spec.z-this.playerZ);
+      // Avoid appearance within the player's immediate view/attack range.
+      if(distance<24||distance>45)continue;
+      const before=this.enemies.length;
+      this.spawnEnemyFromSpec(entry.spec,1,1);
+      if(this.enemies.length>before){
+        this.forestRespawns.splice(i,1);
+        this.nextForestRespawn=now+5;
+      }else entry.readyAt=now+15;
+      break;
+    }
+  }
 
   private spawnNearbyForestEnemies(budget=3):void {
     if(this.floor || !this.pendingForestSpawns.length)return;
@@ -839,6 +863,9 @@ export class DungeonEngine {
     this.altars = [];
     this.enemies = [];
     this.pendingForestSpawns=[];
+    this.forestRespawns=[];
+    this.forestRespawnClock=0;
+    this.nextForestRespawn=0;
     this.setStealth(0);
     this.allies=this.allies.filter(a=>!a.dead);
     for(const a of this.allies)a.actor.root.removeFromParent();
@@ -3110,6 +3137,12 @@ export class DungeonEngine {
   private killEnemy(e: EnemyEntity): void {
     e.dead = true;
     e.deathTimer = 0.45;
+    if(!this.floor&&!e.isBoss&&!e.isMiniBoss){
+      this.forestRespawns.push({
+        spec:{x:e.patrol.x,z:e.patrol.z,kind:e.kind,elite:e.isElite},
+        readyAt:this.forestRespawnClock+60+Math.random()*30,
+      });
+    }
     this.kills++;
     if(this.huntStart!==null && this.kills-this.huntStart===hunt.goal)this.showBanner("Охота окончена · Вернитесь к Радану",3);
     if (e.telegraphRing) {
@@ -3706,6 +3739,7 @@ export class DungeonEngine {
     }
     this.updateAllies(dt, elapsed);
     this.spawnNearbyForestEnemies();
+    this.updateForestRespawns(dt);
     this.updateEnemies(dt, elapsed);
     this.updateProjectiles(dt);
     this.updateVfx(dt);
