@@ -2,6 +2,7 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {storySites,villageName,belfry,templeHalfWidth,templeScale} from './camp';
 import {buildTemple,templeFootprint} from './temple';
+import {buildPeasant} from './peasant';
 
 export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,shade:(x:number,z:number,r:number)=>void){
   const walls:{minX:number,maxX:number,minZ:number,maxZ:number}[]=[];
@@ -148,10 +149,14 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   villager(112.6,-86.7,0x498c82,0x8c4122,.87);
   const daughter=join(pieces,district);pieces=[];
   villager(113.8,-87,0x805242,0xb3a38b);
-  villager(91,-86,0x4a6972,wood);
   villager(97,-87,0x8d492e,0x323336);
   villager(104,-89,0x616d40,wood,.91);
-  const survivors=join(pieces,district);pieces=fixed;
+  const survivors=join(pieces,district);pieces=[];
+  // Replace only the peasant next to the well, retaining a fallback while loading.
+  villager(91,-86,0x4a6972,wood);
+  const peasantFallback=join(pieces,district);pieces=fixed;
+  const peasant=buildPeasant(district,height,91,-86,peasantFallback);
+
   // The user's temple replaces the ruined outdoor bell tower.
   const temple=buildTemple(district,height);
   walls.push(templeFootprint);
@@ -179,10 +184,11 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   let stage=0;
   return {walls,mark,grainMap,setStage(n:number){stage=n;mark.visible=n<4;
       lid.position.x=n>=3?1.8:0;
-      daughter.visible=n>=3;survivors.visible=n===5;},
+      daughter.visible=n>=3;survivors.visible=n===5;peasant.setVisible(n===5);},
     update(t:number,px:number,pz:number,dt:number){
       district.visible=Math.hypot(px-88,pz+76)<117;
       if(!district.visible)return;
+      peasant.update(dt,px,pz);
       const site=storySites[stage];
       if(site){
         mark.position.set(site.x,[2.1,2.05,1.18,1.9][stage]+.12*Math.sin(t*3),site.z);
@@ -201,5 +207,5 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
           m.transparent=m.opacity<1;m.depthWrite=!m.transparent;m.needsUpdate=true;
         }
       }
-    },dispose(){temple.dispose();grainMap.dispose();map.dispose();}};
+    },dispose(){peasant.dispose();temple.dispose();grainMap.dispose();map.dispose();}};
 }
