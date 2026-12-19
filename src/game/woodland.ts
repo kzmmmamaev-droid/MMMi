@@ -247,8 +247,8 @@ export function woodland(root:T.Group){
       }
       return {items,near,far,crowns,wood:veil(shape.wood,trunk,items.length),leaf:veil(shape.leaves,foliage,items.length)};
     });
-    // Camera always looks north. Keep back-to-front order stable across batch rebuilds.
-    for(const trees of groups)trees.sort((a,b)=>a.z-b.z);
+    // Sort transparent trees along the current camera axis, not world north.
+    let sortX=Infinity,sortZ=Infinity;
     const previousCamera=new T.Vector3(Infinity,0,0);
     let lastX=Infinity,lastZ=Infinity,changing=false;
     return (t:number,px:number,pz:number,camera:T.Vector3,dt:number)=>{
@@ -258,6 +258,12 @@ export function woodland(root:T.Group){
       const snap=moved>20;
       changing=false;lastX=px;lastZ=pz;previousCamera.copy(camera);
       const blend=snap?1:1-Math.exp(-9*dt);
+      const distance=Math.hypot(camera.x-px,camera.z-pz)||1;
+      const viewX=(camera.x-px)/distance,viewZ=(camera.z-pz)/distance;
+      if(Math.hypot(viewX-sortX,viewZ-sortZ)>.075){
+        for(const trees of groups)trees.sort((a,b)=>(a.x-b.x)*viewX+(a.z-b.z)*viewZ);
+        sortX=viewX;sortZ=viewZ;
+      }
       function approach(value:number,target:number){
         const next=value+(target-value)*blend;
         if(Math.abs(next-target)<.003)return target;
@@ -268,8 +274,9 @@ export function woodland(root:T.Group){
         near.count=far.count=crowns.count=0;
         wood.start();leaf.start();
         for(const item of items){
-          const dx=Math.abs(item.x-px),dz=item.z-pz,d2=dx*dx+dz*dz;
-          if(d2>44*44||item.z>camera.z+5)continue;
+          const x=item.x-px,z=item.z-pz,d2=x*x+z*z;
+          const dx=Math.abs(x*viewZ-z*viewX),dz=x*viewX+z*viewZ;
+          if(d2>44*44||dz>distance+5)continue;
           const front=T.MathUtils.smoothstep(dz,-2.5,-.35);
           const crownWidth=4.8+3.6*T.MathUtils.smoothstep(dz,0,6);
           item.wood=approach(item.wood,1-.82*front*(1-T.MathUtils.smoothstep(dx,2.4,4.6)));

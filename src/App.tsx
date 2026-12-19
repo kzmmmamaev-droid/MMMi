@@ -29,6 +29,7 @@ export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<DungeonEngine | null>(null);
   const keysPressed = useRef<Set<string>>(new Set());
+  const cameraDrag = useRef<{id:number;x:number;y:number;startX:number;startY:number;moved:boolean;touch:boolean}|null>(null);
   const joyMove = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const syncCombinedMovement = useCallback(() => {
@@ -175,11 +176,12 @@ export default function App() {
       }
     };
 
-    const onPointerUpGlobal = () => {
-      engineRef.current?.setAttackHeld(false);
+    const onPointerUpGlobal = (e: PointerEvent) => {
+      if(e.pointerType==='mouse'&&e.button===0)engineRef.current?.setAttackHeld(false);
     };
 
     const onBlur = () => {
+      cameraDrag.current=null;
       keysPressed.current.clear();
       joyMove.current = { x: 0, y: 0 };
       engineRef.current?.setAttackHeld(false);
@@ -225,21 +227,41 @@ export default function App() {
       {/* Dedicated isolated WebGL mount container */}
       <div
         ref={canvasMountRef}
+        onContextMenu={e=>e.preventDefault()}
         onPointerDown={(e) => {
-          if(engineRef.current?.clickClue(e.clientX,e.clientY))return;
-          // Allow mouse click/hold on desktop canvas for cursor-aimed rapid casting & attacks
-          if (
-            e.pointerType === 'mouse' &&
-            e.button === 0 &&
-            !inventoryOpen &&
-            !manualPause
-          ) {
-            engineRef.current?.setCursorAim(e.clientX, e.clientY, true);
-            attack(true,true);
+          if(inventoryOpen || manualPause || npc || page!==null)return;
+          if(e.pointerType!=='mouse'||e.button===2){
+            if(cameraDrag.current)return;
+            cameraDrag.current={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,touch:e.pointerType!=='mouse'};
+            e.currentTarget.setPointerCapture(e.pointerId);
+            e.preventDefault();
+            return;
           }
+          if(e.button!==0)return;
+          if(engineRef.current?.clickClue(e.clientX,e.clientY))return;
+          engineRef.current?.setCursorAim(e.clientX,e.clientY,true);
+          attack(true,true);
         }}
-        onPointerUp={() => engineRef.current?.setAttackHeld(false)}
-        className="w-full h-full"
+        onPointerMove={e=>{
+          const drag=cameraDrag.current;
+          if(!drag||drag.id!==e.pointerId)return;
+          if(!drag.moved && Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<5)return;
+          drag.moved=true;
+          engineRef.current?.rotateCamera(e.clientX-drag.x,e.clientY-drag.y);
+          drag.x=e.clientX;drag.y=e.clientY;
+        }}
+        onPointerUp={e=>{
+          const drag=cameraDrag.current;
+          if(drag?.id===e.pointerId){
+            cameraDrag.current=null;
+            if(drag.touch&&!drag.moved)engineRef.current?.clickClue(e.clientX,e.clientY);
+            return;
+          }
+          if(e.pointerType==='mouse'&&e.button===0)engineRef.current?.setAttackHeld(false);
+        }}
+        onPointerCancel={e=>{if(cameraDrag.current?.id===e.pointerId)cameraDrag.current=null;else if(e.pointerType==='mouse')engineRef.current?.setAttackHeld(false);}}
+        onLostPointerCapture={e=>{if(cameraDrag.current?.id===e.pointerId)cameraDrag.current=null;}}
+        className="w-full h-full touch-none"
       />
 
       {page!==null&&<div className="absolute inset-0 z-[90] grid place-items-center bg-black/60 p-4">

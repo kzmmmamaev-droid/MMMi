@@ -45,6 +45,76 @@ function surfaceTiles(roof: boolean) {
   return {map:texture(color,true),bumpMap:texture(relief)};
 }
 
+// Crop the actual surface pixels from the supplied three-view render. The
+// orthographic tower roof has straight courses; the larger tower wall gives
+// a more detailed sample of the weathered stone.
+function referenceSurface(image:HTMLImageElement, crop:[number,number,number,number]){
+  const size=256,canvas=document.createElement('canvas');
+  canvas.width=canvas.height=size;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true})!;
+  ctx.drawImage(image,...crop,0,0,size,size);
+  const pixels=ctx.getImageData(0,0,size,size), original=new Uint8ClampedArray(pixels.data);
+  const margin=9;
+  // Blend opposing edges so the repeated image does not show hard joins.
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const i=(y*size+x)*4;
+    const tx=Math.max(0,1-Math.min(x,size-1-x)/margin)*.5;
+    const ty=Math.max(0,1-Math.min(y,size-1-y)/margin)*.5;
+    const oppositeX=(y*size+size-1-x)*4,oppositeY=((size-1-y)*size+x)*4;
+    const oppositeBoth=((size-1-y)*size+size-1-x)*4;
+    for(let k=0;k<3;k++)pixels.data[i+k]=original[i+k]*(1-tx)*(1-ty)+original[oppositeX+k]*tx*(1-ty)+original[oppositeY+k]*(1-tx)*ty+original[oppositeBoth+k]*tx*ty;
+  }
+  ctx.putImageData(pixels,0,0);
+  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+  const bumpCanvas=document.createElement('canvas');bumpCanvas.width=bumpCanvas.height=size;
+  const bumpCtx=bumpCanvas.getContext('2d')!;
+  const bump=bumpCtx.createImageData(size,size);
+  for(let i=0;i<pixels.data.length;i+=4){
+    const l=pixels.data[i]*.299+pixels.data[i+1]*.587+pixels.data[i+2]*.114;
+    const h=T.MathUtils.clamp((l-65)*1.45+128,0,255);
+    bump.data.set([h,h,h,255],i);
+  }
+  bumpCtx.putImageData(bump,0,0);
+  const bumpMap=new T.CanvasTexture(bumpCanvas);
+  for(const t of [map,bumpMap]){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;}
+  return {map,bumpMap};
+}
+
+function archTexture(image:HTMLImageElement,crop:[number,number,number,number],door=false){
+  const canvas=document.createElement('canvas');canvas.width=128;canvas.height=256;
+  const ctx=canvas.getContext('2d')!;
+  ctx.save();ctx.beginPath();
+  ctx.moveTo(64,2);ctx.bezierCurveTo(29,31,5,71,5,116);
+  ctx.lineTo(5,door?254:241);ctx.lineTo(0,door?254:249);
+  ctx.lineTo(128,door?254:249);ctx.lineTo(123,door?254:241);
+  ctx.lineTo(123,116);ctx.bezierCurveTo(123,71,99,31,64,2);
+  ctx.closePath();ctx.clip();ctx.drawImage(image,...crop,0,0,128,256);ctx.restore();
+  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
+  return map;
+}
+
+function decorateTemple(root:T.Group,image:HTMLImageElement){
+  const window=archTexture(image,[1299,298,54,119]);
+  const door=archTexture(image,[1144,344,103,125],true);
+  const windowMaterial=new T.MeshStandardMaterial({map:window,roughness:.84,alphaTest:.35,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+  const doorMaterial=new T.MeshStandardMaterial({map:door,roughness:.94,alphaTest:.35,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+  const add=(x:number,y:number,z:number,angle:number,w:number,h:number,isDoor=false)=>{
+    const mesh=new T.Mesh(new T.PlaneGeometry(w,h),isDoor?doorMaterial:windowMaterial);
+    mesh.position.set(x,y,z);mesh.rotation.y=angle;mesh.receiveShadow=true;root.add(mesh);
+  };
+  // The actual wall planes of the GLB: the long nave steps out at the transept.
+  add(0,2.1,5.235,0,2.2,3.35,true);
+  add(0,2.8,-5.235,Math.PI,1.3,2.65);
+  add(1.86,2.1,2.35,Math.PI/2,1.95,3.35,true);
+  for(const sign of [-1,1]){
+    const angle=sign*Math.PI/2;
+    add(sign*3.34,2.8,-2.05,angle,1.25,2.65);
+    add(sign*1.86,2.8,4.2,angle,.95,2.5);
+    if(sign<0)add(sign*1.86,2.8,1.4,angle,1.1,2.65);
+  }
+  return ()=>{window.dispose();door.dispose();windowMaterial.dispose();doorMaterial.dispose();};
+}
+
 export function textureTemple(model:T.Object3D) {
   const root=new T.Group();
   const stone=surfaceTiles(false), tiles=surfaceTiles(true);
@@ -96,7 +166,19 @@ export function textureTemple(model:T.Object3D) {
     const mesh=new T.Mesh(geo,materials);
     mesh.name=o.name;mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
   });
-  return {root,dispose(){
+  let referenceMaps:ReturnType<typeof referenceSurface>[]=[];
+  let disposeDecoration:(()=>void)|undefined;
+  return {root,applyReference(image:HTMLImageElement){
+    if(referenceMaps.length)return;
+    referenceMaps=[referenceSurface(image,[290,401,112,137]),referenceSurface(image,[1050,17,84,96])];
+    for(let i=0;i<2;i++){
+      materials[i].map=referenceMaps[i].map;materials[i].bumpMap=referenceMaps[i].bumpMap;
+      materials[i].bumpScale=i===0?.045:.032;materials[i].needsUpdate=true;
+    }
+    disposeDecoration=decorateTemple(root,image);
+  },dispose(){
+    disposeDecoration?.();
+    referenceMaps.forEach(t=>{t.map.dispose();t.bumpMap.dispose();});
     root.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});
     materials.forEach(m=>m.dispose());
     [stone.map,stone.bumpMap,tiles.map,tiles.bumpMap].forEach(t=>t.dispose());
@@ -110,6 +192,10 @@ export function buildTemple(parent:T.Group,height:(x:number,z:number)=>number){
   new GLTFLoader().load('./assets/temple.glb',gltf=>{
     if(!disposed){
       temple=textureTemple(gltf.scene);anchor.add(temple.root);
+      const reference=new Image();
+      reference.onload=()=>{if(!disposed)temple?.applyReference(reference);};
+      reference.onerror=()=>console.warn('Temple reference texture unavailable; using fallback material');
+      reference.src='./assets/temple-reference.webp';
     }
     gltf.scene.traverse(o=>{
       if(o instanceof T.Mesh){

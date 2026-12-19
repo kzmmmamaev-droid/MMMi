@@ -518,6 +518,9 @@ export class DungeonEngine {
 
   // Camera & UX
   private cameraMode: CameraMode = 'third_person';
+  private cameraAzimuth = 0;
+  private cameraOrbit = 0;
+  private cameraTilt = 0;
   private camPos = new THREE.Vector3(0, 10, 40);
   private camLook = new THREE.Vector3(0, 1.2, 28);
   private shakeTimer = 0;
@@ -1730,6 +1733,20 @@ export class DungeonEngine {
     }
   }
 
+  public rotateCamera(dx: number, dy = 0): void {
+    if (this.isPaused || this.isDead) return;
+    this.cameraAzimuth -= dx * .006;
+    this.cameraTilt = THREE.MathUtils.clamp(this.cameraTilt + dy * .0035, -.28, .32);
+  }
+
+  private movementInWorld(x: number, z: number) {
+    // Use the rendered camera direction, including orbit smoothing.
+    const dx = this.camPos.x - this.camLook.x, dz = this.camPos.z - this.camLook.z;
+    const length = Math.hypot(dx, dz) || 1;
+    const sin = dx / length, cos = dz / length;
+    return { x: x * cos + z * sin, z: -x * sin + z * cos };
+  }
+
   public setCameraMode(mode: CameraMode): void {
     this.cameraMode = mode;
     this.pushHudSnapshot();
@@ -2524,8 +2541,9 @@ export class DungeonEngine {
 
     if (Math.hypot(this.moveInputX, this.moveInputY) > 0.15) {
       const len = Math.hypot(this.moveInputX, this.moveInputY);
-      this.dashDirX = this.moveInputX / len;
-      this.dashDirZ = this.moveInputY / len;
+      const dir = this.movementInWorld(this.moveInputX / len, this.moveInputY / len);
+      this.dashDirX = dir.x;
+      this.dashDirZ = dir.z;
       this.playerYaw = Math.atan2(this.dashDirX, this.dashDirZ);
     } else {
       this.dashDirX = Math.sin(this.playerYaw);
@@ -3827,8 +3845,7 @@ export class DungeonEngine {
     } else {
       const mag = Math.hypot(this.moveInputX, this.moveInputY);
       if (mag > 0.08) {
-        const nx = this.moveInputX / Math.max(1, mag);
-        const nz = this.moveInputY / Math.max(1, mag);
+        const {x:nx,z:nz} = this.movementInWorld(this.moveInputX / Math.max(1, mag), this.moveInputY / Math.max(1, mag));
         const speed = this.getMoveSpeed() * Math.min(1, mag);
         this.playerX += nx * speed * dt;
         this.playerZ += nz * speed * dt;
@@ -4967,12 +4984,14 @@ export class DungeonEngine {
     }
 
     const playerY = this.getGroundY(this.playerX, this.playerZ);
-    _v1.set(this.playerX, playerY + targetOffsetY, this.playerZ + targetOffsetZ);
-    _v2.set(
-      this.playerX,
-      playerY + 1.15,
-      this.playerZ - (!this.floor ? 4.5 : this.cameraMode === 'third_person' ? 1.8 : 0)
-    );
+    this.cameraOrbit = dt>=.9 ? this.cameraAzimuth : THREE.MathUtils.damp(this.cameraOrbit,this.cameraAzimuth,17,dt);
+    const sin=Math.sin(this.cameraOrbit), cos=Math.cos(this.cameraOrbit);
+    const radius=Math.hypot(targetOffsetY-1.15,targetOffsetZ);
+    const tilt=THREE.MathUtils.clamp(Math.atan2(targetOffsetY-1.15,targetOffsetZ)+this.cameraTilt,.24,1.18);
+    const horizontal=radius*Math.cos(tilt), vertical=radius*Math.sin(tilt);
+    _v1.set(this.playerX+sin*horizontal,playerY+1.15+vertical,this.playerZ+cos*horizontal);
+    const lead=!this.floor ? 4.5 : this.cameraMode === 'third_person' ? 1.8 : 0;
+    _v2.set(this.playerX-sin*lead,playerY+1.15,this.playerZ-cos*lead);
 
     if (dt >= 0.9) {
       this.camPos.copy(_v1);
