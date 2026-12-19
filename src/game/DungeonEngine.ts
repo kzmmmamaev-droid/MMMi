@@ -1,4 +1,4 @@
-import {storySites,bellReward,village,belfry,villageName,storyBossName} from './camp';
+import {storySites,bellReward,village,belfry,templeEntrance,villageName,storyBossName} from './camp';
 import type {PassiveKey} from './types';
 import {type Companion,buildCompanion,familiars} from './companions';
 import { SceneLighting } from './lighting';
@@ -2559,9 +2559,9 @@ export class DungeonEngine {
   private storyPage:number|null=null;
 
   private spawnRinger(){
-    this.spawnEnemyFromSpec({x:belfry.x,z:belfry.z-4,kind:'boss',boss:true,
+    this.spawnEnemyFromSpec({x:templeEntrance.x,z:templeEntrance.z+3.5,kind:'boss',boss:true,
       bossTitle:storyBossName,bossArchetype:'bone_reaper'},1,1);
-    this.spawnRingWave(belfry.x,.12,belfry.z,6,0xffbb46);
+    this.spawnRingWave(templeEntrance.x,.12,templeEntrance.z,6,0xffbb46);
   }
 
   private nearbyClue(){
@@ -5130,7 +5130,7 @@ export class DungeonEngine {
       floorInfo: {
         floor: this.floor,
         zoneName: !this.floor ? (Math.hypot(this.playerX-village.x,this.playerZ-village.z)<23?villageName:
-          Math.hypot(this.playerX-belfry.x,this.playerZ-belfry.z)<14?'Звонница':'Мрачный лес') : this.customMapConfig
+          Math.hypot(this.playerX-belfry.x,this.playerZ-belfry.z)<14?'Храм':'Мрачный лес') : this.customMapConfig
           ? this.customMapConfig.name
           : ZONE_NAMES[this.route.plans[this.floor-1]-1],
         enemiesRemaining: this.enemies.filter((e) => !e.dead).length + (!this.floor?this.pendingForestSpawns.length:0),

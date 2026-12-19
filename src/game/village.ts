@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {storySites,villageName} from './camp';
+import {storySites,villageName,belfry} from './camp';
+import {buildTemple,templeFootprint} from './temple';
 
 export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,shade:(x:number,z:number,r:number)=>void){
   const walls:{minX:number,maxX:number,minZ:number,maxZ:number}[]=[];
@@ -151,28 +152,17 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   villager(97,-87,0x8d492e,0x323336);
   villager(104,-89,0x616d40,wood,.91);
   const survivors=join(pieces,district);pieces=fixed;
-  // Ruined bell tower.
-  for(const s of [-1,1]){
-    shade(124+s*2.45,-110,2.8);
-    wall(124+s*2.45,-110,1.1,1.4);
-    for(let j=0;j<9;j++)box(j%2?stone:0x484555,124+s*2.45,.34+j*.67,-110,1.26,.65,1.43);
-    box(oak,124+s*1.79,4.84,-110,.27,2.64,.34,-s*.75);
-    for(let j=0;j<5;j++){
-      const x=124+s*(4+j*1.65),z=-113-Math.sin(j*.71)*3;
-      box(stone,x,.92,z,.9,1.84,.56,.11*s);
-      box(iron,x,1.45,z+.3,.56,.12,.08);
-      box(iron,x,1.32,z+.3,.11,.82,.08);
-    }
+  // The user's temple replaces the ruined outdoor bell tower.
+  const temple=buildTemple(district,height);
+  walls.push(templeFootprint);
+  for(const z of [-3,0,3])shade(belfry.x,belfry.z+z,5);
+  // Keep the grave markers beside the temple.
+  for(const s of [-1,1])for(let j=0;j<5;j++){
+    const x=belfry.x+s*(4.6+j*1.65),z=belfry.z-3-Math.sin(j*.71)*3;
+    box(stone,x,.92,z,.9,1.84,.56,.11*s);
+    box(iron,x,1.45,z+.3,.56,.12,.08);
+    box(iron,x,1.32,z+.3,.11,.82,.08);
   }
-  box(wood,124,5.98,-110,6.6,.48,.59);
-  pieces=[];
-  drum(iron,124,5.28,-110,.23,.24,1.15);
-  drum(0x986039,124,4,-110,.58,1.29,2.13);
-  drum(brass,124,2.91,-110,1.3,1.52,.38);
-  drum(brass,124,4.87,-110,.78,.81,.19);
-  box(oak,124,1.48,-110,.09,2.94,.09);
-  const bell=join(pieces,district);
-  pieces=fixed;
   // Wayside arrow at the junction.
   const y=height(32,-40);
   box(wood,32,y+1.55,-40,.24,3.3,.24);
@@ -187,7 +177,7 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   const mark=new T.Mesh(new T.OctahedronGeometry(.26),new T.MeshBasicMaterial({color:0xffd277}));
   district.add(mark);
   let stage=0;
-  return {walls,mark,grainMap,setStage(n:number){stage=n;mark.visible=n<4;bell.visible=n<4;
+  return {walls,mark,grainMap,setStage(n:number){stage=n;mark.visible=n<4;
       lid.position.x=n>=3?1.8:0;
       daughter.visible=n>=3;survivors.visible=n===5;},
     update(t:number,px:number,pz:number,dt:number){
@@ -211,5 +201,5 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
           m.transparent=m.opacity<1;m.depthWrite=!m.transparent;m.needsUpdate=true;
         }
       }
-    },dispose(){grainMap.dispose();map.dispose();}};
+    },dispose(){temple.dispose();grainMap.dispose();map.dispose();}};
 }
