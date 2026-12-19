@@ -9,6 +9,7 @@ import {
 } from './equipmentVisuals';
 import { DungeonTextureSet } from './textures';
 import { EquippedGear, HeroClassId, ItemRarity, LootItem } from './types';
+import { buildShieldVisual } from './shieldVisuals';
 import { buildWarriorTurnaroundModel } from './warriorModel';
 import { buildDetailedMonsterModel } from './monsterModels';
 
@@ -42,7 +43,7 @@ export type BossArchetypeId =
   | 'iron_tyrant'
   | 'blood_archdemon';
 
-export type HeroVisualSlot = 'weapon' | 'helmet' | 'armor' | 'greaves' | 'boots' | 'belt';
+export type HeroVisualSlot = 'shield' | 'weapon' | 'helmet' | 'armor' | 'greaves' | 'boots' | 'belt';
 
 export interface ArticulatedActor {
   root: THREE.Group;
@@ -79,6 +80,9 @@ export interface ArticulatedActor {
     boneTrim: THREE.MeshStandardMaterial;
     glow: THREE.MeshStandardMaterial;
   };
+  shieldPivot?: THREE.Group;
+  offhandVisuals?: THREE.Object3D[];
+  lastShieldKey?: string;
   lastWeaponKey?: string;
   lastHelmetKey?: string;
   lastGearKey?: string;
@@ -498,7 +502,7 @@ export function buildHeroModel(
     kneePivot.add(kneeDome, kneeWing);
 
     // Sculpted Boot Shaft / Shin Greave
-    const bootShaft = register(new THREE.Mesh(bootShaftGeo, bootMat));
+    const bootShaft = register(new THREE.Mesh(bootShaftGeo, greavesMat));
     kneePivot.add(bootShaft);
 
     // Front cuff trim
@@ -844,15 +848,6 @@ export function buildHeroModel(
   headGroup.add(helmVisualGroup);
   bodyGroup.add(headGroup);
 
-  const capePivot = new THREE.Group();
-  capePivot.position.set(0, 1.46, -0.26);
-  const capeGeo = createTatteredClothGeometry(0.74, 1.18, 1.18);
-  const capeMesh = register(new THREE.Mesh(capeGeo, clothMat));
-  capeMesh.position.y = -0.59;
-  capeMesh.rotation.x = 0.15;
-  capePivot.add(capeMesh);
-  bodyGroup.add(capePivot);
-
   // Sculpted Arm + Vambrace Bracer + Gauntlet builder
   const buildArmBase = (parentArm: THREE.Group) => {
     const upperArm = register(
@@ -872,6 +867,7 @@ export function buildHeroModel(
   leftArm.position.set(-0.46, 1.38, 0);
   buildArmBase(leftArm);
 
+  const offhandVisuals: THREE.Object3D[] = [];
   if (heroClass === 'rogue') {
     const daggerMat = glowMat.clone();
     weaponEquipMats.push(daggerMat);
@@ -879,13 +875,20 @@ export function buildHeroModel(
     dagger.rotation.x = Math.PI / 2;
     dagger.position.set(0, -0.52, 0.25);
     leftArm.add(dagger);
+    offhandVisuals.push(dagger);
   } else if (heroClass === 'necromancer') {
     const focus = register(new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), glowMat), false);
     focus.position.set(-0.04, -0.5, 0.22);
     const cage = register(new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.025, 4, 6), trimMat));
     cage.position.copy(focus.position);
     leftArm.add(focus, cage);
+    offhandVisuals.push(focus, cage);
   }
+  const shieldPivot = new THREE.Group();
+  shieldPivot.position.set(-0.15, -0.38, 0.18);
+  shieldPivot.rotation.y = -0.58;
+  shieldPivot.rotation.z = 0.1;
+  leftArm.add(shieldPivot);
   bodyGroup.add(leftArm);
 
   const rightArm = new THREE.Group();
@@ -913,10 +916,12 @@ export function buildHeroModel(
     leftArm,
     rightArm,
     weaponPivot,
-    cape: capePivot,
+    shieldPivot,
+    offhandVisuals,
     hitMeshes,
     equipMaterials: {
       weapon: weaponEquipMats,
+      shield: [],
       helmet: [helmMat, helmTrimMat],
       armor: [cuirassMat, pauldronMat],
       greaves: [greavesMat],
@@ -1022,6 +1027,27 @@ export function syncHeroEquipmentAppearance(
     actor.weaponAccentMaterials = builtWpn.accentMats;
   }
 
+  // The left forearm has a persistent pivot, moved by HeroMotion with the elbow.
+  const shieldKey = equipped.shield?.id ?? 'none';
+  if (actor.shieldPivot && actor.lastShieldKey !== shieldKey) {
+    actor.lastShieldKey = shieldKey;
+    // The shield owns its face texture; unlike shared equipment swatches it can be freed.
+    actor.shieldPivot.traverse(obj => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+        obj.material.map?.dispose();
+      }
+    });
+    disposeChildVisualGroup(actor.shieldPivot);
+    matMap.shield = [];
+    actor.shieldPivot.visible = !!equipped.shield;
+    for (const visual of actor.offhandVisuals ?? []) visual.visible = !equipped.shield;
+    if (equipped.shield) {
+      const shield = buildShieldVisual(equipped.shield);
+      actor.shieldPivot.add(shield.group);
+      matMap.shield = shield.materials;
+    }
+  }
+
   // 2. Rebuild 3D Helmet Mesh in headGroup when helmet changes
   const helmetKey = equipped.helmet
     ? `${equipped.helmet.id}:${equipped.helmet.iconId}:${equipped.helmet.material}`
@@ -1100,6 +1126,7 @@ export function applyEquipmentRarityGlow(
 
   const slotPairs: [HeroVisualSlot, ItemRarity | null][] = [
     ['weapon', equipped.weapon?.rarity ?? null],
+    ['shield', equipped.shield?.rarity ?? null],
     ['helmet', equipped.helmet?.rarity ?? null],
     ['armor', equipped.armor?.rarity ?? null],
     ['greaves', equipped.greaves?.rarity ?? null],

@@ -87,7 +87,7 @@ export class HeroMotion {
     const follow = smoothstep(progress, 0.39, 0.66) * (1 - smoothstep(progress, 0.66, 1));
     const sweep = wind - 0.92 * follow;
     const reverse = combo === 0;
-    const offhand = rogue && reverse && !skill;
+    const offhand = rogue && reverse && !skill && !a.shieldPivot?.visible;
     const strength = skill ? 1.12 : combo === 2 ? 1 : 0.87;
     // A rapid series of spells holds the staff up between pulses.
     const casting = ranged && !skill;
@@ -152,7 +152,7 @@ export class HeroMotion {
 
       const drive = -sign * swing;
       const active = offhand ? i === 0 : i === 1;
-      const shield = warrior && i === 0;
+      const shield = !!a.shieldPivot?.visible && i === 0;
       const focus = this.kind === 'necromancer' && i === 0;
       const pump = gait.swing * (shield ? 0.54 : ranged && i === 1 ? 0.68 : 1);
       let shoulder = 0.06 + pump * drive + 0.25 * run + 0.024 * breath;

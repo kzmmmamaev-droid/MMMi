@@ -200,17 +200,49 @@ const SLOT_BASES: Record<Exclude<ItemSlot, 'weapon'>, ItemBaseSpec[]> = {
     { name: 'ламеллярный панцирь', gender: 'm', iconId: 'armor_crimson_lamellar', materials: ['blood_bronze', 'dark_steel', 'infernal_gold'] },
     { name: 'солнечный нагрудник', gender: 'm', iconId: 'armor_sun_parade', materials: ['silver_ash', 'infernal_gold', 'blood_bronze'] },
   ],
+  shield: [
+    { name: 'солнечный круглый щит', gender: 'm', iconId: 'shield_sun', materials: ['witchwood'] },
+    { name: 'стальной баклер', gender: 'm', iconId: 'shield_buckler', materials: ['dark_steel'] },
+    { name: 'щит Цапли', gender: 'm', iconId: 'shield_heron', materials: ['dark_steel'] },
+    { name: 'щит Грома', gender: 'm', iconId: 'shield_thunder', materials: ['blood_bronze'] },
+    { name: 'башенный щит', gender: 'm', iconId: 'shield_castle', materials: ['witchwood'] },
+    { name: 'щит Вепря', gender: 'm', iconId: 'shield_boar', materials: ['cured_leather'] },
+    { name: 'плетёный щит', gender: 'm', iconId: 'shield_wicker', materials: ['witchwood'] },
+    { name: 'бронзовый щит Спирали', gender: 'm', iconId: 'shield_spiral', materials: ['blood_bronze'] },
+    { name: 'щит Алой розы', gender: 'm', iconId: 'shield_rose', materials: ['dark_steel'] },
+    { name: 'выемчатый рыцарский щит', gender: 'm', iconId: 'shield_chevron', materials: ['dark_steel'] },
+    { name: 'аметистовый витражный щит', gender: 'm', iconId: 'shield_stained_glass', materials: ['obsidian'] },
+    { name: 'щит Живого леса', gender: 'm', iconId: 'shield_bark', materials: ['witchwood'] },
+    { name: 'вулканический щит', gender: 'm', iconId: 'shield_lava', materials: ['obsidian'] },
+    { name: 'щит Лунного серпа', gender: 'm', iconId: 'shield_moon', materials: ['silver_ash'] },
+    { name: 'изумрудный щит Скарабея', gender: 'm', iconId: 'shield_beetle', materials: ['spectral_jade'] },
+    { name: 'перламутровый щит', gender: 'm', iconId: 'shield_shell', materials: ['bone'] },
+    { name: 'ледяной кристальный щит', gender: 'm', iconId: 'shield_ice', materials: ['silver_ash'] },
+    { name: 'щит Вороньего крыла', gender: 'm', iconId: 'shield_raven', materials: ['obsidian'] },
+    { name: 'фарфоровый щит', gender: 'm', iconId: 'shield_porcelain', materials: ['silver_ash'] },
+    { name: 'щит Костяного склепа', gender: 'm', iconId: 'shield_bones', materials: ['bone'] },
+  ],
   greaves: [
-    { name: 'сегментные поножи', gender: 'p', iconId: 'greaves_articulated_steel', materials: ['rusty_iron', 'dark_steel', 'silver_ash'] },
-    { name: 'шнурованные кожаные поножи', gender: 'p', iconId: 'greaves_laced_leather', materials: ['cured_leather', 'witchwood'] },
-    { name: 'стёганые обмотки', gender: 'p', iconId: 'greaves_quilted_wraps', materials: ['cured_leather', 'bone', 'dark_steel'] },
-    { name: 'чешуйчатые поножи', gender: 'p', iconId: 'greaves_bronze_scale', materials: ['blood_bronze', 'infernal_gold', 'rusty_iron'] },
-    { name: 'поножи из живой коры', gender: 'p', iconId: 'greaves_bark_guards', materials: ['witchwood', 'spectral_jade', 'cured_leather'] },
-    { name: 'костяные наголенники', gender: 'p', iconId: 'greaves_ossuary_bones', materials: ['bone', 'cured_leather', 'blood_bronze'] },
-    { name: 'хрустальные поножи Бездны', gender: 'p', iconId: 'greaves_crystal_shards', materials: ['obsidian', 'silver_ash', 'spectral_jade'] },
-    { name: 'кольчужные чулки', gender: 'p', iconId: 'greaves_heavy_chainmail', materials: ['rusty_iron', 'dark_steel', 'silver_ash'] },
-    { name: 'ламеллярные поножи', gender: 'p', iconId: 'greaves_crimson_lamellar', materials: ['blood_bronze', 'dark_steel', 'infernal_gold'] },
-    { name: 'гравированные поножи', gender: 'p', iconId: 'greaves_silver_parade', materials: ['silver_ash', 'infernal_gold', 'dark_steel'] },
+    { name: 'крылатые латные поножи', gender: 'p', iconId: 'greaves_articulated_steel', materials: ['dark_steel'] },
+    { name: 'поножи с кожаными перьями', gender: 'p', iconId: 'greaves_laced_leather', materials: ['cured_leather'] },
+    { name: 'клёпаные бригантинные поножи', gender: 'p', iconId: 'greaves_heavy_chainmail', materials: ['dark_steel'] },
+    { name: 'бронзовые поножи Овна', gender: 'p', iconId: 'greaves_bronze_scale', materials: ['blood_bronze'] },
+    { name: 'стёганые поножи', gender: 'p', iconId: 'greaves_quilted_wraps', materials: ['cured_leather'] },
+    { name: 'поножи с шёлковой шнуровкой', gender: 'p', iconId: 'greaves_samurai_lamellar', materials: ['dark_steel'] },
+    { name: 'ажурные поножи Розы', gender: 'p', iconId: 'greaves_rose_steel', materials: ['dark_steel'] },
+    { name: 'багровые поножи Вепря', gender: 'p', iconId: 'greaves_crimson_lamellar', materials: ['cured_leather'] },
+    { name: 'гофрированные серебряные поножи', gender: 'p', iconId: 'greaves_silver_parade', materials: ['silver_ash'] },
+    { name: 'плетёные поножи', gender: 'p', iconId: 'greaves_wicker', materials: ['witchwood'] },
+    { name: 'аметистовые витражные поножи', gender: 'p', iconId: 'greaves_amethyst_glass', materials: ['obsidian'] },
+    { name: 'янтарные листовые поножи', gender: 'p', iconId: 'greaves_amber_leaf', materials: ['witchwood'] },
+    { name: 'вулканические поножи', gender: 'p', iconId: 'greaves_lava', materials: ['obsidian'] },
+    { name: 'лунные поножи', gender: 'p', iconId: 'greaves_moon', materials: ['silver_ash'] },
+    { name: 'поножи из живой коры', gender: 'p', iconId: 'greaves_bark_guards', materials: ['witchwood'] },
+    { name: 'перламутровые поножи', gender: 'p', iconId: 'greaves_shell', materials: ['bone'] },
+    { name: 'ледяные хрустальные поножи', gender: 'p', iconId: 'greaves_crystal_shards', materials: ['silver_ash'] },
+    { name: 'вороньи поножи', gender: 'p', iconId: 'greaves_raven', materials: ['obsidian'] },
+    { name: 'фарфоровые поножи', gender: 'p', iconId: 'greaves_porcelain', materials: ['silver_ash'] },
+    { name: 'костяные поножи с аметистом', gender: 'p', iconId: 'greaves_ossuary_bones', materials: ['bone'] },
   ],
   boots: [
     { name: 'латные сабатоны', gender: 'p', iconId: 'boots_steel_sabatons', materials: ['rusty_iron', 'dark_steel', 'silver_ash'] },
@@ -223,6 +255,16 @@ const SLOT_BASES: Record<Exclude<ItemSlot, 'weapon'>, ItemBaseSpec[]> = {
     { name: 'чёрные сапоги с пряжками', gender: 'p', iconId: 'boots_black_buckled', materials: ['dark_steel', 'cured_leather', 'obsidian'] },
     { name: 'парчовые сапоги аристократа', gender: 'p', iconId: 'boots_crimson_brocade', materials: ['blood_bronze', 'infernal_gold'] },
     { name: 'когтистые сапоги склепа', gender: 'p', iconId: 'boots_bone_claws', materials: ['bone', 'obsidian', 'spectral_jade'] },
+    { name: 'сегментные латные сапоги', gender: 'p', iconId: 'boots_segmented', materials: ['dark_steel'] },
+    { name: 'шнурованные кожаные сапоги', gender: 'p', iconId: 'boots_laced', materials: ['cured_leather'] },
+    { name: 'стёганые сапоги', gender: 'p', iconId: 'boots_quilted', materials: ['cured_leather'] },
+    { name: 'бронзовые ламеллярные сапоги', gender: 'p', iconId: 'boots_lamellar', materials: ['blood_bronze'] },
+    { name: 'сапоги из коры', gender: 'p', iconId: 'boots_bark', materials: ['witchwood'] },
+    { name: 'костяные сапоги', gender: 'p', iconId: 'boots_ossuary', materials: ['bone'] },
+    { name: 'кристальные сапоги', gender: 'p', iconId: 'boots_shards', materials: ['obsidian'] },
+    { name: 'кольчужные сапоги', gender: 'p', iconId: 'boots_chainmail', materials: ['dark_steel'] },
+    { name: 'багровые ламеллярные сапоги', gender: 'p', iconId: 'boots_red_lamellar', materials: ['blood_bronze'] },
+    { name: 'парадные серебряные сапоги', gender: 'p', iconId: 'boots_parade', materials: ['silver_ash'] },
   ],
   belt: [
     { name: 'цепной ремень', gender: 'm', iconId: 'belt_iron_chain', materials: ['rusty_iron', 'dark_steel', 'silver_ash'] },
@@ -284,6 +326,7 @@ const suffixes: Record<Bonus,string[]> = {
 // Track only the previous property per slot. A new roll can never repeat it.
 const previous = new Map<string,Bonus>();
 const pools:Record<ItemSlot,Bonus[]>={
+  shield:['armor','maxHp','maxMana'],
   weapon:['critChance','critDamage','moveSpeed','maxMana'],
   helmet:['armor','maxHp','maxMana','critChance'],
   armor:['armor','maxHp','maxMana'],
@@ -300,6 +343,7 @@ function rollStats(slot:ItemSlot,hero:HeroClassId,rarity:ItemRarity,level:number
   const scale=(1+(level-1)*.23)*[1,1.2,1.5,1.95][rank];
   const roll=(base:number,spread:number,mult=scale)=>Math.round((base+Math.random()*spread)*mult);
   const stats:ItemStats={};
+  if(slot==='shield') stats.armor=roll(4,3);
   if(slot==='weapon'){
     stats[power]=power==='damage'?roll(7,5):roll(9,6);
     if(!rank)return {stats,bonus:power};
@@ -312,7 +356,7 @@ function rollStats(slot:ItemSlot,hero:HeroClassId,rarity:ItemRarity,level:number
   previous.set(key,bonus);
   // Percentages grow slowly with rarity and do not compound with floor level.
   switch(bonus){
-    case 'armor': stats.armor=slot==='armor'?roll(6,4):roll(3,3); break;
+    case 'armor': stats.armor=(stats.armor??0)+(slot==='armor'?roll(6,4):roll(3,3)); break;
     case 'maxHp': stats.maxHp=slot==='armor'?roll(21,14):roll(14,10); break;
     case 'maxMana': stats.maxMana=roll(9,6); break;
     case 'damage': stats.damage=roll(4,3); break;
@@ -368,6 +412,7 @@ export const RARITY_META: Record<
 
 export const SLOT_LABELS: Record<ItemSlot, string> = {
   weapon: 'Оружие',
+  shield: 'Щит',
   helmet: 'Шлем',
   armor: 'Кираса',
   greaves: 'Поножи',
@@ -379,6 +424,7 @@ export const SLOT_LABELS: Record<ItemSlot, string> = {
 
 export const EQUIP_SLOT_LABELS: Record<EquipSlotKey, string> = {
   weapon: 'Оружие',
+  shield: 'Щит',
   helmet: 'Шлем',
   armor: 'Кираса',
   greaves: 'Поножи',
@@ -435,7 +481,7 @@ export function generateLootItem(
   forcedSlot?: ItemSlot
 ): LootItem {
   const rarity = forcedRarity ?? rollRarity(floor);
-  const slots: ItemSlot[] = ['weapon', 'helmet', 'armor', 'greaves', 'boots', 'belt', 'ring', 'amulet'];
+  const slots: ItemSlot[] = ['weapon', 'shield', 'helmet', 'armor', 'greaves', 'boots', 'belt', 'ring', 'amulet'];
   const slot = forcedSlot ?? pick(slots);
   const level = Math.max(1, floor + Math.floor(Math.random() * 2));
 

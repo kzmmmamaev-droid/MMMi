@@ -140,6 +140,7 @@ const PAPER_DOLL_SLOTS: PaperDollSlotPos[] = [
   { key: 'helmet', shortLabel: 'Шлем', topPct: 11, leftPct: 50 },
   { key: 'amulet', shortLabel: 'Амулет', topPct: 23, leftPct: 82 },
   { key: 'weapon', shortLabel: 'Оружие', topPct: 37, leftPct: 17 },
+  { key: 'shield', shortLabel: 'Щит', topPct: 40, leftPct: 83 },
   { key: 'armor', shortLabel: 'Кираса', topPct: 34, leftPct: 50 },
   { key: 'belt', shortLabel: 'Пояс', topPct: 52, leftPct: 50 },
   { key: 'ring1', shortLabel: 'Кольцо I', topPct: 57, leftPct: 17 },
@@ -223,14 +224,6 @@ const HeroPaperDollArt: React.FC<{ heroClass: HeroClassId }> = ({ heroClass }) =
         <line x1="76" y1="226" x2="58" y2="238" />
         <line x1="204" y1="226" x2="222" y2="238" />
       </g>
-
-      <path
-        d="M96 98 L68 134 L58 296 L96 286 L140 302 L184 286 L222 296 L212 134 L184 98 Z"
-        fill={palette.cloak}
-        stroke="#0a070f"
-        strokeWidth="2.5"
-        opacity="0.88"
-      />
 
       <path
         d="M112 232 L134 232 L130 336 L104 336 Z"

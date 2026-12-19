@@ -585,6 +585,16 @@ export function buildWarriorTurnaroundModel(textures: DungeonTextureSet): Articu
     // Baggy brown leather trousers
     const breeches = register(new THREE.Mesh(thighBreechesGeo, leatherMat));
     legPivot.add(breeches);
+    // Articulated thigh plates now belong to the greaves slot, not the boots.
+    for (let n=0;n<3;n++) {
+      const plate = register(new THREE.Mesh(
+        new THREE.CylinderGeometry(.166-n*.008,.174-n*.008,.087,12,1,true,-Math.PI*.40,Math.PI*.8),
+        greavesMat
+      ));
+      plate.position.y=-.065-n*.093;
+      plate.rotation.y=side*.22;
+      legPivot.add(plate);
+    }
 
     // Articulated Knee Pivot at y = -0.34 (world y = 0.38)
     const kneePivot = new THREE.Group();
@@ -933,17 +943,6 @@ export function buildWarriorTurnaroundModel(textures: DungeonTextureSet): Articu
   headGroup.add(helmVisualGroup);
   bodyGroup.add(headGroup);
 
-  // Subtle dark-olive battle cloak at back (keeps silhouette faithful without obscuring front/side view)
-  const capePivot = new THREE.Group();
-  capePivot.position.set(0, 1.44, -0.25);
-  const capeMesh = register(
-    new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.85, 0.028), clothMat)
-  );
-  capeMesh.position.y = -0.43;
-  capeMesh.rotation.x = 0.14;
-  capePivot.add(capeMesh);
-  bodyGroup.add(capePivot);
-
   // 7. ARMS: Brown Leather Sleeves + Gold-Trimmed Steel Vambraces + Articulated Steel Gauntlets
   const buildWarriorArm = (parentArm: THREE.Group, side: -1 | 1) => {
     const upperSleeve = register(
@@ -999,40 +998,12 @@ export function buildWarriorTurnaroundModel(textures: DungeonTextureSet): Articu
   leftArm.position.set(-0.48, 1.36, 0);
   buildWarriorArm(leftArm, -1);
 
-  // Matching Faceted Steel & Gold Heater Shield on Left Forearm
-  const shieldShape = new THREE.Shape();
-  shieldShape.moveTo(-0.24, 0.3);
-  shieldShape.lineTo(0.24, 0.3);
-  shieldShape.lineTo(0.26, 0.02);
-  shieldShape.lineTo(0.17, -0.22);
-  shieldShape.lineTo(0, -0.36);
-  shieldShape.lineTo(-0.17, -0.22);
-  shieldShape.lineTo(-0.26, 0.02);
-  shieldShape.closePath();
-
-  const shieldBodyGeo = new THREE.ExtrudeGeometry(shieldShape, {
-    depth: 0.045,
-    bevelEnabled: true,
-    bevelSegments: 1,
-    steps: 1,
-    bevelSize: 0.015,
-    bevelThickness: 0.012,
-  });
-  shieldBodyGeo.center();
-  const shieldGroup = new THREE.Group();
-  shieldGroup.rotation.y = -Math.PI * 0.42;
-  shieldGroup.rotation.z = 0.14;
-  shieldGroup.position.set(-0.12, -0.4, 0.14);
-
-  const shieldPlate = register(new THREE.Mesh(shieldBodyGeo, armorMat));
-  const shieldRim = register(new THREE.Mesh(shieldBodyGeo, trimMat));
-  shieldRim.scale.set(1.08, 1.07, 0.72);
-  shieldRim.position.z = -0.012;
-  const shieldBoss = register(new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), trimMat));
-  shieldBoss.scale.set(0.9, 1.15, 0.65);
-  shieldBoss.position.z = 0.042;
-  shieldGroup.add(shieldRim, shieldPlate, shieldBoss);
-  leftArm.add(shieldGroup);
+  // Empty offhand until the player equips a real shield.
+  const shieldPivot = new THREE.Group();
+  shieldPivot.position.set(-0.15, -0.38, 0.18);
+  shieldPivot.rotation.y = -0.58;
+  shieldPivot.rotation.z = 0.1;
+  leftArm.add(shieldPivot);
   bodyGroup.add(leftArm);
 
   const rightArm = new THREE.Group();
@@ -1057,10 +1028,11 @@ export function buildWarriorTurnaroundModel(textures: DungeonTextureSet): Articu
     leftArm,
     rightArm,
     weaponPivot,
-    cape: capePivot,
+    shieldPivot,
     hitMeshes,
     equipMaterials: {
       weapon: builtWeapon.baseMats,
+      shield: [],
       helmet: [helmMat, trimMat],
       armor: [cuirassMat, pauldronMat],
       greaves: [greavesMat],
