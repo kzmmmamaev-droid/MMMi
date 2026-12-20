@@ -378,12 +378,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               {forest&&hud.bellStage<storyCompleteStage&&<circle cx={storySites[hud.bellStage].x/forestRadius} cy={storySites[hud.bellStage].z/forestRadius}
                 r=".056" fill="#ffca52" stroke="#382014" strokeWidth=".018"/>}
               {/* Player Indicator */}
-              <circle
-                cx={hud.playerNormPos.x}
-                cy={hud.playerNormPos.z}
-                r={forest ? .036 : .095}
-                fill="#ffffff"
-              />
+              <g transform={`translate(${hud.playerNormPos.x} ${hud.playerNormPos.z}) rotate(${hud.playerNormPos.cameraHeading*180/Math.PI}) scale(${forest ? .078 : .12})`}>
+                <path d="M 0 -1 L .68 .68 L -.68 .68 Z" fill="#ffffff" stroke="#181319" strokeWidth=".15" strokeLinejoin="round" />
+              </g>
             </svg>
           </div>
         </div>

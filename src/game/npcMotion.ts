@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {stabilizeNpcShoulders} from './npcSkin';
+import {alignRelaxedHand,fittedHandAxis} from './handPose';
 
 // glTF loaders may remove punctuation from joint names.
 export function npcBones(model:T.Object3D){
@@ -9,6 +10,7 @@ export function npcBones(model:T.Object3D){
 }
 export class NpcMotion {
   private bones:Map<string,T.Bone>;
+  private palmAxes=new Map<string,T.Vector3>();
   private correctShoulders:()=>void;
   private clock:number;
   private stride=0;
@@ -19,6 +21,7 @@ export class NpcMotion {
   constructor(private model:T.Group,private anchor:T.Group,seed:number){
     this.correctShoulders=stabilizeNpcShoulders(model);
     this.bones=npcBones(model);this.clock=seed;
+    for(const side of ['L','R']){const hand=this.bones.get('Hand'+side);if(hand)this.palmAxes.set(side,fittedHandAxis(model,hand,new T.Vector3(0,1,0),.8));}
   }
   // Three's mixer skips writes for unchanged channels. Restore the last
   // sampled transforms first, so procedural offsets cannot accumulate.
@@ -63,6 +66,11 @@ export class NpcMotion {
       // outward spread of the baked idle. Keep a little walking clearance.
       this.rotate('UpperArm'+side,Z,-sign*(3.5-1.6*w));
       this.rotate('Forearm'+side,X,-3-w*5*Math.max(0,Math.cos(phase))+2*Math.sin(t*.72+sign));
+      // NPC rigs use +Y along the fingers and mirrored X for the thumb.
+      // Remove the baked wrist twist and align the palm with the forearm.
+      const hand=this.bones.get('Hand'+side),forearm=this.bones.get('Forearm'+side);
+      if(hand&&forearm)alignRelaxedHand(hand,forearm,this.anchor.getWorldQuaternion(new T.Quaternion()),
+        this.palmAxes.get(side)??Y,new T.Vector3(sign,0,0),sign);
     }
     this.correctShoulders();
     if(w<.002)return;

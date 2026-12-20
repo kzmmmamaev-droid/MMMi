@@ -8,6 +8,7 @@ import {gunzipSync} from 'node:zlib';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {HeroAvatarPose} from '../src/game/heroAvatar';
+import {fittedHandAxis} from '../src/game/handPose';
 import type {HeroClassId} from '../src/game/types';
 
 function geometryOnly(kind:HeroClassId):ArrayBuffer {
@@ -43,10 +44,12 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
   assert.ok(skin,kind+' missing skinned mesh');
   const vertex=new T.Vector3(),vertexCount=skin.geometry.getAttribute('position').count;
   let fullSpeedSpread=0;
+  const handAxes=['L','R'].map((side,i)=>fittedHandAxis(scene,pose.bone('Hand'+side),new T.Vector3(i===0?-1:1,0,0),.55));
+  const stanceAtFull=kind==='rogue'?.34:.35;
   for(const rate of [speed,speed*.5]){
     const leg:number[]=[],arm:number[]=[],foot:number[]=[];
     const kneeBins=Array.from({length:10},()=>[] as number[]);
-    let clear=0,opposite=0,maxArmSpeed=0,maxFootSpread=0,minGround=Infinity;
+    let clear=0,opposite=0,maxArmSpeed=0,maxFootSpread=0,minGround=Infinity,maxLaneWidth=0,minLaneWidth=Infinity,minPushOff=Infinity,maxWristError=0,minThumbDot=1;
     let lastArm:T.Quaternion|undefined,lastHip:number|undefined,maxHipStep=0;
     const pos=(n:string)=>pose.bone(n).getWorldPosition(new T.Vector3()).z;
     for(let i=0;i<480;i++){
@@ -65,6 +68,21 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
       const flexion=180-T.MathUtils.radToDeg(thigh.sub(knee).angleTo(ankle.sub(knee)));
       // Sample actual joint angles over one stride, not just the input targets.
       kneeBins[Math.floor((pose as unknown as {phase:number}).phase*10)].push(flexion);
+      const phase=(pose as unknown as {phase:number}).phase;
+      const stance=rate===speed?stanceAtFull:T.MathUtils.lerp(.38,stanceAtFull,T.MathUtils.smoothstep(rate,0,6.4));
+      if(phase>stance-.04&&phase<stance)minPushOff=Math.min(minPushOff,flexion);
+      const left=pose.bone('FootL').getWorldPosition(new T.Vector3()),right=pose.bone('FootR').getWorldPosition(new T.Vector3());
+      const laneWidth=right.x-left.x;
+      maxLaneWidth=Math.max(maxLaneWidth,laneWidth);minLaneWidth=Math.min(minLaneWidth,laneWidth);
+      for(const [j,label] of ['L','R'].entries()){
+        const hand=pose.bone('Hand'+label),forearm=pose.bone('Forearm'+label);
+        const dir=hand.getWorldPosition(new T.Vector3()).sub(forearm.getWorldPosition(new T.Vector3())).normalize();
+        const q=hand.getWorldQuaternion(new T.Quaternion());
+        maxWristError=Math.max(maxWristError,T.MathUtils.radToDeg(handAxes[j].clone().applyQuaternion(q).angleTo(dir)));
+        const thumb=(kind==='rogue'?new T.Vector3(0,0,1):new T.Vector3(0,1,0)).applyQuaternion(q);
+        thumb.addScaledVector(dir,-thumb.dot(dir)).normalize();
+        minThumbDot=Math.min(minThumbDot,thumb.dot(dir.clone().cross(new T.Vector3(1,0,0)).normalize()));
+      }
       const hipY=pose.bone('Hips').position.y;
       if(lastHip!==undefined)maxHipStep=Math.max(maxHipStep,Math.abs(hipY-lastHip));
       lastHip=hipY;
@@ -79,12 +97,14 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
       if(Math.abs(kneeDifference)>.08){clear++;if(kneeDifference*handDifference<0)opposite++;}
     }
     const flexion=kneeBins.map(bin=>bin.reduce((sum,n)=>sum+n,0)/bin.length);
-    assert.ok(kneeBins.flat().every(n=>n>19.5&&n<115),kind+' locked or overflexed knee');
-    assert.ok(flexion.every(n=>n>20&&n<115),kind+' straight or overflexed knee: '+flexion);
-    assert.ok(Math.max(flexion[1],flexion[2])>flexion[0]&&Math.max(flexion[1],flexion[2])>34,kind+' missing stance compression');
-    assert.ok(flexion[5]>80&&flexion[6]>90,kind+' missing heel recovery');
-    assert.ok(flexion[9]<42&&flexion[9]>20,kind+' terminal swing does not extend naturally');
-    console.log(kind,'knee flexion by stride decile',flexion.map(Math.round),'minimum',Math.min(...kneeBins.flat()).toFixed(1));
+    assert.ok(kneeBins.flat().every(n=>n>4&&n<100),kind+' hyperextended or overflexed knee');
+    assert.ok(minPushOff<(rate===speed?11:17),kind+' rear leg stays bent at push-off '+minPushOff);
+    assert.ok(Math.max(flexion[1],flexion[2])>flexion[0]&&Math.max(flexion[1],flexion[2])>28,kind+' missing stance compression');
+    assert.ok(flexion[5]>60&&flexion[6]>80,kind+' missing heel recovery');
+    assert.ok(flexion[9]<32,kind+' terminal swing does not extend naturally');
+    assert.ok(maxLaneWidth<.28&&minLaneWidth>.17,kind+' wide or crossing feet '+minLaneWidth+' '+maxLaneWidth);
+    assert.ok(maxWristError<1&&minThumbDot>.97,kind+' twisted wrist '+maxWristError+' '+minThumbDot);
+    console.log(kind,'knee flexion by stride decile',flexion.map(Math.round),'minimum',Math.min(...kneeBins.flat()).toFixed(1),'push-off',minPushOff.toFixed(1),'foot lanes',minLaneWidth.toFixed(3),maxLaneWidth.toFixed(3),'wrist error',maxWristError.toFixed(2));
     const score=correlation(leg,arm),footScore=correlation(foot,arm);
     assert.ok(score<-.90,kind+' knee/hand phase correlation: '+score);
     assert.ok(opposite/clear>.98,kind+' contralateral lead mismatch');

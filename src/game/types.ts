@@ -513,7 +513,7 @@ export interface HudSnapshot {
   equipped: EquippedGear;
   minimap: MinimapDot[];
   minimapWalls: MinimapWall[];
-  playerNormPos: { x: number; z: number; yaw: number };
+  playerNormPos: { x: number; z: number; yaw: number; cameraHeading: number };
   cameraMode: CameraMode;
   isDead: boolean;
   isPaused: boolean;

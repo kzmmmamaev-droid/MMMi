@@ -3,7 +3,8 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
-import {NpcMotion} from '../src/game/npcMotion';
+import {NpcMotion,npcBones} from '../src/game/npcMotion';
+import {fittedHandAxis} from '../src/game/handPose';
 function pack(doc:any,tail:Buffer){
  const j=JSON.stringify(doc),p=Buffer.from(j+' '.repeat((4-Buffer.byteLength(j)%4)%4)),h=Buffer.alloc(20);
  h.write('glTF');h.writeUInt32LE(2,4);h.writeUInt32LE(20+p.length+tail.length,8);h.writeUInt32LE(p.length,12);h.write('JSON',16);
@@ -35,8 +36,22 @@ for(const id of ['0','1','2','3','4','peasant']){
  const anchor=new T.Group();anchor.add(model);const mixer=new T.AnimationMixer(model),idle=gltf.animations.at(-1)!;mixer.clipAction(idle).play();mixer.update(.22);
  const old=report(mesh,model);
  const motion=new NpcMotion(model,anchor,1);
+ const joints=npcBones(model);
+ const axes=['L','R'].map(side=>fittedHandAxis(model,joints.get('Hand'+side)!,new T.Vector3(0,1,0),.8));
+ let maxWristError=0;
+ function checkHands(){
+   for(const [i,side] of ['L','R'].entries()){
+     const hand=joints.get('Hand'+side)!,forearm=joints.get('Forearm'+side)!;
+     const dir=hand.getWorldPosition(new T.Vector3()).sub(forearm.getWorldPosition(new T.Vector3())).normalize();
+     const q=hand.getWorldQuaternion(new T.Quaternion());
+     maxWristError=Math.max(maxWristError,T.MathUtils.radToDeg(axes[i].clone().applyQuaternion(q).angleTo(dir)));
+     const thumb=new T.Vector3(i===0?1:-1,0,0).applyQuaternion(q);
+     thumb.addScaledVector(dir,-thumb.dot(dir)).normalize();
+     if(thumb.dot(dir.clone().cross(new T.Vector3(1,0,0)).normalize())<.96)throw Error('Twisted thumb '+id+' '+side);
+   }
+ }
  motion.update(0,0);
- const fixed=report(mesh,model);
+ const fixed=report(mesh,model);checkHands();
  let changed=0,helperWeight=0,corrected=0,maxDelta=0;
  const index=mesh.geometry.getAttribute('skinIndex'),weights=mesh.geometry.getAttribute('skinWeight');
  for(let i=0;i<index.count;i++){
@@ -47,6 +62,7 @@ for(const id of ['0','1','2','3','4','peasant']){
  }
  if(mesh.skeleton.bones.length!==19||changed<10||corrected<10||helperWeight<=0)throw Error('Shoulder correction not applied '+id);
  // Exercise the real procedural controller during idle and walking.
- for(let i=0;i<90;i++){motion.reset();mixer.update(1/60);motion.update(1/60,id==='peasant'?.94/60:0);if(i%15===0)report(mesh,model);}
- console.log(id,mesh.skeleton.bones.length,'bones',corrected,'vertices using volume bones, max pose delta',maxDelta.toFixed(3),'helper weight',helperWeight.toFixed(1));
+ for(let i=0;i<90;i++){motion.reset();mixer.update(1/60);motion.update(1/60,id==='peasant'?.94/60:0);if(i%15===0){report(mesh,model);checkHands();}}
+ if(maxWristError>1)throw Error('Misaligned hand '+id+' '+maxWristError);
+ console.log(id,'wrist error',maxWristError.toFixed(2),mesh.skeleton.bones.length,'bones',corrected,'vertices using volume bones, max pose delta',maxDelta.toFixed(3),'helper weight',helperWeight.toFixed(1));
 }

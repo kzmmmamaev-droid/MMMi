@@ -5084,6 +5084,8 @@ export class DungeonEngine {
         x: this.playerX / arenaHalf,
         z: this.playerZ / arenaHalf,
         yaw: this.playerYaw,
+        // SVG map uses X right / Z down. Zero heading points toward -Z.
+        cameraHeading: Math.atan2(this.camLook.x-this.camPos.x,this.camPos.z-this.camLook.z),
       },
       cameraMode: this.cameraMode,
       isDead: this.isDead,
