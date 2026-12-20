@@ -102,8 +102,23 @@ export function createForest() {
   mineral.wrapS=mineral.wrapT=T.RepeatWrapping;
   const granite=new T.MeshStandardMaterial({map:mineral,roughness:.92});
   let gate:{x:number,z:number,scale:number}|null=null;
+  const gableProfile=new T.Shape();
+  gableProfile.moveTo(-.5,0);gableProfile.lineTo(.5,0);gableProfile.lineTo(0,1);gableProfile.closePath();
+  const gable=new T.ExtrudeGeometry(gableProfile,{depth:1,bevelEnabled:false}).translate(0,0,-.5);
+  const doorProfile=new T.Shape();
+  doorProfile.moveTo(-1,0);doorProfile.lineTo(1,0);doorProfile.lineTo(1,1.67);
+  doorProfile.absarc(0,1.67,1,0,Math.PI,false);
+  doorProfile.lineTo(-1,0);doorProfile.closePath();
+  const doorway=new T.ExtrudeGeometry(doorProfile,{depth:1,bevelEnabled:false}).translate(0,0,-.5);
+  const archProfile=new T.Shape();
+  archProfile.moveTo(-1.39,0);archProfile.lineTo(-1.04,0);
+  archProfile.absarc(0,0,1.04,Math.PI,0,true);
+  archProfile.lineTo(1.39,0);archProfile.lineTo(1.39,1.53);
+  archProfile.lineTo(-1.39,1.53);archProfile.closePath();
+  const spandrel=new T.ExtrudeGeometry(archProfile,{depth:1,bevelEnabled:false}).translate(0,0,-.5);
+  const masonry=new T.BoxGeometry();
   const shapes={
-    stone,boulder,
+    stone,boulder,masonry,gable,doorway,spandrel,
     log:new T.CylinderGeometry(.34,.55,1,7),
     rock:new T.DodecahedronGeometry(.5),
     box:new T.BoxGeometry(),
@@ -122,7 +137,7 @@ export function createForest() {
       x=gate.x+(x-gate.x)*f;z=gate.z+(z-gate.z)*f;
       y*=f;w*=f;h*=f;d*=f;
     }
-    obj.position.set(x,y+height(x,z),z); obj.rotation.set(0,spin,tilt,'YXZ');
+    obj.position.set(x,y+(gate?height(gate.x,gate.z):height(x,z)),z); obj.rotation.set(0,spin,tilt,'YXZ');
     if(dir)obj.quaternion.setFromUnitVectors(V(0,1,0),dir.normalize());
     obj.scale.set(w,h,d);obj.updateMatrix();
     // Batch by patch so the GPU skips distant trees, grass and rocks.
@@ -165,6 +180,7 @@ export function createForest() {
   for(let i=0;i<92000;i++){
     const x=range(198),z=range(198);
     if(x*x+z*z>198*198||Math.hypot(x-village.x,z-village.z)<villageRadius-1)continue;
+    if(trails.some(g=>Math.abs(x-g.x)<3.8&&z>g.z-5.3&&z<g.z+2.6))continue;
     const d=path(x,z);
     if(d<0){
       if(rand()<.18)add('stone',0x9b9383,x,.01,z,.3,.07,.23,range(3));
@@ -199,39 +215,100 @@ export function createForest() {
   for(const g of trails){
     const {x,z,color,floor}=g;
     gate={x,z,scale:floor===1?.88:floor===3?1.04:1.16};
-    shade(x,z,4.5*gate.scale);
-    solids.push({x,z:z-.85*gate.scale,radius:1.75*gate.scale});
-    for(const s of [-1,1]){
-      const px=x+s*1.65;
-      for(let i=0;i<5;i++){
-        add('box',i%2?0x56545b:0x756e65,px,i*.55+.27,z,.89,.53,1.26,range(.07));
-        if(floor===4)add('rock',0x3f703e,px+range(.35),i*.5+.5,z+.52,.8,.67,.47);
+    const f=gate.scale,mine=floor===3,ruin=floor===4;
+    const wall=mine?0x4c4947:ruin?0x666a55:0x74706b;
+    const trim=mine?0x756c61:ruin?0x868674:0x9a9287;
+    const roof=mine?0x403e3a:ruin?0x454b42:0x4c4a4b;
+    const brick=(u:number,v:number,w:number)=>new T.Color(wall).multiplyScalar(.86+.24*(.5+.5*Math.sin(u*19.1+v*7.9+w*23.4))).getHex();
+    // A real mausoleum/tunnel house, not a freestanding portal. The front
+    // faces the trail (+Z); the recessed doorway remains at the old waypoint.
+    const block=(c:number,xx:number,yy:number,zz:number,w:number,h:number,d:number,tilt=0)=>
+      add('masonry',c,x+xx,yy,z+zz,w,h,d,0,tilt);
+    shade(x,z-1.6*f,5.5*f);
+    block(trim,0,.14,-1.7,5.35,.32,4.7);
+    block(wall,0,.39,-1.65,5.05,.23,4.45);
+    // Collision circles cover the actual masonry footprint, leaving the
+    // approach, steps and the entrance interaction unobstructed.
+    for(const xx of [-1.4,0,1.4])for(const zz of [-2.9,-1.6])
+      solids.push({x:x+xx*f,z:z+zz*f,radius:1.05*f});
+    for(const xx of [-1.72,1.72])solids.push({x:x+xx*f,z:z+.03*f,radius:.85*f});
+    // Side and rear walls: staggered granite courses and dark mortar joints.
+    for(let row=0;row<8;row++){
+      const y=.53+row*.36;
+      for(const sign of [-1,1]){
+        for(let j=0;j<6;j++){
+          const zz=-3.74+j*.70+(row%2?.13:0);
+          block(brick(sign,row,j),sign*2.35,y,zz,.52,.345,.68);
+        }
+        // Front wings flank the recessed archway.
+        for(let j=0;j<2;j++)block(brick(sign,row,j+7),sign*(1.59+j*.59),y,.08,.57,.345,.58);
       }
-      if(floor===3){
-        add('box',0x633f25,x+s*1.26,1.45,z+.68,.33,3,.37,0,s*.08);
-        for(let i=0;i<6;i++)add('boulder',0x75706f,px+s*(1+rand()),.45,z+range(1),2,1.7,1.8);
-        add('box',0x65594c,x+s*.59,.05,z+2,.095,.1,4);
-      }
-      add('gem',color,px,1.75,z+.75,.32,.78,.32,0,0,true);
-      glow(px,1.75,z+.8,1.9,color,.72);
+      for(let j=0;j<7;j++)block(brick(j,row,13),-2.22+j*.74,y,-3.96,.72,.345,.50);
     }
-    if(floor===3){
-      add('box',0x845d39,x,3,z+.5,4.5,.57,1.3);
-      for(let j=0;j<6;j++)add('box',0x563e33,x,.02,z+j*.65,1.8,.08,.23);
+    // A lintel / cornice across the complete front and side walls.
+    block(wall,0,3.40,.08,4.95,.26,.62);
+    add('spandrel',wall,x,2.02,z+.08,1,1,.62);
+    block(trim,0,3.48,-1.83,5.22,.19,4.78);
+    block(wall,0,3.62,-1.83,4.99,.16,4.53);
+    // Dark inner masonry and a recessed, rounded entrance opening.
+    add('doorway',0x090b0c,x,.35,z-.55,1.15,1,.20);
+    for(const sign of [-1,1]){
+      const xx=sign*1.27;
+      for(let j=0;j<5;j++)block(j%2?trim:brick(sign,j,4),xx,.41+j*.37,.47,.42,.36,.78);
+      // Corner buttresses with carved bases and capstones.
+      block(trim,sign*2.34,.31,.40,.73,.32,.82);
+      block(wall,sign*2.34,1.56,.40,.60,2.4,.70);
+      block(trim,sign*2.34,2.82,.40,.76,.22,.85);
+      add('gem',color,x+sign*1.95,1.72,z+.89,.16,.34,.18,0,0,true);
+      // Small inset lanterns replace the former giant portal glow.
+      block(0x302a27,sign*1.95,1.45,.76,.34,.16,.38);
+      glow(x+sign*1.95,1.73,z+.9,1.15,color,.40);
+    }
+    for(let j=0;j<=12;j++){
+      const a=j*Math.PI/12;
+      block(j===6?trim:brick(j,6,6),1.27*Math.cos(a),2.02+1.27*Math.sin(a),.45,
+        .33,j===6?.51:.43,.80,a-Math.PI/2);
+    }
+    // Roofs differ by landmark: a slate crypt, low mine vault, and mossy tomb.
+    const rise=mine?.77:ruin?1.14:1.60,span=2.68,slope=Math.atan2(rise,span);
+    add('gable',wall,x,3.66,z-1.83,5.05,rise,4.53);
+    for(const sign of [-1,1]){
+      block(roof,sign*span/2,3.68+rise/2,-1.83,Math.hypot(span,rise)+.24,.20,4.91,-sign*slope);
+      // Individual overlapping slate courses keep the roof readable even
+      // at a distance; all are instanced with the crypt's own fade material.
+      for(let r=0;r<5;r++)for(let j=0;j<8;j++){
+        const along=(r+.5)/5,xx=sign*span*along,yy=3.78+rise*(1-along);
+        const tile=new T.Color(roof).multiplyScalar(.86+.26*(.5+.5*Math.sin(r*12.1+j*23.3))).getHex();
+        block(tile,xx,yy,-4.04+j*.64+(r%2?.09:0),Math.hypot(span,rise)/5+.045,.10,.62,-sign*slope);
+      }
+    }
+    block(trim,0,3.85+rise,-1.83,.24,.25,4.99);
+    if(mine){
+      // Ironbound timbers and a lintel identify the mine mouth.
+      for(const sign of [-1,1]){
+        add('box',0x5c4331,x+sign*1.59,1.62,z+.89,.27,2.73,.34);
+        for(const y of [.65,2.35])add('box',0x3f3c38,x+sign*1.59,y,z+.98,.29,.12,.19);
+      }
+      add('box',0x684d36,x,3.43,z+.86,3.93,.28,.40);
     }else{
-      for(let j=0;j<=12;j++){
-        const a=j*Math.PI/12;
-        add('box',j===6?0xa9a294:0x706966,x+1.65*Math.cos(a),2.68+1.65*Math.sin(a),z,.43,j===6?1.24:.9,1.32,0,a-Math.PI/2);
+      // Stone crest over the arch and a small cross on the ridgeline.
+      add('gem',trim,x,3.54,z+.50,.45,.48,.25);
+      block(trim,0,4.15+rise,.23,.20,.78,.22);
+      block(trim,0,4.30+rise,.23,.68,.18,.22);
+    }
+    if(ruin){
+      // Moss-covered stone chips and surviving grave markers outside the tomb.
+      for(const sign of [-1,1]){
+        for(let j=0;j<5;j++)add('rock',j%2?0x596a38:0x4b5943,x+sign*(2.45+.13*j),.18+.28*j,z-.34-j*.52,.42,.28,.40,j);
+        const xx=sign*3.1,zz=.74;
+        block(0x63685a,xx,.13,zz,.92,.26,.74);
+        block(0x777a6b,xx,.71,zz,.62,.92,.24,sign*.08);
+        solids.push({x:x+xx*f,z:z+zz*f,radius:.40*f});
       }
     }
-    add('box',0x080813,x,1.39,z,2.61,2.8,.5);
-    if(floor!==3)add('log',0x080813,x,2.6,z,3.06,.48,3.06,0,0,false,V(0,0,1));
-    glow(x,1.05,z+.36,3.5,color,.63);
-    if(floor!==3){
-      for(let i=0;i<5;i++){
-        add('box',0x584f4a,x,(5-i)*.075,z+.5+i*.38,2.4,.15,.4);
-      }
-    }
+    // Broad, weathered steps and a faint interior colour signal.
+    for(let j=0;j<4;j++)block(j%2?wall:trim,0,.08+(3-j)*.085,.74+j*.43,2.68-j*.12,.16+(3-j)*.13,.48);
+    glow(x,.93,z-.15,1.8,color,.27);
     gate=null;
   }
   // The user's standing villagers replace the procedural seated NPC figures.
@@ -292,7 +369,7 @@ export function createForest() {
   const patches:T.InstancedMesh[]=[];
   const gateGroups=new Map<string,T.Mesh[]>();
   for(const {geo,light,vendor,gateKey,items} of batches.values()){
-    const mesh=new T.InstancedMesh(geo,(geo===stone||geo===boulder)?(gateKey?granite.clone():granite):light?new T.MeshBasicMaterial():new T.MeshStandardMaterial({roughness:1}),items.length);
+    const mesh=new T.InstancedMesh(geo,(geo===stone||geo===boulder||geo===masonry||geo===gable||geo===spandrel)?(gateKey?granite.clone():granite):light?new T.MeshBasicMaterial():new T.MeshStandardMaterial({roughness:1}),items.length);
     items.forEach(([mat,c],i)=>{
 
       mesh.setMatrixAt(i,mat);mesh.setColorAt(i,c);

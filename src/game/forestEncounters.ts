@@ -9,7 +9,7 @@ const templeCourt=(x:number,z:number,padding=0)=>Math.hypot(x-templeEntrance.x,z
 export function forestSheltered(x:number,z:number,padding=0):boolean {
   return Math.hypot(x-camp.x,z-camp.z)<7+padding ||
     (Math.hypot(x-village.x,z-village.z)<villageRadius+padding && !templeCourt(x,z)) ||
-    trails.some(g=>Math.hypot(x-g.x,z-g.z)<4.6+padding);
+    trails.some(g=>Math.hypot(x-g.x,z-g.z)<6+padding);
 }
 export function forestSpawnAllowed(x:number,z:number,padding=0):boolean {
   return Math.hypot(x,z)<forestRadius-3-padding &&

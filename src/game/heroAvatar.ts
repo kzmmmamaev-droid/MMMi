@@ -23,15 +23,18 @@ function curve(keys:readonly (readonly [number,number])[],t:number,startTangent?
   return (2*p**3-3*p*p+1)*y+(p**3-2*p*p+p)*(b-a)*m0+(-2*p**3+3*p*p)*z+(p**3-p*p)*(b-a)*m1;
 }
 const recoveryZ=[[0,-1],[.12,-1.16],[.38,-.46],[.63,.69],[.88,1.16],[1,1]] as const;
-const recoveryY=[[0,0],[.12,.18],[.32,1],[.53,.89],[.72,.47],[.9,.12],[1,0]] as const;
+// Knee flexion is measured from a straight leg (0 degrees). Absorb impact,
+// extend through push-off, recover the heel, and then extend into landing.
+const stanceKnee=[[0,24],[.30,42],[.55,43],[.83,33],[1,35]] as const;
+const swingKnee=[[0,35],[.18,65],[.40,104],[.54,96],[.73,69],[.90,33],[1,24]] as const;
 const recoveryPitch=[[0,.69],[.20,.85],[.43,.34],[.65,-.10],[.85,-.21],[1,-.18]] as const;
 const stancePitch=[[0,-.18],[.17,0],[.52,.04],[.76,.26],[1,.69]] as const;
 const kindOfSole={warrior:{toe:.265,heel:.12},rogue:{toe:.235,heel:.095},mage:{toe:.253,heel:.08},necromancer:{toe:.205,heel:.11}};
 const runStyles={
-  warrior:{stride:2.86,stance:.32,recovery:.34,lean:.21,arm:.43,elbow:1.13,fastStride:.20},
-  rogue:{stride:3.13,stance:.30,recovery:.39,lean:.27,arm:.39,elbow:1.20,fastStride:.30},
-  mage:{stride:2.70,stance:.33,recovery:.30,lean:.19,arm:.39,elbow:1.10,fastStride:.17},
-  necromancer:{stride:2.75,stance:.33,recovery:.32,lean:.22,arm:.40,elbow:1.13,fastStride:.18},
+  warrior:{stride:2.86,stance:.32,lean:.21,arm:.43,elbow:1.13,fastStride:.20},
+  rogue:{stride:3.13,stance:.30,lean:.27,arm:.39,elbow:1.20,fastStride:.30},
+  mage:{stride:2.70,stance:.33,lean:.19,arm:.39,elbow:1.10,fastStride:.17},
+  necromancer:{stride:2.75,stance:.33,lean:.22,arm:.40,elbow:1.13,fastStride:.18},
 };
 
 // All characters use the original authored mesh/material, with independent
@@ -43,6 +46,7 @@ export class HeroAvatarPose {
   private move=0;
   private visualSpeed=0;
   private smoothArmLead=0;
+  private smoothHipY:number|undefined;
   private forward=1;
   private side=0;
   private death=0;
@@ -91,11 +95,10 @@ export class HeroAvatarPose {
     const stance=M.lerp(.38,style.stance,pace);
     const stepPhase=M.euclideanModulo(this.phase*2,1);
     const hips=this.bone('Hips');
-    // A longer stride needs more leg reach during landing, not a higher
-    // hip that would force the IK solver to shorten the step or float the boot.
+    // Baseline flight arc; the planted-leg constraint below refines the pelvis height.
     const landingWeight=(.5+.5*Math.cos(Math.PI*2*(stepPhase-.08)))**2;
-    const landingDrop=fast*w*(rogue?.11:.085)*landingWeight;
-    const bounce=-.027-.062*Math.cos(Math.PI*2*(stepPhase-.18));
+    const landingDrop=fast*w*.030*landingWeight;
+    const bounce=-.027-.030*Math.cos(Math.PI*2*(stepPhase-.18));
     hips.position.y+=M.lerp(-.025,bounce,w)-landingDrop-.043*contact-(dash?.045:0)-.025*hurt;
     // Shift the pelvis towards the loaded leg, with a small opposing ribcage
     // tilt and axial rotation. In particular, do not jump at phase wrap.
@@ -108,6 +111,10 @@ export class HeroAvatarPose {
     this.model.updateWorldMatrix(true,true);
     const rootQ=this.model.getWorldQuaternion(quat());
     const movementYaw=Math.atan2(this.side,this.forward);
+    // First establish both ankle goals and support constraints. A planted
+    // foot must stay on the ground, so accommodate its knee bend at the pelvis.
+    const goals=[];
+    let hipCorrection=0,supportWeight=0;
     for(const [i,label] of ['L','R'].entries()){
       const sign=i===0?-1:1;
       const thigh=this.bone('Thigh'+label),shin=this.bone('Shin'+label),foot=this.bone('Foot'+label);
@@ -122,7 +129,6 @@ export class HeroAvatarPose {
       // Match the swing tangent to the planted-foot velocity at both ends.
       const tangent=-2*(1-stance)/stance;
       const track=w*reach*(swing?curve(recoveryZ,u,tangent,tangent):1-2*u);
-      const lift=swing?Math.max(0,curve(recoveryY,u,0,0))*style.recovery*w:0;
       const pitch=w*curve(swing?recoveryPitch:stancePitch,u,0,0);
       const restAnkle=this.rest.get('Hips')!.clone().add(this.rest.get('Thigh'+label)!).add(this.rest.get('Shin'+label)!).add(this.rest.get('Foot'+label)!);
       // Roll from heel to toe, with ankle height compensated for the boot sole.
@@ -133,11 +139,57 @@ export class HeroAvatarPose {
       const recoveryArc=swing?Math.sin(Math.PI*u)**2:0;
       restAnkle.x+=track*this.side+sign*(.013*w+.038*w*recoveryArc+.035*contact);
       restAnkle.z+=track*this.forward+sign*(.063*prep-.07*contact)*(1-w);
-      restAnkle.y+=lift+soleOffset;
+      restAnkle.y+=soleOffset;
+      // Use the real limb lengths of this model, and choose a continuous
+      // flexion angle instead of allowing an almost straight IK triangle.
+      const flex=M.degToRad(M.lerp(10,curve(swing?swingKnee:stanceKnee,u,0,0),w));
+      const length=Math.sqrt(a*a+b*b+2*a*b*Math.cos(flex));
+      const target=this.model.localToWorld(restAnkle.clone());
+      const horizontal=Math.hypot(target.x-hip.x,target.z-hip.z);
+      const supportFlex=swing?M.degToRad(M.lerp(10,u<.5?35:24,w)):flex;
+      const supportLength=Math.sqrt(a*a+b*b+2*a*b*Math.cos(supportFlex));
+      const vertical=Math.sqrt(Math.max(0,supportLength*supportLength-horizontal*horizontal));
+      const planted=swing?1-M.smoothstep(u,0,.25)+M.smoothstep(u,.75,1):1;
+      // Blend the correction to zero during flight, keeping the transition
+      // into/out of each foot plant continuous.
+      const weight=planted*w;
+      hipCorrection+=(target.y+vertical-hip.y)*weight;
+      supportWeight+=weight;
+      goals.push({sign,thigh,shin,foot,a,b,swing,restAnkle,pitch,length});
+    }
+    const scale=this.model.getWorldScale(v()).y;
+    const desiredHipY=hips.position.y+hipCorrection/Math.max(1,supportWeight)/scale;
+    // The pelvis has inertia; smooth the lift immediately after push-off.
+    this.smoothHipY=M.damp(this.smoothHipY??desiredHipY,desiredHipY,30,dt);
+    hips.position.y=this.smoothHipY;
+    this.model.updateWorldMatrix(true,true);
+    for(const {sign,thigh,shin,foot,a,b,swing,restAnkle,pitch,length} of goals){
+      const hip=thigh.getWorldPosition(v());
       const target=this.model.localToWorld(restAnkle);
-      const maxFlex=M.degToRad(rogue?125:115);
+      if(swing){
+        // Raise the ankle by the amount needed for heel recovery; never
+        // lower it below the rolling sole. The knee then naturally extends
+        // forward as the swing progresses.
+        const horizontal=Math.hypot(target.x-hip.x,target.z-hip.z);
+        const vertical=Math.sqrt(Math.max(0,length*length-horizontal*horizontal));
+        target.y=Math.max(target.y,hip.y-vertical);
+      }
+      const maxFlex=M.degToRad(rogue?112:109);
       const minLength=Math.sqrt(a*a+b*b+2*a*b*Math.cos(maxFlex));
-      const dir=target.clone().sub(hip),len=M.clamp(dir.length(),minLength,a+b-.002);
+      // Never lock the running knee. If residual pelvis inertia makes the
+      // support leg overreach at toe-off, shorten its horizontal reach first
+      // rather than lifting a planted boot from the ground.
+      const minFlex=M.degToRad(M.lerp(6,20,w));
+      const maxLength=Math.min(a+b-.002,Math.sqrt(a*a+b*b+2*a*b*Math.cos(minFlex)));
+      if(!swing&&target.distanceTo(hip)>maxLength){
+        const h=Math.hypot(target.x-hip.x,target.z-hip.z);
+        const permitted=Math.sqrt(Math.max(0,maxLength**2-(target.y-hip.y)**2));
+        if(h>permitted&&h>.0001){
+          target.x=hip.x+(target.x-hip.x)*permitted/h;
+          target.z=hip.z+(target.z-hip.z)*permitted/h;
+        }
+      }
+      const dir=target.clone().sub(hip),len=M.clamp(dir.length(),minLength,maxLength);
       dir.normalize();target.copy(hip).addScaledVector(dir,len);
       const bend=v(sign*.075*w,0,1).applyQuaternion(rootQ);bend.addScaledVector(dir,-bend.dot(dir)).normalize();
       const along=(a*a+len*len-b*b)/(2*len);

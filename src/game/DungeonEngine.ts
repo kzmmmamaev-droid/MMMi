@@ -802,7 +802,7 @@ export class DungeonEngine {
   }
 
   private nearTrail() {
-    return this.floor === 0 ? trails.find(g => Math.hypot(g.x-this.playerX,g.z-this.playerZ)<4.4) : undefined;
+    return this.floor === 0 ? trails.find(g => this.playerZ>=g.z && Math.hypot(g.x-this.playerX,g.z-this.playerZ)<4.4) : undefined;
   }
 
   private pendingForestSpawns: EnemySpawnSpec[] = [];
@@ -1543,12 +1543,18 @@ export class DungeonEngine {
         : BOSS_NAMES[(floorNum - 1) % BOSS_NAMES.length]
       : baseStats.name;
 
+    // Heavy species, bosses and elite variants are tougher everywhere;
+    // all encounters in the established high-danger forest band are strong.
+    // Keep starter enemies, damage, loot and XP unchanged.
+    const strong = isBoss || isElite || isMiniBoss || Boolean(original.heavySlam) || original.hp >= 135 ||
+      (!this.floor && danger >= .55);
+    const strengthHpMult = strong ? (this.floor ? 2 : 3) : 1;
     const maxHp = Math.round(
       baseStats.hp * this.difficulty *
         floorScale *
         (isElite && !isBoss ? 1.25 : 1) *
         (isBoss ? tierHpMult * miniBossHpMult : 1)
-    );
+    ) * strengthHpMult;
     const dmg = Math.round(
       baseStats.dmg * this.difficulty * (1 + (floorNum - 1) * 0.24) * (isBoss ? tierDmgMult * miniBossDmgMult : 1)
     );

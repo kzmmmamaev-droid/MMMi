@@ -45,6 +45,7 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
   let fullSpeedSpread=0;
   for(const rate of [speed,speed*.5]){
     const leg:number[]=[],arm:number[]=[],foot:number[]=[];
+    const kneeBins=Array.from({length:10},()=>[] as number[]);
     let clear=0,opposite=0,maxArmSpeed=0,maxFootSpread=0,minGround=Infinity;
     let lastArm:T.Quaternion|undefined,lastHip:number|undefined,maxHipStep=0;
     const pos=(n:string)=>pose.bone(n).getWorldPosition(new T.Vector3()).z;
@@ -58,6 +59,12 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
           minGround=Math.min(minGround,vertex.y);
         }
       }
+      const thigh=pose.bone('ThighL').getWorldPosition(new T.Vector3());
+      const knee=pose.bone('ShinL').getWorldPosition(new T.Vector3());
+      const ankle=pose.bone('FootL').getWorldPosition(new T.Vector3());
+      const flexion=180-T.MathUtils.radToDeg(thigh.sub(knee).angleTo(ankle.sub(knee)));
+      // Sample actual joint angles over one stride, not just the input targets.
+      kneeBins[Math.floor((pose as unknown as {phase:number}).phase*10)].push(flexion);
       const hipY=pose.bone('Hips').position.y;
       if(lastHip!==undefined)maxHipStep=Math.max(maxHipStep,Math.abs(hipY-lastHip));
       lastHip=hipY;
@@ -71,6 +78,13 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
       leg.push(kneeDifference);arm.push(handDifference);foot.push(footDifference);
       if(Math.abs(kneeDifference)>.08){clear++;if(kneeDifference*handDifference<0)opposite++;}
     }
+    const flexion=kneeBins.map(bin=>bin.reduce((sum,n)=>sum+n,0)/bin.length);
+    assert.ok(kneeBins.flat().every(n=>n>19.5&&n<115),kind+' locked or overflexed knee');
+    assert.ok(flexion.every(n=>n>20&&n<115),kind+' straight or overflexed knee: '+flexion);
+    assert.ok(Math.max(flexion[1],flexion[2])>flexion[0]&&Math.max(flexion[1],flexion[2])>34,kind+' missing stance compression');
+    assert.ok(flexion[5]>80&&flexion[6]>90,kind+' missing heel recovery');
+    assert.ok(flexion[9]<42&&flexion[9]>20,kind+' terminal swing does not extend naturally');
+    console.log(kind,'knee flexion by stride decile',flexion.map(Math.round),'minimum',Math.min(...kneeBins.flat()).toFixed(1));
     const score=correlation(leg,arm),footScore=correlation(foot,arm);
     assert.ok(score<-.90,kind+' knee/hand phase correlation: '+score);
     assert.ok(opposite/clear>.98,kind+' contralateral lead mismatch');
