@@ -73,7 +73,7 @@ export class HeroAvatarPose {
     this.phase=M.euclideanModulo(this.phase+Math.min(speed,10)*dt/stride,1);
     if(speed>.05){const dist=Math.hypot(dx,dz);this.forward=M.damp(this.forward,(dx*Math.sin(yaw)+dz*Math.cos(yaw))/dist,18,dt);this.side=M.damp(this.side,(dx*Math.cos(yaw)-dz*Math.sin(yaw))/dist,18,dt);}
     const cycle=this.phase*Math.PI*2;
-    const counter=Math.cos(cycle-.18)*w,breath=Math.sin(time*2.15)*(1-w);
+    const counter=Math.cos(cycle+.72)*w,breath=Math.sin(time*2.15)*(1-w);
     const p=M.clamp(progress,0,1);
     const prep=M.smoothstep(p,0,.19)*(1-M.smoothstep(p,.22,.43));
     const contact=M.smoothstep(p,.19,.43)*(1-M.smoothstep(p,.44,.94));
@@ -130,11 +130,21 @@ export class HeroAvatarPose {
       const footTurn=quat().setFromAxisAngle(v(0,1,0),movementYaw*w*.65);
       const q=rootQ.clone().multiply(footTurn).multiply(quat().setFromAxisAngle(v(1,0,0),pitch));
       foot.quaternion.copy(foot.parent!.getWorldQuaternion(quat()).invert().multiply(q));
-      // Shoulder Z lowers the original T-pose; the forearm flexes on its
-      // own anatomical axis, never by rotating the whole rigid arm.
+    }
+    // Read the solved thigh positions, not the clock: heel recovery, knee
+    // drive and stance use different timing, so a separate sinusoidal arm
+    // cycle cannot reliably stay in anatomical opposition.
+    this.model.updateWorldMatrix(true,true);
+    const forwardAxis=v(0,0,1).applyQuaternion(rootQ);
+    const thighLead=(label:string)=>this.bone('Shin'+label).getWorldPosition(v()).sub(
+      this.bone('Thigh'+label).getWorldPosition(v())).dot(forwardAxis);
+    const legLead=M.clamp((thighLead('L')-thighLead('R'))/.44,-1,1)*w;
+    for(const [i,label] of ['L','R'].entries()){
+      const sign=i===0?-1:1;
+      // Shoulder Z lowers the T-pose; the opposite shoulder advances with
+      // the leading thigh, and the elbow bends around its anatomical axis.
       const attackArm=rogue&&combo===0?i===0:i===1;
-      // Opposite arm leads the forward knee; the elbow stays bent around 70–90°.
-      const armDrive=-sign*counter;
+      const armDrive=-sign*legLead;
       const pump=armDrive*style.arm;
       let armPitch=M.lerp(.06,-.12,w)+pump,spread=M.lerp(1.38,1.43,w),flex=M.lerp(.22,style.elbow,w)-.18*armDrive;
       let twist=0;

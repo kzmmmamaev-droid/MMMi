@@ -1,0 +1,59 @@
+/**
+ * Headless regression check on the real four skinned hero assets.
+ * Run with: node --import tsx scripts/check-hero-run.ts
+ */
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {gunzipSync} from 'node:zlib';
+import * as T from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {HeroAvatarPose} from '../src/game/heroAvatar';
+import type {HeroClassId} from '../src/game/types';
+
+function geometryOnly(kind:HeroClassId):ArrayBuffer {
+  const packed=Buffer.concat([0,1,2].map(i=>readFileSync(new URL('../public/assets/heroes/'+kind+'-'+i+'.bin',import.meta.url))));
+  const glb=gunzipSync(packed),jsonLength=glb.readUInt32LE(12);
+  const doc=JSON.parse(glb.toString('utf8',20,20+jsonLength));
+  // Browser image decoding is not needed to test the unchanged skeleton.
+  delete doc.images;delete doc.textures;
+  for(const material of doc.materials){
+    delete material.pbrMetallicRoughness.baseColorTexture;
+    delete material.pbrMetallicRoughness.metallicRoughnessTexture;
+  }
+  const json=JSON.stringify(doc),padded=Buffer.from(json+' '.repeat((4-Buffer.byteLength(json)%4)%4));
+  const tail=glb.subarray(20+jsonLength);
+  const header=Buffer.alloc(20);
+  header.write('glTF');header.writeUInt32LE(2,4);header.writeUInt32LE(20+padded.length+tail.length,8);
+  header.writeUInt32LE(padded.length,12);header.write('JSON',16);
+  return Uint8Array.from(Buffer.concat([header,padded,tail])).buffer;
+}
+
+function correlation(a:number[],b:number[]){
+  const ma=a.reduce((s,n)=>s+n,0)/a.length,mb=b.reduce((s,n)=>s+n,0)/b.length;
+  let xx=0,xy=0,yy=0;
+  for(let i=0;i<a.length;i++){const x=a[i]-ma,y=b[i]-mb;xx+=x*x;xy+=x*y;yy+=y*y;}
+  return xy/Math.sqrt(xx*yy);
+}
+
+for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necromancer:6.5}) as [HeroClassId,number][]){
+  const scene=(await new GLTFLoader().parseAsync(geometryOnly(kind),'')).scene;
+  const pose=new HeroAvatarPose(scene,kind);
+  for(const rate of [speed,speed*.5]){
+    const leg:number[]=[],arm:number[]=[],foot:number[]=[];
+    let clear=0,opposite=0;
+    const pos=(n:string)=>pose.bone(n).getWorldPosition(new T.Vector3()).z;
+    for(let i=0;i<480;i++){
+      pose.update(1/120,i/120,0,rate/120,0,1,1,false);
+      if(i<120)continue;
+      const kneeDifference=(pos('ShinL')-pos('ThighL'))-(pos('ShinR')-pos('ThighR'));
+      const handDifference=(pos('HandL')-pos('UpperArmL'))-(pos('HandR')-pos('UpperArmR'));
+      const footDifference=(pos('FootL')-pos('ThighL'))-(pos('FootR')-pos('ThighR'));
+      leg.push(kneeDifference);arm.push(handDifference);foot.push(footDifference);
+      if(Math.abs(kneeDifference)>.08){clear++;if(kneeDifference*handDifference<0)opposite++;}
+    }
+    const score=correlation(leg,arm),footScore=correlation(foot,arm);
+    assert.ok(score<-.90,kind+' knee/hand phase correlation: '+score);
+    assert.ok(opposite/clear>.98,kind+' contralateral lead mismatch');
+    console.log(kind,rate.toFixed(2),'knee/hand',score.toFixed(3),'foot/hand',footScore.toFixed(3),'opposite lead',opposite+'/'+clear);
+  }
+}
