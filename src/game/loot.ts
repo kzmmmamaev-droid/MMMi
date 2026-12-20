@@ -1,3 +1,4 @@
+import {damageItemMultiplier} from './damageGrowth';
 import {
   EquipSlotKey,
   HeroClassId,
@@ -340,12 +341,14 @@ const pools:Record<ItemSlot,Bonus[]>={
 function rollStats(slot:ItemSlot,hero:HeroClassId,rarity:ItemRarity,level:number){
   const rank=RARITY_ORDER[rarity];
   const power:Bonus=hero==='mage'||hero==='necromancer'?'magicDamage':'damage';
-  const scale=(1+(level-1)*.23)*[1,1.2,1.5,1.95][rank];
+  const rarityMultiplier=[1,1.2,1.5,1.95][rank];
+  const scale=(1+(level-1)*.23)*rarityMultiplier;
+  const attackScale=damageItemMultiplier(level,rarityMultiplier);
   const roll=(base:number,spread:number,mult=scale)=>Math.round((base+Math.random()*spread)*mult);
   const stats:ItemStats={};
   if(slot==='shield') stats.armor=roll(4,3);
   if(slot==='weapon'){
-    stats[power]=power==='damage'?roll(7,5):roll(9,6);
+    stats[power]=power==='damage'?roll(7,5,attackScale):roll(9,6,attackScale);
     if(!rank)return {stats,bonus:power};
   }
   const key=hero+':'+slot;
@@ -359,8 +362,8 @@ function rollStats(slot:ItemSlot,hero:HeroClassId,rarity:ItemRarity,level:number
     case 'armor': stats.armor=(stats.armor??0)+(slot==='armor'?roll(6,4):roll(3,3)); break;
     case 'maxHp': stats.maxHp=slot==='armor'?roll(21,14):roll(14,10); break;
     case 'maxMana': stats.maxMana=roll(9,6); break;
-    case 'damage': stats.damage=roll(4,3); break;
-    case 'magicDamage': stats.magicDamage=roll(5,3); break;
+    case 'damage': stats.damage=roll(4,3,attackScale); break;
+    case 'magicDamage': stats.magicDamage=roll(5,3,attackScale); break;
     case 'critChance': stats.critChance=roll(2+rank,2,1); break;
     case 'critDamage': stats.critDamage=roll(5+rank*2,4,1); break;
     case 'moveSpeed': stats.moveSpeed=roll((slot==='boots'?4:2)+rank,2,1); break;

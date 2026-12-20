@@ -2,6 +2,7 @@ import * as T from 'three';
 import {GLTFLoader,type GLTF} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import type {ArticulatedActor} from './models';
+import type {DungeonTextureSet} from './textures';
 import {npcBones} from './npcMotion';
 
 // Share the uploaded model's immutable mesh and textures, but each summon gets
@@ -89,18 +90,28 @@ export class SummonedSkeletonPose {
   }
 }
 
-function createSpear(hostile=false){
+function createSpear(hostile=false,textures?:DungeonTextureSet){
   const group=new T.Group();
-  const metal=new T.MeshStandardMaterial({color:0x54605e,metalness:.65,roughness:.48});
+  const metal=new T.MeshStandardMaterial({color:0x8c928a,map:textures?.metalColor,bumpMap:textures?.metalBump,bumpScale:.014,metalness:.65,roughness:.53});
+  const wood=new T.MeshStandardMaterial({color:0x7d6855,map:textures?.woodColor,bumpMap:textures?.woodBump,bumpScale:.025,roughness:.9});
+  const leather=new T.MeshStandardMaterial({color:0x49382d,map:textures?.warriorLeatherColor,roughness:.88});
   const glow=new T.MeshStandardMaterial({color:hostile?0xc36a43:0x67e3cd,emissive:hostile?0x8c291a:0x25a991,emissiveIntensity:1.55,roughness:.45});
-  const shaft=new T.Mesh(new T.CylinderGeometry(.027,.031,1.34,7),metal);
+  const shaft=new T.Mesh(new T.CylinderGeometry(.027,.031,1.34,12),wood);
   shaft.rotation.x=Math.PI/2;shaft.position.z=.29;
   const shape=new T.Shape();shape.moveTo(-.04,0);shape.lineTo(-.12,.24);shape.lineTo(0,.60);shape.lineTo(.12,.24);shape.lineTo(.04,0);shape.closePath();
   const blade=new T.Mesh(new T.ExtrudeGeometry(shape,{depth:.028,bevelEnabled:true,bevelSize:.014,bevelThickness:.012,bevelSegments:1}),metal);
   blade.rotation.x=Math.PI/2;blade.position.z=.91;
   const inset=new T.Mesh(new T.BoxGeometry(.035,.035,.40),glow);inset.position.z=1.15;
   group.add(shaft,blade,inset);
-  for(const m of [shaft,blade,inset]){m.castShadow=true;m.receiveShadow=true;}
+  // Worn grip bindings and forged sockets keep the supplied skeleton's
+  // weapon grounded in the same textured materials as the rest of the world.
+  const grip=new T.Mesh(new T.CylinderGeometry(.038,.038,.29,12),leather);
+  grip.rotation.x=Math.PI/2;grip.position.z=.04;group.add(grip);
+  for(const z of [-.35,-.10,.19,.79,.90]){
+    const band=new T.Mesh(new T.CylinderGeometry(.041,.041,.045,12),metal);
+    band.rotation.x=Math.PI/2;band.position.z=z;group.add(band);
+  }
+  for(const m of group.children){if(m instanceof T.Mesh){m.castShadow=true;m.receiveShadow=true;}}
   return group;
 }
 
@@ -117,7 +128,7 @@ function createShield(){
   return g;
 }
 
-export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false){
+export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false,textures?:DungeonTextureSet){
   let disposed=false,model:T.Group|undefined,pose:SummonedSkeletonPose|undefined,spear:T.Group|undefined,shield:T.Group|undefined;
   const materials=new Set<T.Material>(),skins=new Set<T.Skeleton>();
   let grip:T.Bone|undefined,gripOffset=new T.Quaternion(),attackBlend=0;
@@ -149,7 +160,7 @@ export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false){
       o.castShadow=true;o.receiveShadow=true;
       const copy=(m:T.Material)=>{
         const local=m.clone();materials.add(local);
-        if(local instanceof T.MeshStandardMaterial){local.metalness=Math.min(local.metalness,.12);local.roughness=Math.max(local.roughness,.85);}
+        if(local instanceof T.MeshStandardMaterial){local.metalness=Math.min(local.metalness,.12);local.roughness=Math.max(local.roughness,.85);if(!hostile&&local.map&&!local.normalMap&&!local.bumpMap){local.bumpMap=local.map;local.bumpScale=.009;}}
         return local;
       };
       o.material=Array.isArray(o.material)?o.material.map(copy):copy(o.material);
@@ -162,7 +173,7 @@ export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false){
     pose=new SummonedSkeletonPose(model,actor.root);pose.update(0,0,0,1);
     grip=pose.hand();
     if(grip){
-      spear=createSpear(hostile);model.add(spear);
+      spear=createSpear(hostile,textures);model.add(spear);
       if(hostile){shield=createShield();model.add(shield);shield.traverse(o=>{if(o instanceof T.Mesh)visibleMeshes.push(o);});}
       // The weapon is aligned with the relaxed grip and follows the animated wrist.
       gripOffset=grip.getWorldQuaternion(new T.Quaternion()).invert().multiply(model.getWorldQuaternion(new T.Quaternion()));

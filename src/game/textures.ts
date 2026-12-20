@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {createCompanionSurfaces,type CompanionSurfaceMaps} from './companionTextures';
 
 export interface DungeonTextureSet {
   floorColor: THREE.CanvasTexture;
@@ -40,6 +41,7 @@ export interface DungeonTextureSet {
   spiderCapColor: THREE.CanvasTexture;
   beetleChitinColor: THREE.CanvasTexture;
   furColor: THREE.CanvasTexture;
+  companionSurfaces: CompanionSurfaceMaps;
   mossyStoneColor: THREE.CanvasTexture;
   gargoyleStoneColor: THREE.CanvasTexture;
   rustedIronColor: THREE.CanvasTexture;
@@ -2332,7 +2334,9 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
     false
   );
 
+  const companionSurfaces=createCompanionSurfaces(maxAnisotropy);
   const shared = [
+    ...Object.values(companionSurfaces),
     floorColor,
     floorRoughness,
     floorBump,
@@ -2429,6 +2433,7 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
     spiderCapColor,
     beetleChitinColor,
     furColor,
+    companionSurfaces,
     mossyStoneColor,
     gargoyleStoneColor,
     rustedIronColor,

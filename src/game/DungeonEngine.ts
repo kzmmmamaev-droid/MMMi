@@ -1,3 +1,4 @@
+import {damageGrowth,damageRankMultiplier} from './damageGrowth';
 import {mountHeroAvatar} from './heroAvatar';
 import {animateEnemyPose} from './enemyMotion';
 import {mountSummonedSkeleton} from './summonedSkeleton';
@@ -1640,7 +1641,7 @@ export class DungeonEngine {
         ? this.attributes.agility
         : this.attributes.wisdom;
     return Math.round(
-      cls.baseDamage + (this.level - 1) * 3.5 + (primaryAttr - 10) * 2.2 + gearDmg + (this.heroClass==='warrior'?3*this.passives.offense:0)
+      cls.baseDamage + damageGrowth((this.level - 1) * 3.5 + (primaryAttr - 10) * 2.2 + (this.heroClass==='warrior'?3*this.passives.offense:0)) + gearDmg
     );
   }
 
@@ -1653,9 +1654,9 @@ export class DungeonEngine {
     if (this.heroClass === 'mage' || this.heroClass === 'necromancer') {
       return Math.round(
         cls.baseDamage * 0.9 +
-          (this.level - 1) * 3.6 +
+          damageGrowth((this.level - 1) * 3.6 +
           (this.attributes.wisdom - 10) * 2.6 +
-          gearMagic + (this.heroClass==='mage'?3*this.passives.offense:0)
+          (this.heroClass==='mage'?3*this.passives.offense:0)) + gearMagic
       );
     }
     return Math.round(gearMagic);
@@ -1685,9 +1686,9 @@ export class DungeonEngine {
   }
 
   public getCritChance(): number {
-    let crit = 10 + (this.attributes.agility - 10) * 0.8;
+    let crit = 10 + damageGrowth((this.attributes.agility - 10) * 0.8);
     if (this.heroClass === 'rogue') {
-      crit += 10 + 3*this.passives.offense + (this.level - 1) * 2.2 + (this.skillLevels.skill1 - 1) * 3.5;
+      crit += 10 + damageGrowth(3*this.passives.offense + (this.level - 1) * 2.2 + (this.skillLevels.skill1 - 1) * 3.5);
     }
     Object.values(this.equipped).forEach((item) => {
       if (item?.stats.critChance) crit += item.stats.critChance;
@@ -1696,7 +1697,7 @@ export class DungeonEngine {
   }
 
   public getCritDamageMult(): number {
-    const classBonus=this.heroClass==='rogue'?(this.level-1)*8+(this.skillLevels.skill2-1)*16:0;
+    const classBonus=this.heroClass==='rogue'?damageGrowth((this.level-1)*8+(this.skillLevels.skill2-1)*16):0;
     const gear=Object.values(this.equipped).reduce((sum,item)=>sum+(item?.stats.critDamage??0),0);
     return (185+classBonus+gear)/100;
   }
@@ -2357,7 +2358,7 @@ export class DungeonEngine {
   private summon(kind:Companion,rank:number){
     const cfg=familiars[kind];
     const maxHp=Math.round((cfg.hp+15*this.level)*(1+.18*(rank-1)));
-    const damage=Math.round(this.getEffectiveAttackDamage()*cfg.power*(1+.17*(rank-1)));
+    const damage=Math.round(this.getEffectiveAttackDamage()*cfg.power*damageRankMultiplier(rank,.17));
     let a=this.allies.find(a=>!a.dead&&a.kind===kind);
     if(!a){
       a={...buildCompanion(kind,this.textures),kind,id:this.nextEntityId++,x:0,z:0,yaw:this.playerYaw,
@@ -2377,7 +2378,7 @@ export class DungeonEngine {
 
   private spawnAlliedSkeleton(x: number, z: number, orbitAngle: number): void {
     const actor = buildAlliedSkeletonModel(this.textures);
-    const visual=mountSummonedSkeleton(actor);
+    const visual=mountSummonedSkeleton(actor,false,this.textures);
     const body = { x, z, radius: 0.68 };
     this.constrainToArena(body);
     const gy = this.getGroundY(body.x, body.z);
@@ -2390,7 +2391,7 @@ export class DungeonEngine {
     );
     const damage = Math.max(
       12,
-      Math.round(this.getEffectiveAttackDamage() * (0.65 + (this.level - 1) * 0.04 + (skillRank - 1) * 0.18))
+      Math.round(this.getEffectiveAttackDamage() * (0.65 + damageGrowth((this.level - 1) * 0.04 + (skillRank - 1) * 0.18)))
     );
     this.allies.push({
       id: this.nextEntityId++,
@@ -2434,10 +2435,10 @@ export class DungeonEngine {
     this.cooldowns[slot] = spec.cooldown;
     const baseDmg = this.getEffectiveAttackDamage();
     const skillRank = this.skillLevels[slot];
-    const rankDmgMult = 1 + (skillRank - 1) * 0.22;
+    const rankDmgMult = damageRankMultiplier(skillRank,.22);
     const mageAoeMult = this.heroClass === 'mage' ? 1 + this.getMageAoeBonusPct() / 100 : 1;
-    const mageLevelDmgMult = this.heroClass === 'mage' ? 1 + (this.level - 1) * 0.05 : 1;
-    const warriorLevelDmgMult = this.heroClass === 'warrior' ? 1 + (this.level - 1) * 0.04 : 1;
+    const mageLevelDmgMult = this.heroClass === 'mage' ? damageRankMultiplier(this.level,.05) : 1;
+    const warriorLevelDmgMult = this.heroClass === 'warrior' ? damageRankMultiplier(this.level,.04) : 1;
     const py = this.getGroundY(this.playerX, this.playerZ);
 
     if(this.heroClass==='rogue'&&slot==='skill2'){
@@ -4158,7 +4159,7 @@ export class DungeonEngine {
             this.particles.push({mesh,vx:0,vy:0,vz:0,gravity:0,life:.21,maxLife:.21});
           }
           this.spawnParticles(target.x,ty,target.z,color,5,3.8);
-          const power=a.kind?1:1+.15*this.passives.offense;
+          const power=a.kind?1:1+damageGrowth(.15*this.passives.offense);
           this.applyDamageToEnemy(target,a.damage*power,a.kind==='spirit'?0:.75,0,0,false);
         }
       } else {
