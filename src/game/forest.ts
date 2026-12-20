@@ -3,12 +3,14 @@ import * as T from 'three';
 
 import {buildVillage} from './village';
 import {buildNpc} from './npcModels';
-import {highRoad,branch,bellPath,terrainSize,village,belfry,templeClearingRadius,camp,forestRadius,residents,trails} from './camp';
+import {createSightlineOcclusion} from './occlusion';
+import {highRoad,branch,bellPath,terrainSize,village,villageRadius,villageRoads,belfry,templeClearingRadius,camp,forestRadius,residents,trails} from './camp';
 const tau = Math.PI * 2;
 const V = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
 
 export function createForest() {
   const root = new T.Group();
+  const sceneryOcclusion=createSightlineOcclusion();
   const vendors = new T.Group();vendors.visible=false;root.add(vendors);
   const vendorSolids:{x:number,z:number,radius:number}[]=[];
   let vendorLayer=false;
@@ -27,7 +29,7 @@ export function createForest() {
   // Index nearby road sections once rather than testing every segment per texel.
   type Section={x:number,z:number,dx:number,dz:number,inv:number,width:number};
   const roads=new Map<number,Section[]>();
-  for(const road of [highRoad,branch,bellPath,...trails.map(g=>g.road)]){
+  for(const road of [highRoad,branch,bellPath,...villageRoads,...trails.map(g=>g.road)]){
     for(let i=1;i<road.length;i++){
       const [x,z]=road[i-1],[u,v]=road[i],dx=u-x,dz=v-z;
       const section={x,z,dx,dz,inv:1/(dx*dx+dz*dz),width:road===highRoad?2.45:road===branch?1.7:1.26};
@@ -57,7 +59,8 @@ export function createForest() {
     const x=((i%res)-res/2)/scale,z=(Math.floor(i/res)-res/2)/scale;
     const n=range(16)+7*Math.cos(x*3+z)*Math.sin(z*4)+6*Math.sin(x*13+z*2)*Math.cos(z*9);
     const dirt=T.MathUtils.clamp(0.55-path(x,z)+range(.42),0,1);
-    pixels.data.set([39+n+83*dirt,64+n+30*dirt,48+n+26*dirt,255],i*4);
+    const settled=1-T.MathUtils.smoothstep(Math.hypot(x-village.x,z-village.z),villageRadius-5,villageRadius+3);
+    pixels.data.set([39+n+83*dirt+24*settled*(1-dirt),64+n+30*dirt+12*settled*(1-dirt),48+n+26*dirt-8*settled*(1-dirt),255],i*4);
   }
   soil.putImageData(pixels,0,0);
   soil.translate(res/2,res/2);soil.scale(scale,scale);
@@ -109,7 +112,7 @@ export function createForest() {
     gem:new T.OctahedronGeometry(.5),
   };
   type Shape=keyof typeof shapes;
-  const batches=new Map<string,{geo:T.BufferGeometry,light:boolean,vendor:boolean,items:[T.Matrix4,T.Color][]}>();
+  const batches=new Map<string,{geo:T.BufferGeometry,light:boolean,vendor:boolean,gateKey:string|null,items:[T.Matrix4,T.Color][]}>();
   const {geometry,height}=forestTerrain();
   const trees=woodland(root);
   const obj=new T.Object3D();
@@ -123,8 +126,9 @@ export function createForest() {
     if(dir)obj.quaternion.setFromUnitVectors(V(0,1,0),dir.normalize());
     obj.scale.set(w,h,d);obj.updateMatrix();
     // Batch by patch so the GPU skips distant trees, grass and rocks.
-    const k=shape+light+':'+Math.floor(x/16)+':'+Math.floor(z/16)+':'+vendorLayer;
-    if(!batches.has(k))batches.set(k,{geo:shapes[shape],light,vendor:vendorLayer,items:[]});
+    const gateKey=gate?gate.x+','+gate.z:null;
+    const k=shape+light+':'+Math.floor(x/16)+':'+Math.floor(z/16)+':'+vendorLayer+':'+gateKey;
+    if(!batches.has(k))batches.set(k,{geo:shapes[shape],light,vendor:vendorLayer,gateKey,items:[]});
     const mat=obj.matrix.clone();
 
     batches.get(k)!.items.push([mat,new T.Color(color)]);
@@ -153,14 +157,14 @@ export function createForest() {
   // with the forest boundary, camp trees and other scenery unchanged.
   for(let a=-36;a<=36;a++)for(let b=-36;b<=36;b++){
     const x=a*5.45+range(1.48),z=b*5.45+range(1.48);
-    if(x*x+z*z>194*194||path(x,z)<1.9||Math.hypot(x-94,z+85)<21||
+    if(x*x+z*z>194*194||path(x,z)<1.9||Math.hypot(x-village.x,z-village.z)<villageRadius||
        Math.hypot(x-belfry.x,z-belfry.z)<templeClearingRadius||Math.hypot(x-111,z+86)<6||
        (Math.abs(x)<16&&Math.abs(z)<12)||trails.some(g=>Math.hypot(x-g.x,z-g.z)<6))continue;
     tree(x,z,6+rand()*5,(a&1)===0&&(b&1)===0);
   }
   for(let i=0;i<92000;i++){
     const x=range(198),z=range(198);
-    if(x*x+z*z>198*198||Math.hypot(x-94,z+85)<20)continue;
+    if(x*x+z*z>198*198||Math.hypot(x-village.x,z-village.z)<villageRadius-1)continue;
     const d=path(x,z);
     if(d<0){
       if(rand()<.18)add('stone',0x9b9383,x,.01,z,.3,.07,.23,range(3));
@@ -286,14 +290,17 @@ export function createForest() {
   const ember=glow(x,1,z,4.8,0xff8225,.7);
   const updateTrees=trees.build();
   const patches:T.InstancedMesh[]=[];
-  for(const {geo,light,vendor,items} of batches.values()){
-    const mesh=new T.InstancedMesh(geo,(geo===stone||geo===boulder)?granite:light?new T.MeshBasicMaterial():new T.MeshStandardMaterial({roughness:1}),items.length);
+  const gateGroups=new Map<string,T.Mesh[]>();
+  for(const {geo,light,vendor,gateKey,items} of batches.values()){
+    const mesh=new T.InstancedMesh(geo,(geo===stone||geo===boulder)?(gateKey?granite.clone():granite):light?new T.MeshBasicMaterial():new T.MeshStandardMaterial({roughness:1}),items.length);
     items.forEach(([mat,c],i)=>{
 
       mesh.setMatrixAt(i,mat);mesh.setColorAt(i,c);
     });
     mesh.castShadow=geo!==shapes.grass&&!light;mesh.receiveShadow=true;mesh.computeBoundingSphere();patches.push(mesh);(vendor?vendors:root).add(mesh);
+    if(gateKey&&!light){if(!gateGroups.has(gateKey))gateGroups.set(gateKey,[]);gateGroups.get(gateKey)!.push(mesh);}
   }
+  for(const group of gateGroups.values())sceneryOcclusion.add(group);
   const hamlet=buildVillage(root,height,shade,vendors);
   const ground=new T.Mesh(geometry,new T.MeshStandardMaterial({map:texture(soil)}));
   ground.material.onBeforeCompile=shader=>{
@@ -317,7 +324,8 @@ export function createForest() {
       const dist=Math.hypot(sphere.center.x-px,sphere.center.z-pz);
       mesh.visible=dist<sphere.radius+(mesh.geometry===shapes.grass?23+extra*.65:42+extra);
     }
-    hamlet.update(t,px,pz,dt);
+    hamlet.update(t,px,pz,dt,camera);
+    sceneryOcclusion.update(camera,new T.Vector3(px,height(px,pz),pz),dt);
     for(const npc of residentModels)npc.update(dt,px,pz);
     updateTrees(t,px,pz,camera,dt);
     fire.baseIntensity=25+Math.sin(t*13)*3+Math.sin(t*9)*3;

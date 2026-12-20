@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   attachIconSwatchTexture,
   buildEquippedHelmetGroup,
@@ -1633,203 +1634,127 @@ export function buildEnemyModel(
 }
 
 export function buildAlliedSkeletonModel(textures: DungeonTextureSet): ArticulatedActor {
-  // Spectral cyan-teal hooded skeletal sentinel — immediately distinguishable from enemy skeletons
-  const root = new THREE.Group();
-  const bodyGroup = new THREE.Group();
-  const scale = 0.94;
-  bodyGroup.scale.setScalar(scale);
-  root.add(bodyGroup);
-  addShadow(root, textures.contactShadow, 0.85);
-
-  const hitMeshes: THREE.Mesh[] = [];
-  const register = (m: THREE.Mesh, cast = true) => {
-    m.castShadow = cast;
-    m.receiveShadow = true;
-    hitMeshes.push(m);
-    return m;
-  };
-
-  // Distinct glowing cyan-emerald ground ring so allied skeletons are readable at a glance
-  const allyRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.46, 0.58, 18),
-    new THREE.MeshBasicMaterial({
-      color: 0x2dd4bf,
-      transparent: true,
-      opacity: 0.55,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
-  );
-  allyRing.rotation.x = -Math.PI / 2;
-  allyRing.position.y = 0.04;
-  root.add(allyRing);
-
-  const boneMat = new THREE.MeshStandardMaterial({
-    color: 0xb6d6e0,
-    map: textures.boneColor,
-    bumpMap: textures.boneBump,
-    bumpScale: 0.045,
-    emissive: 0x0f3b3a,
-    emissiveIntensity: 0.45,
-    metalness: 0.14,
-    roughness: 0.72,
-    flatShading: true,
-  });
-  const cowlClothMat = new THREE.MeshStandardMaterial({
-    color: 0x0f5250,
-    map: textures.clothColor,
-    bumpMap: textures.clothBump,
-    bumpScale: 0.06,
-    emissive: 0x082f2e,
-    emissiveIntensity: 0.4,
-    metalness: 0.08,
-    roughness: 0.88,
-    flatShading: true,
-    side: THREE.DoubleSide,
-  });
-  const trimMat = new THREE.MeshStandardMaterial({
-    color: 0x1e2b36,
-    map: textures.metalColor,
-    bumpMap: textures.metalBump,
-    bumpScale: 0.04,
-    metalness: 0.65,
-    roughness: 0.4,
-    flatShading: true,
-  });
-  const soulGlowMat = new THREE.MeshStandardMaterial({
-    color: 0x5eead4,
-    emissive: 0x14b8a6,
-    emissiveIntensity: 2.1,
-    roughness: 0.2,
-  });
-
-  const makeLeg = (xOff: number) => {
-    const leg = new THREE.Group();
-    leg.position.set(xOff, 0.64, 0);
-    const thigh = register(new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.052, 0.6, 5), boneMat));
-    thigh.position.y = -0.31;
-    const greave = register(new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.24, 0.24), trimMat));
-    greave.position.set(0, -0.53, 0.04);
-    leg.add(thigh, greave);
-    bodyGroup.add(leg);
-    return leg;
-  };
-  const leftLeg = makeLeg(-0.18);
-  const rightLeg = makeLeg(0.18);
-
-  // Spectral Ribcage + Floating Soul Flame inside chest
-  const spine = register(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.74, 5), boneMat));
-  spine.position.y = 1.05;
-  bodyGroup.add(spine);
-
-  for (let r = 0; r < 3; r++) {
-    const w = 0.22 - r * 0.02;
-    const yPos = 1.28 - r * 0.12;
-    const ribL = register(new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, 0.16), boneMat));
-    ribL.position.set(-w * 0.44, yPos, 0.03);
-    ribL.rotation.z = -0.2;
-    const ribR = register(new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, 0.16), boneMat));
-    ribR.position.set(w * 0.44, yPos, 0.03);
-    ribR.rotation.z = 0.2;
-    bodyGroup.add(ribL, ribR);
+  const root=new THREE.Group(),bodyGroup=new THREE.Group(),scale=.96;
+  root.add(bodyGroup);bodyGroup.scale.setScalar(scale);
+  addShadow(root,textures.contactShadow,.85);
+  const hitMeshes:THREE.Mesh[]=[];
+  const bone=new THREE.MeshStandardMaterial({color:0xd9ccb1,map:textures.boneColor,bumpMap:textures.boneBump,bumpScale:.025,roughness:.88,flatShading:true});
+  const dark=new THREE.MeshStandardMaterial({color:0x151b1b,roughness:.99});
+  const iron=new THREE.MeshStandardMaterial({color:0x59666a,map:textures.metalColor,metalness:.62,roughness:.53});
+  const glow=new THREE.MeshStandardMaterial({color:0x53e8cb,emissive:0x20a990,emissiveIntensity:1.55,roughness:.44});
+  const batches=new Map<THREE.Group,Map<THREE.Material,THREE.BufferGeometry[]>>();
+  const V=(x:number,y:number,z:number)=>new THREE.Vector3(x,y,z);
+  function put(parent:THREE.Group,geo:THREE.BufferGeometry,mat:THREE.Material,pos:THREE.Vector3,sc?:THREE.Vector3,quat?:THREE.Quaternion){
+    if(geo.index){const prior=geo;geo=geo.toNonIndexed();prior.dispose();}
+    geo.applyMatrix4(new THREE.Matrix4().compose(pos,quat??new THREE.Quaternion(),sc??V(1,1,1)));
+    if(!batches.has(parent))batches.set(parent,new Map());
+    const batch=batches.get(parent)!;if(!batch.has(mat))batch.set(mat,[]);batch.get(mat)!.push(geo);
   }
-
-  const chestSoul = register(new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), soulGlowMat), false);
-  chestSoul.position.set(0, 1.15, 0.12);
-  bodyGroup.add(chestSoul);
-
-  // Spectral teal mantle, sash, and tattered hooded cape
-  const mantle = register(new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.3, 6), cowlClothMat));
-  mantle.position.y = 1.38;
-  const tabard = register(new THREE.Mesh(createTatteredClothGeometry(0.28, 0.56, 0.85), cowlClothMat));
-  tabard.position.set(0, 0.52, 0.2);
-  const belt = register(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.1, 6), trimMat));
-  belt.position.y = 0.76;
-  bodyGroup.add(mantle, tabard, belt);
-
-  const capePivot = new THREE.Group();
-  capePivot.position.set(0, 1.44, -0.2);
-  const capeMesh = register(new THREE.Mesh(createTatteredClothGeometry(0.56, 1.02, 1.14), cowlClothMat));
-  capeMesh.position.y = -0.5;
-  capeMesh.rotation.x = 0.16;
-  capePivot.add(capeMesh);
-  bodyGroup.add(capePivot);
-
-  // Hooded Skull with Cyan Glowing Crown & Eyes
-  const headY = 1.62;
-  const hood = register(new THREE.Mesh(new THREE.ConeGeometry(0.29, 0.54, 5), cowlClothMat));
-  hood.position.set(0, headY + 0.14, 0);
-  const skull = register(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.26), boneMat));
-  skull.position.set(0, headY, 0.04);
-  const eyeGeo = new THREE.OctahedronGeometry(0.042, 0);
-  const eyeL = register(new THREE.Mesh(eyeGeo, soulGlowMat), false);
-  eyeL.position.set(-0.07, headY + 0.02, 0.19);
-  const eyeR = register(new THREE.Mesh(eyeGeo, soulGlowMat), false);
-  eyeR.position.set(0.07, headY + 0.02, 0.19);
-  const crest = register(new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), soulGlowMat), false);
-  crest.position.set(0, headY + 0.24, 0.16);
-  bodyGroup.add(hood, skull, eyeL, eyeR, crest);
-
-  // Spectral Arms + Glowing Soul-Halberd (no rusty cleaver or buckler)
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.38, 1.32, 0);
-  const lMesh = register(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.54, 5), boneMat));
-  lMesh.position.y = -0.25;
-  const lBracer = register(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.07, 0.18, 5), trimMat));
-  lBracer.position.y = -0.4;
-  leftArm.add(lMesh, lBracer);
-  bodyGroup.add(leftArm);
-
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.38, 1.32, 0);
-  const rMesh = register(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.54, 5), boneMat));
-  rMesh.position.y = -0.25;
-  const rBracer = register(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.07, 0.18, 5), trimMat));
-  rBracer.position.y = -0.4;
-  rightArm.add(rMesh, rBracer);
-
-  const weaponPivot = new THREE.Group();
-  weaponPivot.position.set(0, -0.48, 0.08);
-  rightArm.add(weaponPivot);
-
-  const glaiveShaft = register(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 1.45, 5), trimMat));
-  glaiveShaft.rotation.x = Math.PI / 2;
-  glaiveShaft.position.set(0, 0.04, 0.42);
-  const glaiveBlade = register(new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.62, 4), soulGlowMat), false);
-  glaiveBlade.rotation.x = Math.PI / 2;
-  glaiveBlade.position.set(0, 0.04, 1.18);
-  weaponPivot.add(glaiveShaft, glaiveBlade);
-  bodyGroup.add(rightArm);
-
-  // Allied overhead HP bar (cyan-emerald so it never looks like an enemy bar)
-  const hpGroup = new THREE.Group();
-  hpGroup.position.y = 2.24 * scale;
-  hpGroup.visible = false;
-  const hpBg = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.92, 0.13),
-    new THREE.MeshBasicMaterial({ color: 0x061314, side: THREE.DoubleSide })
-  );
-  const hpFill = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.84, 0.08),
-    new THREE.MeshBasicMaterial({ color: 0x14b8a6, side: THREE.DoubleSide })
-  );
-  hpFill.position.z = 0.01;
-  hpGroup.add(hpBg, hpFill);
-  root.add(hpGroup);
-
-  return {
-    root,
-    bodyGroup,
-    leftLeg,
-    rightLeg,
-    leftArm,
-    rightArm,
-    weaponPivot,
-    cape: capePivot,
-    hpBarGroup: hpGroup,
-    hpBarFill: hpFill,
-    hitMeshes,
-  };
+  function ell(parent:THREE.Group,x:number,y:number,z:number,sx:number,sy:number,sz:number,mat=bone){
+    put(parent,new THREE.SphereGeometry(1,10,7),mat,V(x,y,z),V(sx,sy,sz));
+  }
+  function bar(parent:THREE.Group,a:THREE.Vector3,b:THREE.Vector3,r1:number,r2=r1,mat=bone){
+    put(parent,new THREE.CylinderGeometry(r2,r1,a.distanceTo(b),7),mat,a.clone().lerp(b,.5),undefined,new THREE.Quaternion().setFromUnitVectors(V(0,1,0),b.clone().sub(a).normalize()));
+  }
+  function curve(parent:THREE.Group,pts:THREE.Vector3[],r:number,mat=bone){
+    put(parent,new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),12,r,6,false),mat,V(0,0,0));
+  }
+  function box(parent:THREE.Group,x:number,y:number,z:number,w:number,h:number,d:number,mat=bone){
+    put(parent,new THREE.BoxGeometry(w,h,d),mat,V(x,y,z));
+  }
+  const ring=new THREE.Mesh(new THREE.RingGeometry(.46,.58,24),new THREE.MeshBasicMaterial({color:0x2dd4bf,transparent:true,opacity:.48,side:THREE.DoubleSide,depthWrite:false}));
+  ring.rotation.x=-Math.PI/2;ring.position.y=.04;root.add(ring);
+  const legs=[-1,1].map(s=>{
+    const leg=new THREE.Group();leg.position.set(s*.145,.85,0);bodyGroup.add(leg);
+    ell(leg,0,-.045,0,.082,.08,.075);
+    bar(leg,V(0,-.06,0),V(s*.022,-.40,0),.043,.052);
+    ell(leg,s*.022,-.40,0,.078,.073,.065);
+    const knee=new THREE.Group();knee.position.set(s*.022,-.41,0);leg.add(knee);
+    ell(knee,0,0,.035,.057,.058,.052);
+    bar(knee,V(-s*.027,-.03,0),V(-s*.024,-.36,0),.043,.033);
+    bar(knee,V(s*.042,-.035,-.012),V(s*.038,-.35,-.015),.018,.021);
+    ell(knee,0,-.365,.012,.06,.044,.061);
+    ell(knee,0,-.394,.082,.072,.036,.103);
+    for(let i=0;i<4;i++){
+      const x=(i-1.5)*.032;
+      bar(knee,V(x,-.395,.075),V(x,-.397,.192-Math.abs(i-1.5)*.018),.016,.013);
+    }
+    return {leg,knee};
+  });
+  // Exposed spine, sacrum and open pelvic arch, with no cloth hiding the bones.
+  for(let i=0;i<10;i++){
+    const y=.86+i*.058;
+    ell(bodyGroup,0,y,-.066,.068,.036,.061);
+    ell(bodyGroup,0,y,-.124,.026,.026,.043);
+  }
+  ell(bodyGroup,0,.88,-.062,.085,.12,.08);
+  for(const s of [-1,1]){
+    ell(bodyGroup,s*.151,.91,-.017,.12,.11,.08);
+    curve(bodyGroup,[V(s*.21,.92,-.03),V(s*.24,.80,.015),V(s*.12,.72,.10),V(0,.76,.10)],.042);
+    ell(bodyGroup,s*.151,.8,.013,.067,.067,.067);
+  }
+  // Six separate C-shaped pairs of ribs form a genuinely open cage.
+  for(let i=0;i<6;i++){
+    const y=1.38-i*.074,w=.20+.072*Math.sin((i+1)/7*Math.PI),depth=.16+.03*Math.sin(i*.7);
+    for(const s of [-1,1]){
+      curve(bodyGroup,[V(s*.035,y,-.09),V(s*w*.74,y-.014,-.115),V(s*w,y-.055,.02),V(s*w*.70,y-.065,depth),V(s*.045,y-.038,depth+.025)],.021+(i===0?.004:0));
+    }
+  }
+  ell(bodyGroup,0,1.20,.193,.041,.19,.031);
+  for(const s of [-1,1]){
+    curve(bodyGroup,[V(0,1.444,.09),V(s*.15,1.45,.105),V(s*.30,1.43,.006)],.032);
+    ell(bodyGroup,s*.22,1.38,-.105,.085,.13,.038);
+  }
+  bar(bodyGroup,V(0,1.43,-.025),V(0,1.56,0),.063,.052);
+  // Sculpted cranium, zygomatic arches, dark recessed sockets, nasal cavity and teeth.
+  ell(bodyGroup,0,1.72,-.012,.145,.164,.143);
+  ell(bodyGroup,0,1.647,.085,.132,.102,.092);
+  for(const s of [-1,1]){
+    ell(bodyGroup,s*.077,1.697,.147,.058,.057,.030,dark);
+    ell(bodyGroup,s*.077,1.696,.173,.016,.018,.009,glow);
+    ell(bodyGroup,s*.087,1.765,.11,.068,.026,.042);
+    ell(bodyGroup,s*.128,1.632,.084,.033,.044,.065);
+    curve(bodyGroup,[V(s*.128,1.628,.063),V(s*.105,1.542,.061),V(s*.077,1.518,.14),V(0,1.517,.157)],.031);
+  }
+  const nose=new THREE.Shape();nose.moveTo(0,.033);nose.lineTo(-.025,-.025);nose.lineTo(.025,-.025);nose.closePath();
+  const noseGeo=new THREE.ExtrudeGeometry(nose,{depth:.012,bevelEnabled:false});
+  put(bodyGroup,noseGeo,dark,V(0,1.641,.176));
+  ell(bodyGroup,0,1.574,.139,.087,.032,.045,dark);
+  for(let i=0;i<8;i++){
+    const x=(i-3.5)*.019,z=.172-Math.abs(x)*.25;
+    box(bodyGroup,x,1.602,z,.015,.030,.023);
+    box(bodyGroup,x,1.548,z,.015,.025,.023);
+  }
+  const arms=[-1,1].map(s=>{
+    const arm=new THREE.Group();arm.position.set(s*.31,1.42,0);bodyGroup.add(arm);
+    ell(arm,0,-.015,0,.074,.073,.07);
+    bar(arm,V(0,-.045,0),V(s*.015,-.26,0),.037,.044);
+    ell(arm,s*.015,-.27,0,.055,.059,.055);
+    // Radius and ulna remain separated all the way to the wrist.
+    for(const dx of [-.025,.025])bar(arm,V(dx,-.29,0),V(dx*.6,-.49,.045),.018,.020);
+    ell(arm,0,-.51,.045,.052,.045,.043);
+    for(let i=0;i<4;i++){
+      const x=(i-1.5)*.024;
+      curve(arm,[V(x,-.52,.045),V(x,-.586,.055),V(x,-.608,.091)],.012);
+    }
+    curve(arm,[V(-s*.04,-.52,.055),V(-s*.062,-.555,.082),V(-s*.038,-.588,.10)],.014);
+    if(s===1)ell(arm,0,-.56,.075,.045,.043,.042);
+    return arm;
+  });
+  const weaponPivot=new THREE.Group();weaponPivot.position.set(0,-.56,.08);arms[1].add(weaponPivot);
+  bar(weaponPivot,V(0,0,-.32),V(0,0,.99),.028,.034,iron);
+  const blade=new THREE.Shape();blade.moveTo(0,.0);blade.lineTo(.13,.14);blade.lineTo(.17,.39);blade.lineTo(.045,.65);blade.lineTo(-.065,.47);blade.lineTo(-.055,.10);blade.closePath();
+  put(weaponPivot,new THREE.ExtrudeGeometry(blade,{depth:.035,bevelEnabled:true,bevelSize:.014,bevelThickness:.012,bevelSegments:1}),iron,V(0,0,.91),undefined,new THREE.Quaternion().setFromAxisAngle(V(1,0,0),Math.PI/2));
+  bar(weaponPivot,V(.02,0,1),V(.04,0,1.55),.013,.007,glow);
+  for(const [parent,groups] of batches)for(const [material,geos] of groups){
+    const geometry=mergeGeometries(geos);geos.forEach(g=>g.dispose());
+    const m=new THREE.Mesh(geometry,material);m.castShadow=material!==glow;m.receiveShadow=true;parent.add(m);hitMeshes.push(m);
+  }
+  const hpGroup=new THREE.Group();hpGroup.position.y=2.1;hpGroup.visible=false;
+  const hpBg=new THREE.Mesh(new THREE.PlaneGeometry(.92,.13),new THREE.MeshBasicMaterial({color:0x061314,side:THREE.DoubleSide}));
+  const hpFill=new THREE.Mesh(new THREE.PlaneGeometry(.84,.08),new THREE.MeshBasicMaterial({color:0x14b8a6,side:THREE.DoubleSide}));
+  hpFill.position.z=.01;hpGroup.add(hpBg,hpFill);root.add(hpGroup);
+  return {root,bodyGroup,leftLeg:legs[0].leg,rightLeg:legs[1].leg,leftKnee:legs[0].knee,rightKnee:legs[1].knee,leftArm:arms[0],rightArm:arms[1],weaponPivot,hpBarGroup:hpGroup,hpBarFill:hpFill,hitMeshes};
 }
 
 export function scaleBoxUVs(

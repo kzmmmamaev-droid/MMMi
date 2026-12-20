@@ -1081,6 +1081,7 @@ export class DungeonEngine {
       const mesh = buildBarrelProp(this.textures);
       mesh.position.set(bx, this.getGroundY(bx, bz), bz);
       this.levelGroup.add(mesh);
+      this.registerSolidPropOcclusion(mesh);
       this.barrels.push({
         id: this.nextEntityId++,
         x: bx,
@@ -1099,6 +1100,7 @@ export class DungeonEngine {
       rig.group.position.set(cx, this.getGroundY(cx, cz), cz);
       rig.group.rotation.y = ch.rotY;
       this.levelGroup.add(rig.group);
+      this.registerSolidPropOcclusion(rig.group);
       this.obstacles.push({ x: cx, z: cz, radius: 0.78 });
       this.chests.push({
         id: ch.id,
@@ -1119,6 +1121,7 @@ export class DungeonEngine {
       rig.group.position.set(ax, this.getGroundY(ax, az), az);
       rig.group.rotation.y = al.rotY;
       this.levelGroup.add(rig.group);
+      this.registerSolidPropOcclusion(rig.group);
       this.obstacles.push({ x: ax, z: az, radius: 1.05 });
       this.altars.push({
         id: al.id,
@@ -1140,6 +1143,7 @@ export class DungeonEngine {
       tableMesh.position.set(tx, this.getGroundY(tx, tz), tz);
       tableMesh.rotation.y = t.rotY;
       this.levelGroup.add(tableMesh);
+      this.registerSolidPropOcclusion(tableMesh);
       this.obstacles.push({ x: tx, z: tz, radius: 0.85 });
     }
 
@@ -1151,6 +1155,7 @@ export class DungeonEngine {
       fMesh.position.set(fx, this.getGroundY(fx, fz), fz);
       fMesh.rotation.y = f.rotY;
       this.levelGroup.add(fMesh);
+      this.registerSolidPropOcclusion(fMesh);
       this.obstacles.push({ x: fx, z: fz, radius: f.kind === 'sarcophagus' ? 0.96 : 0.72 });
     }
 
@@ -1165,6 +1170,7 @@ export class DungeonEngine {
       rMesh.position.set(rx, this.getGroundY(rx, rz), rz);
       rMesh.rotation.y = rb.rotY;
       this.levelGroup.add(rMesh);
+      this.registerSolidPropOcclusion(rMesh);
       this.obstacles.push({ x: rx, z: rz, radius: 0.5 * sc });
     }
 
@@ -1205,6 +1211,7 @@ export class DungeonEngine {
     this.stairs = makeStairs(floorNum === this.route.plans.length,this.textures.wallColor);
     this.stairs.group.position.copy(this.portalPos);
     this.levelGroup.add(this.stairs.group);
+    this.registerSolidPropOcclusion(this.stairs.group);
     this.obstacles.push({x:ptx,z:ptz,radius:1.9});
 
     // Place Player safely left-of-center at South Entrance facing North (-Z)
@@ -1848,6 +1855,17 @@ export class DungeonEngine {
     for (let i = 0; i < meshes.length; i++) {
       this.proceduralOccludables.push(meshes[i]);
     }
+  }
+
+  private registerSolidPropOcclusion(root:THREE.Object3D):void {
+    const meshes:THREE.Mesh[]=[];
+    root.traverse(o=>{
+      if(!(o instanceof THREE.Mesh))return;
+      const mats=Array.isArray(o.material)?o.material:[o.material];
+      if(mats.some(m=>m.transparent||m instanceof THREE.MeshBasicMaterial||m instanceof THREE.ShaderMaterial))return;
+      meshes.push(o);
+    });
+    this.registerProceduralOcclusionGroup(meshes);
   }
 
   private restoreOcclusionUnits(units: OcclusionUnit[]): void {
@@ -3773,9 +3791,9 @@ export class DungeonEngine {
 
   private updateOcclusionTransparency(dt: number): void {
     const isCustom = Boolean(this.loadedCustomMap);
-    const units = isCustom ? this.customOcclusionUnits : this.proceduralOcclusionUnits;
+    const units = isCustom ? [...this.customOcclusionUnits,...this.proceduralOcclusionUnits] : this.proceduralOcclusionUnits;
     const targetMeshes = this.loadedCustomMap
-      ? this.loadedCustomMap.occludableMeshes
+      ? [...this.loadedCustomMap.occludableMeshes,...this.proceduralOccludables]
       : this.proceduralOccludables;
 
     if (units.length === 0 || targetMeshes.length === 0) return;
@@ -3823,6 +3841,9 @@ export class DungeonEngine {
         const hits = _occRay.intersectObjects(targetMeshes, false);
         for (let h = 0; h < hits.length; h++) {
           const hit = hits[h];
+          let rendered=true, node:THREE.Object3D|null=hit.object;
+          while(node){if(!node.visible){rendered=false;break;}if(node===this.scene)break;node=node.parent;}
+          if(!rendered||!node)continue;
           // Ignore floor surfaces near/below the hero's feet
           if (hit.point.y <= playerY + 0.25) continue;
           const unit = hit.object.userData._occUnit as OcclusionUnit | undefined;
@@ -4171,6 +4192,11 @@ export class DungeonEngine {
         }
       }
 
+      if(!a.kind&&a.actor.leftKnee&&a.actor.rightKnee){
+        const moving=phase!==a.walkPhase;
+        a.actor.leftKnee.rotation.x=THREE.MathUtils.damp(a.actor.leftKnee.rotation.x,moving?Math.max(0,Math.sin(a.walkPhase))*0.48:0,12,dt);
+        a.actor.rightKnee.rotation.x=THREE.MathUtils.damp(a.actor.rightKnee.rotation.x,moving?Math.max(0,-Math.sin(a.walkPhase))*0.48:0,12,dt);
+      }
       if(a.animate){
         a.stride=THREE.MathUtils.damp(a.stride??0,phase!==a.walkPhase?1:0,12,dt);
         a.animate(elapsed,a.walkPhase,a.stride,Math.min(1,(a.attackCooldown-a.attackTimer)/.32));

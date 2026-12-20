@@ -35,6 +35,14 @@ export const terrainSize=forestRadius*2+30;
 export const highRoad=[[0,193],[-9,158],[4,124],[1,87],[-6,63],[2,43],[-2,27],[0,2],[12,-7],[23,-21],[29,-40],[26,-57],[13,-80],[20,-110],[8,-140],[14,-164],[4,-193]];
 export const branch=[[29,-40],[47,-48],[63,-66],[76,-73],[77,-83],[91,-85]];
 export const village={x:94,z:-85};
+export const villageRadius=39;
+export const villageRoads=[
+  [[68,-83],[77,-83],[94,-85],[111,-86]],
+  [[75,-99],[75,-88],[77,-83],[77,-68],[81,-65],[94,-65],[114,-69],[123,-72]],
+  [[74,-101],[86,-103],[94,-105],[103,-103],[111,-100]],
+  [[94,-85],[94,-92],[94,-95]],
+  [[94,-85],[94,-76],[94,-65]],
+];
 export const belfry={x:124,z:-110};
 // The interaction is in the open courtyard, outside the temple footprint.
 export const templeScale=2.55;

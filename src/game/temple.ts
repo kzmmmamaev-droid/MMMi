@@ -252,5 +252,5 @@ export function buildTemple(parent:T.Group,height:(x:number,z:number)=>number){
       }
     });
   },undefined,error=>console.error('Temple model could not be loaded',error));
-  return {dispose(){disposed=true;temple?.dispose();parent.remove(anchor);}};
+  return {occlusionRoot:anchor,dispose(){disposed=true;temple?.dispose();parent.remove(anchor);}};
 }
