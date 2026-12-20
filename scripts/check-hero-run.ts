@@ -38,13 +38,30 @@ function correlation(a:number[],b:number[]){
 for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necromancer:6.5}) as [HeroClassId,number][]){
   const scene=(await new GLTFLoader().parseAsync(geometryOnly(kind),'')).scene;
   const pose=new HeroAvatarPose(scene,kind);
+  let skin:T.SkinnedMesh|undefined;
+  scene.traverse(o=>{if(o instanceof T.SkinnedMesh)skin=o;});
+  assert.ok(skin,kind+' missing skinned mesh');
+  const vertex=new T.Vector3(),vertexCount=skin.geometry.getAttribute('position').count;
+  let fullSpeedSpread=0;
   for(const rate of [speed,speed*.5]){
     const leg:number[]=[],arm:number[]=[],foot:number[]=[];
-    let clear=0,opposite=0;
+    let clear=0,opposite=0,maxArmSpeed=0,maxFootSpread=0,minGround=Infinity;
+    let lastArm:T.Quaternion|undefined;
     const pos=(n:string)=>pose.bone(n).getWorldPosition(new T.Vector3()).z;
     for(let i=0;i<480;i++){
       pose.update(1/120,i/120,0,rate/120,0,1,1,false);
       if(i<120)continue;
+      if(i%4===0){
+        skin.skeleton.update();
+        for(let n=0;n<vertexCount;n+=5){
+          skin.getVertexPosition(n,vertex);
+          minGround=Math.min(minGround,vertex.y);
+        }
+      }
+      const armQ=pose.bone('UpperArmL').quaternion.clone();
+      if(lastArm)maxArmSpeed=Math.max(maxArmSpeed,lastArm.angleTo(armQ)*120);
+      lastArm=armQ;
+      maxFootSpread=Math.max(maxFootSpread,Math.abs(pos('FootL')-pos('FootR')));
       const kneeDifference=(pos('ShinL')-pos('ThighL'))-(pos('ShinR')-pos('ThighR'));
       const handDifference=(pos('HandL')-pos('UpperArmL'))-(pos('HandR')-pos('UpperArmR'));
       const footDifference=(pos('FootL')-pos('ThighL'))-(pos('FootR')-pos('ThighR'));
@@ -54,6 +71,10 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
     const score=correlation(leg,arm),footScore=correlation(foot,arm);
     assert.ok(score<-.90,kind+' knee/hand phase correlation: '+score);
     assert.ok(opposite/clear>.98,kind+' contralateral lead mismatch');
-    console.log(kind,rate.toFixed(2),'knee/hand',score.toFixed(3),'foot/hand',footScore.toFixed(3),'opposite lead',opposite+'/'+clear);
+    assert.ok(maxArmSpeed<10,kind+' abrupt shoulder rotation: '+maxArmSpeed);
+    assert.ok(minGround>-.035,kind+' model penetrates terrain: '+minGround);
+    if(rate===speed)fullSpeedSpread=maxFootSpread;
+    else assert.ok(fullSpeedSpread>maxFootSpread*1.15,kind+' running stride not longer than slow stride');
+    console.log(kind,rate.toFixed(2),'knee/hand',score.toFixed(3),'foot/hand',footScore.toFixed(3),'opposite lead',opposite+'/'+clear,'max foot spread',maxFootSpread.toFixed(3),'arm range',(Math.max(...arm)-Math.min(...arm)).toFixed(3),'peak arm speed',maxArmSpeed.toFixed(2),'min ground',minGround.toFixed(3));
   }
 }
