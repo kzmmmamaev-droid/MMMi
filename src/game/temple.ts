@@ -37,7 +37,7 @@ function surfaceTiles(roof: boolean) {
     const t=new T.DataTexture(pixels,size,size);
     t.wrapS=t.wrapT=T.RepeatWrapping;
     t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;
-    t.anisotropy=4;
+    t.anisotropy=8;
     if(srgb)t.colorSpace=T.SRGBColorSpace;
     t.needsUpdate=true;
     return t;
@@ -76,8 +76,17 @@ function referenceSurface(image:HTMLImageElement, crop:[number,number,number,num
   }
   bumpCtx.putImageData(bump,0,0);
   const bumpMap=new T.CanvasTexture(bumpCanvas);
-  for(const t of [map,bumpMap]){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;}
-  return {map,bumpMap};
+  for(const t of [map,bumpMap]){
+    t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;
+    t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.generateMipmaps=true;
+  }
+  // Compute a linear-light mean for the distance-dependent contrast reduction.
+  const mean=new T.Color(0,0,0),sample=new T.Color();
+  for(let i=0;i<pixels.data.length;i+=16){
+    sample.setRGB(pixels.data[i]/255,pixels.data[i+1]/255,pixels.data[i+2]/255,T.SRGBColorSpace);mean.add(sample);
+  }
+  mean.multiplyScalar(16/pixels.data.length);
+  return {map,bumpMap,mean};
 }
 
 function archTexture(image:HTMLImageElement,crop:[number,number,number,number],door=false){
@@ -115,14 +124,52 @@ function decorateTemple(root:T.Group,image:HTMLImageElement){
   return ()=>{window.dispose();door.dispose();windowMaterial.dispose();doorMaterial.dispose();};
 }
 
+// Keep real stone courses at close range. At a distance reduce their fine
+// contrast and bump derivatives while breaking up the repeat with spatially
+// stable, low-frequency colour variation rather than screen-space noise.
+function stabilizeSurface(material:T.MeshStandardMaterial,roof:boolean){
+  const mean={value:new T.Color(roof?0x514b45:0x64615a)};
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.templeMean=mean;
+    shader.vertexShader='varying vec3 vTemplePosition;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\nvTemplePosition = position;');
+    shader.fragmentShader=`varying vec3 vTemplePosition;
+      uniform vec3 templeMean;
+      float templeHash(vec3 p){
+        return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);
+      }
+      float templeNoise(vec3 p){
+        vec3 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
+        return mix(mix(mix(templeHash(i),templeHash(i+vec3(1,0,0)),f.x),
+                       mix(templeHash(i+vec3(0,1,0)),templeHash(i+vec3(1,1,0)),f.x),f.y),
+                   mix(mix(templeHash(i+vec3(0,0,1)),templeHash(i+vec3(1,0,1)),f.x),
+                       mix(templeHash(i+vec3(0,1,1)),templeHash(i+vec3(1,1,1)),f.x),f.y),f.z);
+      }
+      `+shader.fragmentShader.replace('#include <map_fragment>',`
+        #include <map_fragment>
+        float templeDistance=length(vViewPosition);
+        float templeFar=smoothstep(18.0,65.0,templeDistance);
+        float weather=templeNoise(vTemplePosition*1.35);
+        float broadWeather=templeNoise(vTemplePosition*.52+vec3(7.0));
+        diffuseColor.rgb=mix(diffuseColor.rgb,templeMean*diffuse,templeFar*.48);
+        diffuseColor.rgb*=.87+.19*weather+.12*broadWeather;
+      `).replace('#include <normal_fragment_maps>',
+        T.ShaderChunk.normal_fragment_maps.replace('dHdxy_fwd(), faceDirection',
+          'dHdxy_fwd() * (1.0 - smoothstep(13.0, 48.0, length(vViewPosition))), faceDirection'));
+  };
+  material.customProgramCacheKey=()=> 'temple-stable-v1';
+  return mean;
+}
+
 export function textureTemple(model:T.Object3D) {
   const root=new T.Group();
   const stone=surfaceTiles(false), tiles=surfaceTiles(true);
   const materials=[
-    new T.MeshStandardMaterial({...stone,roughness:.96,bumpScale:.065}),
-    new T.MeshStandardMaterial({...tiles,roughness:.87,bumpScale:.045}),
+    new T.MeshStandardMaterial({...stone,roughness:.96,bumpScale:.025}),
+    new T.MeshStandardMaterial({...tiles,roughness:.87,bumpScale:.018}),
     new T.MeshStandardMaterial({color:0x89613a,metalness:.65,roughness:.52}),
   ];
+  const surfaceMeans=[stabilizeSurface(materials[0],false),stabilizeSurface(materials[1],true)];
   model.updateMatrixWorld(true);
   const bounds=new T.Box3().setFromObject(model), center=bounds.getCenter(new T.Vector3());
   model.traverse(o=>{
@@ -173,7 +220,8 @@ export function textureTemple(model:T.Object3D) {
     referenceMaps=[referenceSurface(image,[290,401,112,137]),referenceSurface(image,[1050,17,84,96])];
     for(let i=0;i<2;i++){
       materials[i].map=referenceMaps[i].map;materials[i].bumpMap=referenceMaps[i].bumpMap;
-      materials[i].bumpScale=i===0?.045:.032;materials[i].needsUpdate=true;
+      surfaceMeans[i].value.copy(referenceMaps[i].mean);
+      materials[i].bumpScale=i===0?.024:.016;materials[i].needsUpdate=true;
     }
     disposeDecoration=decorateTemple(root,image);
   },dispose(){

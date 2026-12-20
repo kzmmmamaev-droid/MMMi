@@ -1,7 +1,7 @@
 export const camp = {x:0,z:2};
 export const residents = [
-  {id:'merchant',name:'Мира',role:'Торговка',x:88.5,z:-85,cloth:0x328c84},
-  {id:'smith',name:'Бран',role:'Кузнец',x:103.5,z:-86.5,cloth:0xa04429},
+  {id:'merchant',name:'Мира',role:'Торговка',x:82,z:-88.6,cloth:0x328c84},
+  {id:'smith',name:'Бран',role:'Кузнец',x:106,z:-90.6,cloth:0xa04429},
   {id:'hunter',name:'Радан',role:'Следопыт',x:-1.55,z:-.95,cloth:0x556934},
 ] as const;
 export type Resident = typeof residents[number];

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {disposeObject3D} from './mapLoader';
+import {NpcMotion} from './npcMotion';
 
 // Each self-contained GLB is compressed in three pieces to keep individual
 // static assets small. Keep the original painted material and fitted rig.
@@ -23,7 +24,7 @@ export function buildNpc(parent:T.Group,height:(x:number,z:number)=>number,x:num
     part(new T.CylinderGeometry(.08,.095,.64,6),cloth,s*.33,.91,0);
   }
   anchor.add(placeholder);
-  let disposed=false,model:T.Group|undefined,mixer:T.AnimationMixer|undefined;
+  let disposed=false,model:T.Group|undefined,mixer:T.AnimationMixer|undefined,motion:NpcMotion|undefined;
   async function load(){
     const chunks=await Promise.all([0,1,2].map(async i=>{
       const response=await fetch('./assets/npcs/npc-'+modelId+'-'+i+'.bin');
@@ -49,13 +50,14 @@ export function buildNpc(parent:T.Group,height:(x:number,z:number)=>number,x:num
       const action=mixer.clipAction(idle).play();
       action.time=(Math.abs(x*1.7+z*.8))%idle.duration;
       mixer.update(0);
+      motion=new NpcMotion(model,anchor,Math.abs(x*1.7+z*.8));
     }
     anchor.remove(placeholder);disposeObject3D(placeholder);
   }
   void load().catch(error=>{if(!disposed)console.warn('NPC model unavailable',modelId,error);});
   return {
     update(dt:number,px:number,pz:number){
-      if(anchor.parent?.visible&&anchor.visible&&Math.hypot(px-x,pz-z)<60)mixer?.update(dt);
+      if(anchor.parent?.visible&&anchor.visible&&Math.hypot(px-x,pz-z)<65){motion?.reset();mixer?.update(dt);motion?.update(dt);}
     },
     dispose(){
       disposed=true;mixer?.stopAllAction();

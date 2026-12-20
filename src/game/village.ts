@@ -99,6 +99,59 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
     const cover=join(pieces,district);houses.push({x,z,cover});
     pieces=fixed;
   });
+  // The two western/eastern houses are permanent shops, not separate tents.
+  // Their furniture remains in the empty village; services unlock with the NPCs.
+  const shopSigns:T.Mesh[]=[];
+  function shopSign(x:number,z:number,y:number,title:string,icon:'smith'|'shop'){
+    const c=document.createElement('canvas');c.width=512;c.height=144;
+    const ctx=c.getContext('2d')!;
+    ctx.fillStyle='#32251e';ctx.fillRect(0,0,512,144);
+    ctx.strokeStyle='#b88d53';ctx.lineWidth=7;ctx.strokeRect(8,8,496,128);
+    ctx.fillStyle='#e4c28b';
+    if(icon==='smith'){
+      ctx.fillRect(25,49,92,19);ctx.fillRect(46,68,46,25);ctx.fillRect(32,93,76,11);
+      ctx.beginPath();ctx.moveTo(20,49);ctx.lineTo(45,76);ctx.lineTo(45,49);ctx.fill();
+    }else{
+      ctx.beginPath();ctx.moveTo(57,34);ctx.lineTo(87,34);ctx.lineTo(87,53);ctx.bezierCurveTo(121,85,110,110,72,110);ctx.bezierCurveTo(34,110,23,85,57,53);ctx.closePath();ctx.fill();
+    }
+    ctx.font='bold 54px Georgia';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(title,305,74,350);
+    const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
+    const sign=new T.Mesh(new T.PlaneGeometry(3.2,.9),new T.MeshStandardMaterial({map:tex,roughness:.95}));
+    sign.position.set(x,y,z);district.add(sign);shopSigns.push(sign);
+  }
+  shopSign(82,-89.64,3.35,'ЛАВКА','shop');
+  shopSign(106,-91.64,3.62,'КУЗНИЦА','smith');
+  // Merchant's shelves with pottery, bottles, parcels and a wooden counter.
+  for(const y of [.48,1.12,1.78]){
+    box(oak,82,y,-95.54,4.4,.15,.65);
+    for(let i=0;i<6;i++){
+      const x=80.3+i*.66;
+      drum([0x6a4831,0x366a61,0x9b593d,0x5d7452][(i+Math.round(y*10))%4],x,y+.24,-95.56,.14,.22,.33);
+      drum(wood,x,y+.45,-95.56,.10,.10,.10);
+    }
+  }
+  for(const x of [79.7,84.3])box(wood,x,1.2,-95.54,.18,2.4,.72);
+  box(wood,83.95,.58,-92.1,2.2,1.15,.85);
+  box(oak,83.95,1.21,-92.1,2.35,.17,1.03);
+  for(let i=0;i<4;i++){box(i%2?0xa38c65:0x71563b,83.18+i*.47,1.39,-92.1,.38,.2,.39);}
+  wall(83.95,-92.1,2.2,.85);wall(82,-95.54,4.4,.65);
+  // Smith's stone hearth, hot coals, anvil and quenching barrel.
+  box(stone,106,.55,-97.15,3.25,1.1,1.45);
+  box(iron,106,1.11,-97.15,2.5,.13,1.03);
+  for(let i=0;i<12;i++){
+    box(i%3?0xa34424:0xe79137,105+(i%6)*.41,1.22,-97.43+Math.floor(i/6)*.52,.35,.13,.43,.12*i);
+  }
+  for(const s of [-1,1])box(stone,106+s*1.52,1.54,-97.15,.3,1,.95);
+  box(stone,106,2.14,-97.43,2.8,.35,.65);
+  box(stone,106,2.81,-97.43,1.05,1.4,.77);
+  box(wood,104.25,.42,-93.45,.88,.84,.86);
+  box(iron,104.25,.92,-93.45,.48,.22,.4);
+  box(0x69717a,104.25,1.15,-93.45,1.21,.23,.55);
+  box(0x69717a,104.84,1.12,-93.45,.39,.18,.36,0,0.2);
+  drum(wood,108.44,.45,-94.5,.53,.47,.9);
+  for(const h of [.22,.7])drum(iron,108.44,h,-94.5,.55,.55,.075);
+  drum(0x263e43,108.44,.89,-94.5,.44,.44,.045);
+  wall(106,-97.15,3.25,1.45);wall(104.25,-93.45,.88,.86);wall(108.44,-94.5,1.1,1.1);
   // Open ledger, brass corners, ink and a candle.
   box(wood,94,.53,-99,2.6,.9,1.23);
   box(oak,94,1,-99,2.82,.15,1.36);
@@ -211,5 +264,5 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
           m.transparent=m.opacity<1;m.depthWrite=!m.transparent;m.needsUpdate=true;
         }
       }
-    },dispose(){for(const npc of villagers)npc.dispose();peasant.dispose();temple.dispose();grainMap.dispose();map.dispose();}};
+    },dispose(){for(const npc of villagers)npc.dispose();peasant.dispose();temple.dispose();for(const sign of shopSigns){sign.geometry.dispose();const m=sign.material as T.MeshStandardMaterial;m.map?.dispose();m.dispose();}grainMap.dispose();map.dispose();}};
 }

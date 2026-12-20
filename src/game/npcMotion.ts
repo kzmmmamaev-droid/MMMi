@@ -1,0 +1,91 @@
+import * as T from 'three';
+
+// glTF loaders may remove punctuation from joint names.
+export function npcBones(model:T.Object3D){
+  const bones=new Map<string,T.Bone>();
+  model.traverse(o=>{if(o instanceof T.Bone)bones.set(o.name.replace(/[._]/g,''),o);});
+  return bones;
+}
+export class NpcMotion {
+  private bones:Map<string,T.Bone>;
+  private clock:number;
+  private stride=0;
+  private weight=0;
+  private sampled:{bone:T.Bone,position:T.Vector3,quaternion:T.Quaternion}[]=[];
+  private axis=new T.Vector3();
+  private rotation=new T.Quaternion();
+  constructor(private model:T.Group,private anchor:T.Group,seed:number){
+    this.bones=npcBones(model);this.clock=seed;
+  }
+  // Three's mixer skips writes for unchanged channels. Restore the last
+  // sampled transforms first, so procedural offsets cannot accumulate.
+  reset(){
+    for(const {bone,position,quaternion} of this.sampled){bone.position.copy(position);bone.quaternion.copy(quaternion);}
+  }
+  private rotate(name:string,axis:T.Vector3,angle:number){
+    const bone=this.bones.get(name);if(!bone)return;
+    const local=this.axis.copy(axis).applyQuaternion(this.anchor.getWorldQuaternion(new T.Quaternion()))
+      .applyQuaternion(bone.getWorldQuaternion(new T.Quaternion()).invert());
+    bone.quaternion.multiply(this.rotation.setFromAxisAngle(local,T.MathUtils.degToRad(angle)));
+    bone.updateMatrixWorld(true);
+  }
+  private aim(bone:T.Bone,child:T.Bone,target:T.Vector3){
+    const origin=bone.getWorldPosition(new T.Vector3());
+    const from=child.getWorldPosition(new T.Vector3()).sub(origin).normalize();
+    const to=target.clone().sub(origin).normalize();
+    const world=bone.getWorldQuaternion(new T.Quaternion());
+    world.premultiply(new T.Quaternion().setFromUnitVectors(from,to));
+    const parent=bone.parent!.getWorldQuaternion(new T.Quaternion()).invert();
+    bone.quaternion.copy(parent.multiply(world));
+    bone.updateMatrixWorld(true);
+  }
+  // Sample the original idle animation before calling this method. All offsets
+  // are relative to that sampled pose, never to the T-pose or the previous step.
+  update(dt:number,distance=0){
+    if(!this.sampled.length)this.sampled=Array.from(this.bones.values(),bone=>({bone,position:bone.position.clone(),quaternion:bone.quaternion.clone()}));
+    else for(const pose of this.sampled){pose.position.copy(pose.bone.position);pose.quaternion.copy(pose.bone.quaternion);}
+    this.clock+=dt;
+    this.stride+=distance/1.10*Math.PI*2;
+    this.weight=T.MathUtils.damp(this.weight,distance>0?1:0,10,dt);
+    const w=this.weight,t=this.clock;
+    this.model.updateMatrixWorld(true);
+    const X=new T.Vector3(1,0,0),Y=new T.Vector3(0,1,0),Z=new T.Vector3(0,0,1);
+    this.rotate('Head',Y,6*Math.sin(t*.56)+2*Math.sin(t*1.14));
+    this.rotate('Chest',Z,(1-w)*1.5*Math.sin(t*.81));
+    this.rotate('Spine',X,1.3*Math.sin(t*1.3));
+    for(const [side,sign] of [['L',1],['R',-1]] as const){
+      const phase=this.stride+(sign<0?Math.PI:0);
+      this.rotate('UpperArm'+side,X,w*17*Math.cos(phase)+(1-w)*2.5*Math.sin(t*.93+sign));
+      this.rotate('Forearm'+side,X,-3-w*5*Math.max(0,Math.cos(phase))+2*Math.sin(t*.72+sign));
+    }
+    if(w<.002)return;
+    // Keep feet at terrain level during stance; during swing lift them slightly.
+    // The knee is solved analytically in the leg's sagittal plane.
+    const hips=this.bones.get('Hips');if(!hips)return;
+    hips.position.y-=.055*w;hips.updateMatrixWorld(true);
+    for(const [side,offset] of [['L',0],['R',.5]] as const){
+      const thigh=this.bones.get('Thigh'+side),shin=this.bones.get('Shin'+side),foot=this.bones.get('Foot'+side);
+      if(!thigh||!shin||!foot)continue;
+      const hip=thigh.getWorldPosition(new T.Vector3()),knee=shin.getWorldPosition(new T.Vector3()),ankle=foot.getWorldPosition(new T.Vector3());
+      const a=hip.distanceTo(knee),b=knee.distanceTo(ankle);
+      if(a<.01||b<.01)continue;
+      const p=T.MathUtils.euclideanModulo(this.stride/(2*Math.PI)+offset,1);
+      const swing=p>=.5, f=swing?(p-.5)*2:p*2;
+      const step=swing?T.MathUtils.lerp(-.275,.275,T.MathUtils.smoothstep(f,0,1)):T.MathUtils.lerp(.275,-.275,f);
+      const lift=swing?Math.sin(f*Math.PI)*.11:0;
+      const q=this.anchor.getWorldQuaternion(new T.Quaternion());
+      const target=ankle.clone().add(new T.Vector3(0,(.055+lift)*w,step*w).applyQuaternion(q));
+      const direction=target.clone().sub(hip),length=T.MathUtils.clamp(direction.length(),Math.abs(a-b)+.002,a+b-.002);
+      direction.normalize();
+      target.copy(hip).addScaledVector(direction,length);
+      const bend=new T.Vector3(0,0,1).applyQuaternion(q);
+      bend.addScaledVector(direction,-bend.dot(direction)).normalize();
+      const along=(a*a+length*length-b*b)/(2*length);
+      const middle=hip.clone().addScaledVector(direction,along).addScaledVector(bend,Math.sqrt(Math.max(0,a*a-along*along)));
+      const footWorld=foot.getWorldQuaternion(new T.Quaternion());
+      this.aim(thigh,shin,middle);this.aim(shin,foot,target);
+      foot.quaternion.copy(foot.parent!.getWorldQuaternion(new T.Quaternion()).invert().multiply(footWorld));
+      foot.updateMatrixWorld(true);
+    }
+  }
+}

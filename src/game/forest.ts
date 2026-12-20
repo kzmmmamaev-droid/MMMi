@@ -235,7 +235,7 @@ export function createForest() {
   for(const n of residents){
     vendorLayer=n.id!=='hunter';
     const center=vendorLayer?village:camp;
-    const a=Math.atan2(center.x-n.x,center.z-n.z);
+    const a=vendorLayer?(n.id==='merchant'?.25:-.25):Math.atan2(center.x-n.x,center.z-n.z);
     if(!vendorLayer)shade(n.x,n.z,1.3);
     (vendorLayer?vendorSolids:solids).push({x:n.x,z:n.z,radius:.56});
     residentModels.push(buildNpc(vendorLayer?vendors:root,height,n.x,n.z,
@@ -248,29 +248,6 @@ export function createForest() {
     const label=new T.Sprite(new T.SpriteMaterial({map:texture(badge),depthWrite:false}));
     label.position.set(n.x,height(n.x,n.z)+2.32,n.z);label.scale.set(2.85,.65,1);
     labels.push(label);(vendorLayer?vendors:root).add(label);
-  }
-  vendorLayer=true;
-  for(const s of [-1,1]){
-    const npc=residents.find(n=>n.id===(s<0?'merchant':'smith'))!;
-    const cx=npc.x+s*2.7,cz=npc.z-2,benchZ=cz+2.48,cloth=s<0?0x28645e:0x873828;
-    vendorSolids.push({x:cx,z:cz,radius:1.42});
-    for(const side of [-1,1]){
-      add('box',cloth,cx+side*.77,1.18,cz,.09,2.87,3.3,0,side*.57);
-      limb(V(cx+side*1.56,0,cz+1.66),V(cx,2.47,cz+1.66),.12,0xc79962);
-      add('box',0xd7ac66,cx+side*.77,1.18,cz+1.58,.11,2.9,.12,0,side*.57);
-    }
-    limb(V(cx,2.39,cz-1.82),V(cx,2.39,cz+1.93),.13);
-    add('box',0x322827,cx,.6,cz-.85,1.5,1.2,.6);
-    add('log',0x553623,cx,.35,benchZ,1.03,.72,1.03);
-    vendorSolids.push({x:cx,z:benchZ,radius:.48});
-    if(s>0){
-      add('box',0x464657,cx,.84,benchZ,.55,.46,.49);
-      add('box',0x85909c,cx,1.11,benchZ,1.19,.21,.51);
-      limb(V(cx+.85,1.1,benchZ),V(cx+.53,1.1,benchZ),.32,0x85909c);
-    }else for(let j=0;j<3;j++){
-      add('rock',[0xda3431,0x42cbb2,0xec992f][j],cx+j*.26-.26,.87,benchZ,.26,.33,.26,0,0,true);
-      add('log',0xc09a64,cx+j*.26-.26,1.05,benchZ,.11,.14,.11);
-    }
   }
   vendorLayer=false;
   const {x,z}=camp;shade(x,z,2);solids.push({x,z,radius:.8});
