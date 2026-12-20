@@ -74,6 +74,7 @@ export class HeroAvatarPose {
     const caster=isCaster(this.kind),rogue=this.kind==='rogue';
     const speed=Math.hypot(dx,dz)/Math.max(dt,.001);
     const style=runStyles[this.kind];
+    const scale=this.model.getWorldScale(v()).y;
     this.visualSpeed=M.damp(this.visualSpeed,Math.min(speed,10),14,dt);
     const pace=M.smoothstep(this.visualSpeed,0,6.4);
     // Slow movement retains the current step. Increase stride, not cadence, at running speed.
@@ -81,7 +82,7 @@ export class HeroAvatarPose {
     this.move=M.damp(this.move,dead?0:Math.min(1,speed/1.35),18,dt);
     const w=this.move;
     const stride=M.lerp(1.05,style.stride,pace)*(1+style.fastStride*fast);
-    this.phase=M.euclideanModulo(this.phase+this.visualSpeed*dt/stride,1);
+    this.phase=M.euclideanModulo(this.phase+this.visualSpeed*dt/(stride*scale),1);
     if(speed>.05){const dist=Math.hypot(dx,dz);this.forward=M.damp(this.forward,(dx*Math.sin(yaw)+dz*Math.cos(yaw))/dist,18,dt);this.side=M.damp(this.side,(dx*Math.cos(yaw)-dz*Math.sin(yaw))/dist,18,dt);}
     const cycle=this.phase*Math.PI*2;
     const counter=Math.cos(cycle+.72)*w,support=Math.sin(cycle+.38)*w,breath=Math.sin(time*2.15)*(1-w);
@@ -127,7 +128,7 @@ export class HeroAvatarPose {
       const u=swing?(phase-stance)/(1-stance):phase/stance;
       // Stance is shorter than half the cycle so there is no double support.
       // During contact the foot travels backwards at the same rate as the body.
-      const reach=Math.min((a+b)*M.lerp(.43,rogue?.57:.53,fast),stride*stance*.5);
+      const reach=Math.min((a+b)/scale*M.lerp(.43,rogue?.57:.53,fast),stride*stance*.5);
       // Match the swing tangent to the planted-foot velocity at both ends.
       const tangent=-2*(1-stance)/stance;
       const track=w*reach*(swing?curve(recoveryZ,u,tangent,tangent):1-2*u);
@@ -158,7 +159,6 @@ export class HeroAvatarPose {
       supportWeight+=weight;
       goals.push({sign,thigh,shin,foot,a,b,swing,restAnkle,pitch,length});
     }
-    const scale=this.model.getWorldScale(v()).y;
     const desiredHipY=hips.position.y+hipCorrection/Math.max(1,supportWeight)/scale;
     // The pelvis has inertia; smooth the lift immediately after push-off.
     this.smoothHipY=M.damp(this.smoothHipY??desiredHipY,desiredHipY,55,dt);
@@ -180,7 +180,7 @@ export class HeroAvatarPose {
       // Let the back leg extend almost fully at push-off. Retain a small
       // safety bend so IK never hyperextends the joint.
       const minFlex=M.degToRad(M.lerp(4,swing?6:5,w));
-      const maxLength=Math.min(a+b-.002,Math.sqrt(a*a+b*b+2*a*b*Math.cos(minFlex)));
+      const maxLength=Math.min(a+b-.002*scale,Math.sqrt(a*a+b*b+2*a*b*Math.cos(minFlex)));
       if(!swing&&target.distanceTo(hip)>maxLength){
         const h=Math.hypot(target.x-hip.x,target.z-hip.z);
         const permitted=Math.sqrt(Math.max(0,maxLength**2-(target.y-hip.y)**2));
@@ -205,7 +205,7 @@ export class HeroAvatarPose {
     this.model.updateWorldMatrix(true,true);
     const forwardAxis=v(0,0,1).applyQuaternion(rootQ);
     const thighLead=(label:string)=>this.bone('Shin'+label).getWorldPosition(v()).sub(
-      this.bone('Thigh'+label).getWorldPosition(v())).dot(forwardAxis);
+      this.bone('Thigh'+label).getWorldPosition(v())).dot(forwardAxis)/scale;
     // Smooth saturation instead of a hard clamp removes the abrupt stop
     // at the extremes of the swing while preserving the opposite-leg sign.
     const rawLead=Math.tanh((thighLead('L')-thighLead('R'))/.62)*w;

@@ -9,7 +9,7 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {HeroAvatarPose} from '../src/game/heroAvatar';
 import {fittedHandAxis} from '../src/game/handPose';
-import type {HeroClassId} from '../src/game/types';
+import {HERO_MODEL_SCALE,type HeroClassId} from '../src/game/types';
 
 function geometryOnly(kind:HeroClassId):ArrayBuffer {
   const packed=Buffer.concat([0,1,2].map(i=>readFileSync(new URL('../public/assets/heroes/'+kind+'-'+i+'.bin',import.meta.url))));
@@ -38,6 +38,14 @@ function correlation(a:number[],b:number[]){
 
 for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necromancer:6.5}) as [HeroClassId,number][]){
   const scene=(await new GLTFLoader().parseAsync(geometryOnly(kind),'')).scene;
+  const root=new T.Group();
+  root.add(scene);
+  const restHeight=new T.Box3().setFromObject(scene,true).getSize(new T.Vector3()).y;
+  root.scale.setScalar(HERO_MODEL_SCALE);
+  root.updateMatrixWorld(true);
+  const scaledHeight=new T.Box3().setFromObject(scene,true).getSize(new T.Vector3()).y;
+  assert.ok(Math.abs(scaledHeight/restHeight-1.30)<.0001,kind+' not uniformly scaled');
+  console.log(kind,'height',restHeight.toFixed(3),'->',scaledHeight.toFixed(3));
   const pose=new HeroAvatarPose(scene,kind);
   let skin:T.SkinnedMesh|undefined;
   scene.traverse(o=>{if(o instanceof T.SkinnedMesh)skin=o;});
@@ -51,7 +59,7 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
     const kneeBins=Array.from({length:10},()=>[] as number[]);
     let clear=0,opposite=0,maxArmSpeed=0,maxFootSpread=0,minGround=Infinity,maxLaneWidth=0,minLaneWidth=Infinity,minPushOff=Infinity,maxWristError=0,minThumbDot=1;
     let lastArm:T.Quaternion|undefined,lastHip:number|undefined,maxHipStep=0;
-    const pos=(n:string)=>pose.bone(n).getWorldPosition(new T.Vector3()).z;
+    const pos=(n:string)=>pose.bone(n).getWorldPosition(new T.Vector3()).z/HERO_MODEL_SCALE;
     for(let i=0;i<480;i++){
       pose.update(1/120,i/120,0,rate/120,0,1,1,false);
       if(i<120)continue;
@@ -59,7 +67,7 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
         skin.skeleton.update();
         for(let n=0;n<vertexCount;n+=5){
           skin.getVertexPosition(n,vertex);
-          minGround=Math.min(minGround,vertex.y);
+          minGround=Math.min(minGround,skin.localToWorld(vertex).y/HERO_MODEL_SCALE);
         }
       }
       const thigh=pose.bone('ThighL').getWorldPosition(new T.Vector3());
@@ -72,7 +80,7 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
       const stance=rate===speed?stanceAtFull:T.MathUtils.lerp(.38,stanceAtFull,T.MathUtils.smoothstep(rate,0,6.4));
       if(phase>stance-.04&&phase<stance)minPushOff=Math.min(minPushOff,flexion);
       const left=pose.bone('FootL').getWorldPosition(new T.Vector3()),right=pose.bone('FootR').getWorldPosition(new T.Vector3());
-      const laneWidth=right.x-left.x;
+      const laneWidth=(right.x-left.x)/HERO_MODEL_SCALE;
       maxLaneWidth=Math.max(maxLaneWidth,laneWidth);minLaneWidth=Math.min(minLaneWidth,laneWidth);
       for(const [j,label] of ['L','R'].entries()){
         const hand=pose.bone('Hand'+label),forearm=pose.bone('Forearm'+label);

@@ -68,6 +68,7 @@ import {
   EquippedGear,
   FloatingDamageEvent,
   HERO_CLASSES,
+  HERO_MODEL_SCALE,
   magicAttacksPerSecond,
   HeroAttributes,
   HeroClassId,
@@ -791,6 +792,7 @@ export class DungeonEngine {
 
   private buildHero(): void {
     this.heroActor = buildHeroModel(this.heroClass, this.textures);
+    this.heroActor.root.scale.setScalar(HERO_MODEL_SCALE);
     this.motion = new HeroMotion(this.heroActor,this.heroClass);
     this.scene.add(this.heroActor.root);
     this.heroAvatar=mountHeroAvatar(this.heroActor,this.heroClass,()=>{const remaining=this.stealth;if(remaining){this.setStealth(0);this.setStealth(remaining);}});
@@ -3801,7 +3803,7 @@ export class DungeonEngine {
     }
 
     const playerY = this.getGroundY(this.playerX, this.playerZ);
-    _occDir.set(this.playerX, playerY + 1.05, this.playerZ).sub(this.camera.position);
+    _occDir.set(this.playerX, playerY + 1.05 * HERO_MODEL_SCALE, this.playerZ).sub(this.camera.position);
     const camDist = _occDir.length();
     let mergedCutTriggered = false;
 
@@ -3812,20 +3814,20 @@ export class DungeonEngine {
 
       const rayCount = isCustom && (this.loadedCustomMap?.triCount ?? 0) > 90000 ? 3 : 5;
       for (let r = 0; r < rayCount; r++) {
-        if (r === 0) _occTarget.set(this.playerX, playerY + 1.05, this.playerZ);
-        else if (r === 1) _occTarget.set(this.playerX, playerY + 1.75, this.playerZ);
-        else if (r === 2) _occTarget.set(this.playerX, playerY + 0.55, this.playerZ);
+        if (r === 0) _occTarget.set(this.playerX, playerY + 1.05 * HERO_MODEL_SCALE, this.playerZ);
+        else if (r === 1) _occTarget.set(this.playerX, playerY + 1.75 * HERO_MODEL_SCALE, this.playerZ);
+        else if (r === 2) _occTarget.set(this.playerX, playerY + 0.55 * HERO_MODEL_SCALE, this.playerZ);
         else if (r === 3) {
           _occTarget.set(
-            this.playerX - _occSide.x * 0.45,
-            playerY + 1.15,
-            this.playerZ - _occSide.z * 0.45
+            this.playerX - _occSide.x * 0.45 * HERO_MODEL_SCALE,
+            playerY + 1.15 * HERO_MODEL_SCALE,
+            this.playerZ - _occSide.z * 0.45 * HERO_MODEL_SCALE
           );
         } else {
           _occTarget.set(
-            this.playerX + _occSide.x * 0.45,
-            playerY + 1.15,
-            this.playerZ + _occSide.z * 0.45
+            this.playerX + _occSide.x * 0.45 * HERO_MODEL_SCALE,
+            playerY + 1.15 * HERO_MODEL_SCALE,
+            this.playerZ + _occSide.z * 0.45 * HERO_MODEL_SCALE
           );
         }
 
@@ -3885,7 +3887,7 @@ export class DungeonEngine {
     if (this.loadedCustomMap) {
       const uni = this.loadedCustomMap.occlusionUniforms;
       uni.uCamPos.value.copy(this.camera.position);
-      uni.uHeroPos.value.set(this.playerX, playerY + 1.15, this.playerZ);
+      uni.uHeroPos.value.set(this.playerX, playerY + 1.15 * HERO_MODEL_SCALE, this.playerZ);
       uni.uCutActive.value = THREE.MathUtils.damp(
         uni.uCutActive.value,
         mergedCutTriggered ? 1.0 : 0.0,

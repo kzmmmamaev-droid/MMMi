@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {HERO_MODEL_SCALE} from './types';
 type Entry={mesh:T.Mesh[],bounds:T.Box3,materials:{mat:T.Material,opacity:number,transparent:boolean,depthWrite:boolean}[],alpha:number};
 
 // Independent environment units: only geometry actually crossing one of the
@@ -21,14 +22,14 @@ export function createSightlineOcclusion(){
   }
   function update(camera:T.Vector3,hero:T.Vector3,dt:number){
     direction.copy(hero).sub(camera);
-    side.crossVectors(direction,new T.Vector3(0,1,0)).normalize().multiplyScalar(.47);
+    side.crossVectors(direction,new T.Vector3(0,1,0)).normalize().multiplyScalar(.47*HERO_MODEL_SCALE);
     for(const entry of entries){
       let blocked=false;
       // Broad phase in world space prevents expensive mesh checks on distant units.
       if(entry.bounds.distanceToPoint(hero)<camera.distanceTo(hero)+3){
         for(let i=0;i<5;i++){
           target.copy(hero);
-          target.y+=i===0?1.05:i===1?1.72:i===2?.55:1.15;
+          target.y+=(i===0?1.05:i===1?1.72:i===2?.55:1.15)*HERO_MODEL_SCALE;
           if(i===3)target.add(side);if(i===4)target.sub(side);
           direction.copy(target).sub(camera);
           const length=direction.length();
