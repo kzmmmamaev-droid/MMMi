@@ -10,6 +10,31 @@ const quat=()=>new T.Quaternion();
 const riggedAssets:Record<HeroClassId,number>={warrior:3,rogue:3,mage:3,necromancer:3};
 const isCaster=(kind:HeroClassId)=>kind==='mage'||kind==='necromancer';
 
+// Original running cycle, based on the sagittal sequence of loading,
+// push-off, early heel recovery, knee drive, and terminal swing.
+// Interpolate key poses with continuous tangents instead of sinusoidal marching.
+function curve(keys:readonly (readonly [number,number])[],t:number){
+  const u=M.clamp(t,0,1);
+  let i=0;while(i<keys.length-2&&u>keys[i+1][0])i++;
+  const [a,y]=keys[i],[b,z]=keys[i+1];
+  const p=(u-a)/(b-a);
+  const m0=i===0?(z-y)/(b-a):(z-keys[i-1][1])/(b-keys[i-1][0]);
+  const m1=i===keys.length-2?(z-y)/(b-a):(keys[i+2][1]-y)/(keys[i+2][0]-a);
+  return (2*p**3-3*p*p+1)*y+(p**3-2*p*p+p)*(b-a)*m0+(-2*p**3+3*p*p)*z+(p**3-p*p)*(b-a)*m1;
+}
+const recoveryZ=[[0,-1],[.16,-1.13],[.38,-.46],[.63,.69],[.84,1.08],[1,1]] as const;
+const recoveryY=[[0,0],[.12,.18],[.32,1],[.53,.89],[.72,.47],[.9,.12],[1,0]] as const;
+const recoveryPitch=[[0,.69],[.20,.85],[.43,.34],[.65,-.10],[.85,-.21],[1,-.18]] as const;
+const stancePitch=[[0,-.18],[.17,0],[.52,.04],[.76,.26],[1,.69]] as const;
+const bodyBounce=[[0,-.055],[.14,-.095],[.43,-.088],[.68,-.025],[.84,.045],[1,-.055]] as const;
+const kindOfSole={warrior:{toe:.265,heel:.12},rogue:{toe:.235,heel:.095},mage:{toe:.253,heel:.08},necromancer:{toe:.205,heel:.11}};
+const runStyles={
+  warrior:{stride:2.86,stance:.32,recovery:.34,lean:.21,arm:.63,elbow:1.13},
+  rogue:{stride:3.13,stance:.30,recovery:.39,lean:.27,arm:.78,elbow:1.26},
+  mage:{stride:2.70,stance:.33,recovery:.30,lean:.19,arm:.53,elbow:1.10},
+  necromancer:{stride:2.75,stance:.33,recovery:.32,lean:.22,arm:.56,elbow:1.13},
+};
+
 // All characters use the original authored mesh/material, with independent
 // skin weights and a shared 17-joint naming convention.
 export class HeroAvatarPose {
@@ -40,14 +65,15 @@ export class HeroAvatarPose {
   update(dt:number,time:number,dx:number,dz:number,yaw:number,progress:number,combo:number,skill:boolean,hurt=0,dash=false,dead=false){
     const caster=isCaster(this.kind),rogue=this.kind==='rogue';
     const speed=Math.hypot(dx,dz)/Math.max(dt,.001);
-    const pace=M.smoothstep(speed,0,6);
-    this.move=M.damp(this.move,dead?0:Math.min(1,speed/2),14,dt);
+    const style=runStyles[this.kind];
+    const pace=M.smoothstep(speed,0,6.4);
+    this.move=M.damp(this.move,dead?0:Math.min(1,speed/1.35),18,dt);
     const w=this.move;
-    const stride=M.lerp(.97,rogue?1.98:caster?1.57:1.75,pace);
+    const stride=M.lerp(1.05,style.stride,pace);
     this.phase=M.euclideanModulo(this.phase+Math.min(speed,10)*dt/stride,1);
     if(speed>.05){const dist=Math.hypot(dx,dz);this.forward=M.damp(this.forward,(dx*Math.sin(yaw)+dz*Math.cos(yaw))/dist,18,dt);this.side=M.damp(this.side,(dx*Math.cos(yaw)-dz*Math.sin(yaw))/dist,18,dt);}
     const cycle=this.phase*Math.PI*2;
-    const walk=Math.sin(cycle)*w,breath=Math.sin(time*2.15);
+    const counter=Math.cos(cycle-.18)*w,breath=Math.sin(time*2.15)*(1-w);
     const p=M.clamp(progress,0,1);
     const prep=M.smoothstep(p,0,.19)*(1-M.smoothstep(p,.22,.43));
     const contact=M.smoothstep(p,.19,.43)*(1-M.smoothstep(p,.44,.94));
@@ -56,62 +82,76 @@ export class HeroAvatarPose {
     const sweep=(prep-follow*.9)*(combo===0?-1:1)*power;
     this.reset();
     this.model.rotation.x=0;this.model.position.y=0;
-    // Neutral relaxed arms are always present, even while the game is paused.
-    const crouch=.027+w*(.035+.035*Math.abs(Math.cos(cycle)))+.043*contact+ (dash?.06:0)+.025*hurt;
-    const hips=this.bone('Hips');hips.position.y-=crouch;
-    this.rotate('Hips',.04*w,0,.027*walk);
-    this.rotate('Spine',.04*w+.018*breath+.10*contact-.06*prep-.10*hurt,.07*walk-.10*sweep);
-    this.rotate('Chest',.05*w+.13*contact-.07*prep, -.13*walk+(caster?.23:.65)*sweep-.11*contact,.035*walk-.07*sweep);
-    this.rotate('Neck',-.04*w-.1*contact);
-    this.rotate('Head',-.03*w+.015*breath+.08*hurt,.055*Math.sin(time*.82)*(1-contact)+.07*walk);
-    // Each foot is solved against a ground-relative target, with an independent
-    // swing phase. Robes use blended skin weights with a shorter step.
+    // Two flight arcs per stride: body compresses under the support leg,
+    // rises at push-off and falls before the next landing.
+    const stance=M.lerp(.38,style.stance,pace);
+    const stepPhase=M.euclideanModulo(this.phase*2,1);
+    const hips=this.bone('Hips');
+    hips.position.y+=M.lerp(-.025,curve(bodyBounce,stepPhase),w)-.043*contact-(dash?.045:0)-.025*hurt;
+    hips.position.x+=.018*counter;
+    this.rotate('Hips',.055*w,.065*counter,.036*counter);
+    this.rotate('Spine',style.lean*.58*w+.018*breath+.10*contact-.06*prep-.10*hurt,-.08*counter-.10*sweep);
+    this.rotate('Chest',style.lean*.42*w+.13*contact-.07*prep,-.15*counter+(caster?.23:.65)*sweep-.11*contact,-.035*counter-.07*sweep);
+    this.rotate('Neck',-.09*w-.1*contact);
+    this.rotate('Head',-.07*w+.015*breath+.08*hurt,.04*Math.sin(time*.82)*(1-contact)*(1-w)+.06*counter);
     this.model.updateWorldMatrix(true,true);
     const rootQ=this.model.getWorldQuaternion(quat());
+    const movementYaw=Math.atan2(this.side,this.forward);
     for(const [i,label] of ['L','R'].entries()){
       const sign=i===0?-1:1;
       const thigh=this.bone('Thigh'+label),shin=this.bone('Shin'+label),foot=this.bone('Foot'+label);
       const hip=thigh.getWorldPosition(v()),knee=shin.getWorldPosition(v()),ankle=foot.getWorldPosition(v());
       const a=hip.distanceTo(knee),b=knee.distanceTo(ankle);
       const phase=M.euclideanModulo(this.phase+i*.5,1);
-      const stance=M.lerp(.59,.43,pace),swing=phase>stance;
+      const swing=phase>=stance;
       const u=swing?(phase-stance)/(1-stance):phase/stance;
-      const reach=Math.min(caster?.23:.32,stride*stance*.48);
-      const track=w*reach*(swing?M.lerp(-1,1,M.smoothstep(u,0,1)):1-2*u);
-      const lift=swing?Math.sin(u*Math.PI)**1.4*w*(caster?.105:rogue?.20:.155):0;
+      // Stance is shorter than half the cycle so there is no double support.
+      // During contact the foot travels backwards at the same rate as the body.
+      const reach=Math.min((a+b)*.52,stride*stance*.5);
+      const track=w*reach*(swing?curve(recoveryZ,u):1-2*u);
+      const lift=swing?Math.max(0,curve(recoveryY,u))*style.recovery*w:0;
+      const pitch=w*curve(swing?recoveryPitch:stancePitch,u);
       const restAnkle=this.rest.get('Hips')!.clone().add(this.rest.get('Thigh'+label)!).add(this.rest.get('Shin'+label)!).add(this.rest.get('Foot'+label)!);
+      // Roll from heel to toe, with ankle height compensated for the boot sole.
+      const toe=kindOfSole[this.kind].toe,heel=kindOfSole[this.kind].heel;
+      const soleOffset=restAnkle.y*(Math.cos(pitch)-1)+(pitch>=0?toe*Math.sin(pitch):-heel*Math.sin(pitch));
       restAnkle.x+=track*this.side+sign*.035*contact;
       restAnkle.z+=track*this.forward+sign*(.063*prep-.07*contact)*(1-w);
-      restAnkle.y+=lift;
+      restAnkle.y+=lift+soleOffset;
       const target=this.model.localToWorld(restAnkle);
-      const dir=target.clone().sub(hip),len=M.clamp(dir.length(),Math.abs(a-b)+.002,a+b-.002);
+      const maxFlex=M.degToRad(rogue?125:115);
+      const minLength=Math.sqrt(a*a+b*b+2*a*b*Math.cos(maxFlex));
+      const dir=target.clone().sub(hip),len=M.clamp(dir.length(),minLength,a+b-.002);
       dir.normalize();target.copy(hip).addScaledVector(dir,len);
       const bend=v(0,0,1).applyQuaternion(rootQ);bend.addScaledVector(dir,-bend.dot(dir)).normalize();
       const along=(a*a+len*len-b*b)/(2*len);
       const mid=hip.clone().addScaledVector(dir,along).addScaledVector(bend,Math.sqrt(Math.max(0,a*a-along*along)));
       this.aim(thigh,shin,mid);this.aim(shin,foot,target);
-      const q=rootQ.clone().multiply(quat().setFromAxisAngle(v(1,0,0),swing?-.14*Math.sin(Math.PI*u)*w:0));
+      const footTurn=quat().setFromAxisAngle(v(0,1,0),movementYaw*w*.65);
+      const q=rootQ.clone().multiply(footTurn).multiply(quat().setFromAxisAngle(v(1,0,0),pitch));
       foot.quaternion.copy(foot.parent!.getWorldQuaternion(quat()).invert().multiply(q));
       // Shoulder Z lowers the original T-pose; the forearm flexes on its
       // own anatomical axis, never by rotating the whole rigid arm.
       const attackArm=rogue&&combo===0?i===0:i===1;
-      const pump=sign*walk*(rogue?.68:caster?.33:.47);
-      let pitch=.06+pump+.15*w,spread=1.38-.12*w,flex=.22+.48*w;
+      // Opposite arm leads the forward knee; the elbow stays bent around 70–90°.
+      const armDrive=-sign*counter;
+      const pump=armDrive*style.arm;
+      let armPitch=M.lerp(.06,-.12,w)+pump,spread=M.lerp(1.38,1.43,w),flex=M.lerp(.22,style.elbow,w)-.18*armDrive;
       let twist=0;
       if(caster){
-        pitch-= (attackArm?.95:.65)*contact+.48*prep;
+        armPitch-= (attackArm?.95:.65)*contact+.48*prep;
         flex+=.62*prep-.12*contact;spread-=.18*prep+.12*contact;twist=sign*.12*prep;
       }else if(attackArm){
-        pitch+=.64*prep-1.42*contact-.24*follow;
+        armPitch+=.64*prep-1.42*contact-.24*follow;
         flex+=.78*prep-.16*contact;spread-=.35*prep+.23*contact;
         twist=-sign*(.6*prep-.55*contact);
       }else{
-        pitch-=.35*contact;flex+=.35*contact;
+        armPitch-=.35*contact;flex+=.35*contact;
       }
-      if(dash){pitch+=.56;flex+=.26;spread-=.16;}
-      this.rotate('UpperArm'+label,pitch,twist,-sign*spread);
+      if(dash){armPitch+=.56;flex+=.26;spread-=.16;}
+      this.rotate('UpperArm'+label,armPitch,twist,-sign*spread);
       this.rotate('Forearm'+label,0,-sign*flex,sign*.08*contact);
-      this.rotate('Hand'+label,0,sign*.1*contact,0);
+      this.rotate('Hand'+label,sign*.70*w,sign*.1*contact,0);
     }
     this.death=M.damp(this.death,dead?1:0,dead?6:20,dt);
     this.model.rotation.x=this.death*1.52;
