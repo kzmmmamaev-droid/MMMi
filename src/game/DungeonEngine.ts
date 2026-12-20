@@ -1,3 +1,4 @@
+import {mountHeroAvatar} from './heroAvatar';
 import {animateEnemyPose} from './enemyMotion';
 import {mountSummonedSkeleton} from './summonedSkeleton';
 import {storySites,bellReward,village,belfry,templeEntrance,templeClearingRadius,villageName,storyBossName,storyCombatStage,storyCompleteStage} from './camp';
@@ -20,7 +21,6 @@ import {
 } from './dungeonLayouts';
 import { createStarterWeapon, generateLootItem, RARITY_META, treasureRarity, equipmentDropChance } from './loot';
 import {
-  applyEquipmentRarityGlow,
   ArticulatedActor,
   BossArchetypeId,
   buildAlliedSkeletonModel,
@@ -33,7 +33,6 @@ import {
   buildWallTorchSconce,
   EnemyKind,
   scaleBoxUVs,
-  syncHeroEquipmentAppearance,
 } from './models';
 import {
   AltarRig,
@@ -430,6 +429,7 @@ export class DungeonEngine {
   private moveInputX = 0;
   private moveInputY = 0;
   private motion!: HeroMotion;
+  private heroAvatar?: ReturnType<typeof mountHeroAvatar>;
   private swingDuration = .36;
   private strikePending = false;
   private skillSwing = false;
@@ -790,10 +790,9 @@ export class DungeonEngine {
 
   private buildHero(): void {
     this.heroActor = buildHeroModel(this.heroClass, this.textures);
-    syncHeroEquipmentAppearance(this.heroActor, this.equipped, this.heroClass, this.textures);
-    applyEquipmentRarityGlow(this.heroActor, this.equipped, 0);
     this.motion = new HeroMotion(this.heroActor,this.heroClass);
     this.scene.add(this.heroActor.root);
+    this.heroAvatar=mountHeroAvatar(this.heroActor,this.heroClass,()=>{const remaining=this.stealth;if(remaining){this.setStealth(0);this.setStealth(remaining);}});
   }
 
   private clearGroup(group: THREE.Group): void {
@@ -2913,13 +2912,6 @@ export class DungeonEngine {
     }
     this.hp = Math.min(this.getMaxHp(), this.hp);
     this.mana = Math.min(this.getMaxMana(), this.mana);
-    if (this.heroActor) {
-      const remaining=this.stealth;
-      if(remaining)this.setStealth(0);
-      syncHeroEquipmentAppearance(this.heroActor, this.equipped, this.heroClass, this.textures);
-      if(remaining)this.setStealth(remaining);
-      applyEquipmentRarityGlow(this.heroActor, this.equipped, 0);
-    }
     soundEngine.playCoin();
     this.pushHudSnapshot();
   }
@@ -2931,13 +2923,6 @@ export class DungeonEngine {
     this.inventory.unshift(current);
     this.hp = Math.min(this.getMaxHp(), this.hp);
     this.mana = Math.min(this.getMaxMana(), this.mana);
-    if (this.heroActor) {
-      const remaining=this.stealth;
-      if(remaining)this.setStealth(0);
-      syncHeroEquipmentAppearance(this.heroActor, this.equipped, this.heroClass, this.textures);
-      if(remaining)this.setStealth(remaining);
-      applyEquipmentRarityGlow(this.heroActor, this.equipped, 0);
-    }
     soundEngine.playCoin();
     this.pushHudSnapshot();
   }
@@ -3024,10 +3009,6 @@ export class DungeonEngine {
     this.warriorShieldTimer = 0;
     if (this.warriorShieldGroup) {
       this.warriorShieldGroup.visible = false;
-    }
-    if (this.heroActor) {
-      syncHeroEquipmentAppearance(this.heroActor, this.equipped, this.heroClass, this.textures);
-      applyEquipmentRarityGlow(this.heroActor, this.equipped, 0);
     }
     this.loadFloor(this.loadedCustomMap ? 1 : 0);
     this.pushHudSnapshot();
@@ -3701,6 +3682,8 @@ export class DungeonEngine {
 
       if (!this.isPaused && !this.isDead) {
         this.update(dt, now * 0.001);
+      }else if(this.isDead){
+        this.heroAvatar?.update(dt,now*.001,0,0,this.playerYaw,1,this.attackCombo,false,0,false,true);
       }
 
       this.lighting.render(this.scene, this.camera);
@@ -3761,9 +3744,6 @@ export class DungeonEngine {
     }
 
     this.updateHeroMovement(dt, elapsed);
-    if (this.heroActor) {
-      applyEquipmentRarityGlow(this.heroActor, this.equipped, elapsed);
-    }
     this.updateAllies(dt, elapsed);
     this.spawnNearbyForestEnemies();
     this.updateForestRespawns(dt);
@@ -3947,7 +3927,8 @@ export class DungeonEngine {
 
     this.attackSwingTimer=Math.max(0,this.attackSwingTimer-dt);
     const progress=1-this.attackSwingTimer/this.swingDuration;
-    this.motion.update(dt,elapsed,this.playerX-oldX,this.playerZ-oldZ,this.playerYaw,progress,this.attackCombo,this.skillSwing);
+    if(this.heroAvatar?.ready)this.heroAvatar.update(dt,elapsed,this.playerX-oldX,this.playerZ-oldZ,this.playerYaw,progress,this.attackCombo,this.skillSwing,THREE.MathUtils.clamp(this.hitFlashTimer/.16,0,1),this.dashTimer>0);
+    else this.motion.update(dt,elapsed,this.playerX-oldX,this.playerZ-oldZ,this.playerYaw,progress,this.attackCombo,this.skillSwing);
     if(this.strikePending && progress>=.43)this.resolveBasicStrike();
 
     this.playerLight.position.set(this.playerX, playerY + 3.4, this.playerZ);
@@ -5108,6 +5089,7 @@ export class DungeonEngine {
   }
 
   public dispose(): void {
+    this.heroAvatar?.dispose();
     this.enemies.forEach(e=>e.visual?.dispose());
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
