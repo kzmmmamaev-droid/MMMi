@@ -1,3 +1,5 @@
+import {animateEnemyPose} from './enemyMotion';
+import {mountSummonedSkeleton} from './summonedSkeleton';
 import {storySites,bellReward,village,belfry,templeEntrance,templeClearingRadius,villageName,storyBossName,storyCombatStage,storyCompleteStage} from './camp';
 import type {PassiveKey} from './types';
 import {type Companion,buildCompanion,familiars} from './companions';
@@ -278,6 +280,8 @@ interface EnemyEntity {
   isBoss: boolean;
   isMiniBoss: boolean;
   bossTier?: BossTier;
+  bossArchetype?: BossArchetypeId;
+  visual?: ReturnType<typeof mountSummonedSkeleton>;
   linkedChestId?: number;
   dead: boolean;
   deathTimer: number;
@@ -286,6 +290,7 @@ interface EnemyEntity {
 interface AllyEntity {
   kind?:Companion;
   animate?:ReturnType<typeof buildCompanion>['animate'];
+  visualDispose?:()=>void;
   stride?:number;
   id: number;
   actor: ArticulatedActor;
@@ -861,6 +866,7 @@ export class DungeonEngine {
     this.barrels = [];
     this.chests = [];
     this.altars = [];
+    this.enemies.forEach(e=>e.visual?.dispose());
     this.enemies = [];
     this.pendingForestSpawns=[];
     this.forestRespawns=[];
@@ -1552,6 +1558,8 @@ export class DungeonEngine {
       patrol:{x,z,walk:false,timer:Math.random()*2,heading:0},
       id: this.nextEntityId++,
       kind,
+      bossArchetype:bossArch,
+      visual:kind==='skeleton'?mountSummonedSkeleton(actor,true):undefined,
       name,
       actor,
       x,
@@ -2364,6 +2372,7 @@ export class DungeonEngine {
 
   private spawnAlliedSkeleton(x: number, z: number, orbitAngle: number): void {
     const actor = buildAlliedSkeletonModel(this.textures);
+    const visual=mountSummonedSkeleton(actor);
     const body = { x, z, radius: 0.68 };
     this.constrainToArena(body);
     const gy = this.getGroundY(body.x, body.z);
@@ -2381,6 +2390,8 @@ export class DungeonEngine {
     this.allies.push({
       id: this.nextEntityId++,
       actor,
+      animate:visual.animate,
+      visualDispose:visual.dispose,
       x: body.x,
       z: body.z,
       yaw: this.playerYaw,
@@ -4053,7 +4064,8 @@ export class DungeonEngine {
         a.actor.root.rotation.x += dt * 2.5;
         if (a.deathTimer <= 0) {
           this.levelGroup.remove(a.actor.root);
-          if(a.kind)a.actor.root.traverse(node=>{
+          a.visualDispose?.();
+          a.actor.root.traverse(node=>{
             if(!(node instanceof THREE.Mesh))return;
             node.geometry.dispose();
             for(const m of Array.isArray(node.material)?node.material:[node.material])m.dispose();
@@ -4239,9 +4251,10 @@ export class DungeonEngine {
       if (e.dead) {
         e.deathTimer -= dt;
         const p = Math.max(0, e.deathTimer / 0.45);
-        e.actor.root.scale.setScalar(p*(this.floor||e.isBoss ? 1 : .86));
-        e.actor.root.rotation.x += dt * 2.5;
+        e.actor.root.scale.setScalar(THREE.MathUtils.smoothstep(p,0,.35)*(this.floor||e.isBoss ? 1 : .86));
+        e.actor.root.rotation.x = 1.43*THREE.MathUtils.smoothstep(1-p,0,.82);
         if (e.deathTimer <= 0) {
+          e.visual?.dispose();
           this.levelGroup.remove(e.actor.root);
           // Free defeated monster meshes while preserving the shared dungeon textures.
           const geometry=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>();
@@ -4301,7 +4314,9 @@ export class DungeonEngine {
 
       if (e.stunTimer > 0) {
         e.stunTimer -= dt;
-        e.actor.bodyGroup.rotation.z = Math.sin(elapsed * 14 + e.id) * 0.14;
+        e.moveBlend=THREE.MathUtils.damp(e.moveBlend,0,16,dt);
+        animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:e.moveBlend,time:elapsed+e.id*.37,windup:0,impact:0,hurt:.65},dt);
+        e.visual?.animate(elapsed,e.walkPhase,e.moveBlend,1,.65);
         continue;
       }
 
@@ -4353,6 +4368,7 @@ export class DungeonEngine {
         e.actor.root.rotation.y = e.yaw;
       }
 
+      const motionX=e.x,motionZ=e.z;
       const enemyGroundY = this.getGroundY(e.x, e.z);
       let isChasingMove = false;
       if (e.isWindingUp) {
@@ -4509,249 +4525,16 @@ export class DungeonEngine {
       const roaming=!canAggro && !isChasingMove && !e.isWindingUp && !e.isBoss &&
         e.attackAnimTimer<=0 && e.alertTimer<=0 && !this.loadedCustomMap &&
         this.wander(e,dt,slowMoveMul);
-      // Smoothly blend procedural locomotion, articulated knees, wingbeats, and 3-phase attack arcs
-      e.moveBlend = THREE.MathUtils.damp(e.moveBlend, isChasingMove ? 1 : roaming ? .46 : 0, 10, dt);
-      if(roaming)e.walkPhase+=dt*3.65*slowMoveMul;
-      if (isChasingMove) {
-        const cadenceScale =
-          e.kind === 'spider'
-            ? 3.3
-            : e.kind === 'wolf'
-            ? 2.85
-            : e.kind === 'goblin' || e.kind === 'ratman'
-            ? 2.65
-            : e.kind === 'toad'
-            ? 1.95
-            : e.kind === 'ogre' || e.kind === 'golem' || e.kind === 'brute' || e.kind === 'mushroom'
-            ? 2.25
-            : 2.55;
-        e.walkPhase += dt * Math.max(2.2, e.speed * slowMoveMul) * cadenceScale;
-      }
-
-      const mb = e.moveBlend;
-      const ph = e.walkPhase;
-      const idleBreath = Math.sin(elapsed * 2.5 + e.id * 0.7);
-      let targetLeftLegX = 0;
-      let targetRightLegX = 0;
-      let targetLeftKneeX = 0.06;
-      let targetRightKneeX = 0.06;
-      let targetLeftArmX = 0;
-      let targetRightArmX = 0;
-      let targetLeftArmZ = 0;
-      let targetRightArmZ = 0;
-      let targetLeftLegZ = 0;
-      let targetRightLegZ = 0;
-      let targetBodyY = idleBreath * 0.025;
-      let targetBodyPitch = 0;
-      let targetBodyRoll = 0;
-      let targetBodyYaw = 0;
-      let scaleY = 1.0;
-      let scaleXZ = 1.0;
-
-      if (e.kind === 'toad') {
-        // A low alternating gait keeps the feet near the ground while pursuing.
-        const stride=Math.sin(ph)*mb;
-        targetLeftLegX=targetRightArmX=.58*stride;
-        targetRightLegX=targetLeftArmX=-.58*stride;
-        targetBodyY+=.044*Math.abs(stride);
-        targetBodyRoll=.075*stride;
-        targetBodyPitch=.1*mb;
-      } else if (e.kind === 'spider') {
-        // High-frequency tripod skitter with outward leg lifting
-        const sw = Math.sin(ph);
-        const liftA = Math.max(0, Math.cos(ph));
-        const liftB = Math.max(0, -Math.cos(ph));
-        targetLeftArmX = sw * 0.72 * mb;
-        targetRightLegX = sw * 0.72 * mb;
-        targetRightArmX = -sw * 0.72 * mb;
-        targetLeftLegX = -sw * 0.72 * mb;
-        targetLeftArmZ = liftA * 0.34 * mb;
-        targetRightLegZ = -liftA * 0.34 * mb;
-        targetRightArmZ = -liftB * 0.34 * mb;
-        targetLeftLegZ = liftB * 0.34 * mb;
-        targetBodyY = (Math.abs(Math.sin(ph * 2)) * 0.075) * mb + idleBreath * 0.02;
-        targetBodyRoll = Math.sin(ph) * 0.12 * mb;
-        targetBodyPitch = 0.08 * mb;
-      } else if (e.kind === 'beetle') {
-        // Armored 6-leg marching scuttle
-        const sw = Math.sin(ph);
-        const liftA = Math.max(0, Math.cos(ph));
-        const liftB = Math.max(0, -Math.cos(ph));
-        targetLeftArmX = sw * 0.56 * mb;
-        targetRightLegX = sw * 0.56 * mb;
-        targetRightArmX = -sw * 0.56 * mb;
-        targetLeftLegX = -sw * 0.56 * mb;
-        targetLeftArmZ = liftA * 0.25 * mb;
-        targetRightLegZ = -liftA * 0.25 * mb;
-        targetRightArmZ = -liftB * 0.25 * mb;
-        targetLeftLegZ = liftB * 0.25 * mb;
-        targetBodyY = Math.abs(Math.sin(ph)) * 0.06 * mb + idleBreath * 0.015;
-        targetBodyRoll = sw * 0.09 * mb;
-        targetBodyPitch = 0.06 * mb;
-      } else if (e.kind === 'wolf') {
-        // A grounded trot pairs each foreleg with the opposite rear leg.
-        const stride=Math.sin(ph)*mb;
-        targetLeftArmX=targetRightLegX=.77*stride;
-        targetRightArmX=targetLeftLegX=-.77*stride;
-        targetBodyY=.065*Math.abs(stride)+idleBreath*.02;
-        targetBodyPitch=.052*Math.cos(ph*2)*mb;
-        targetBodyRoll=.054*stride;
-        if (e.actor.tailPivot) {
-          e.actor.tailPivot.rotation.y = Math.sin(elapsed * 8.5 + e.id) * (0.22 + 0.3 * mb);
-          e.actor.tailPivot.rotation.x = 0.18 * mb + Math.cos(ph) * 0.18 * mb;
-        }
-      } else if (e.kind === 'mimic') {
-        // Short alternating steps under the hinged chest.
-        const sw = Math.sin(ph);
-        targetBodyY = Math.abs(sw) * 0.065 * mb + idleBreath * 0.03;
-        targetLeftLegX = sw * 0.88 * mb;
-        targetRightLegX = -sw * 0.88 * mb;
-        targetBodyRoll = sw * 0.16 * mb;
-        targetBodyPitch = (0.14 - Math.cos(ph * 2) * 0.12) * mb;
-
-        if (e.actor.jawPivot) {
-          const chomp = -0.35 - Math.abs(Math.sin(elapsed * 4.5 + e.id)) * (0.28 + 0.48 * mb);
-          e.actor.jawPivot.rotation.x = THREE.MathUtils.damp(e.actor.jawPivot.rotation.x, chomp, 14, dt);
-        }
-      } else if (e.kind === 'imp') {
-        // Airborne Vampire Bat hover & forward swoop
-        targetBodyY = 0.42 + Math.sin(elapsed * 6.5 + e.id) * 0.16;
-        targetBodyPitch = 0.38 * mb + Math.sin(elapsed * 4 + e.id) * 0.08;
-        targetLeftLegX = 0.48 * mb + Math.sin(elapsed * 6) * 0.12;
-        targetRightLegX = 0.48 * mb - Math.sin(elapsed * 6) * 0.12;
-        targetLeftArmX = -0.35 * mb;
-        targetRightArmX = -0.35 * mb;
-      } else if (e.kind === 'wraith') {
-        // Fluid hovering spectral glide with trailing shroud hems
-        targetBodyY = 0.28 + Math.sin(elapsed * 3.4 + e.id) * 0.13;
-        targetBodyPitch = 0.34 * mb;
-        targetBodyRoll = Math.sin(elapsed * 2.2 + e.id) * 0.09;
-        targetLeftLegX = (0.45 + Math.sin(ph) * 0.25) * mb;
-        targetRightLegX = (0.45 - Math.sin(ph) * 0.25) * mb;
-        targetLeftArmX = (-0.52 + Math.sin(elapsed * 3.1 + e.id) * 0.16) * mb - 0.22 * (1 - mb);
-        targetRightArmX = (-0.42 - Math.sin(elapsed * 3.1 + e.id) * 0.16) * mb - 0.22 * (1 - mb);
-      } else {
-        // Bipeds & Gargoyle: high-amplitude stride + articulated knee bend + torso counter-twist
-        const isHeavy =
-          e.kind === 'knight' ||
-          e.kind === 'sentinel' ||
-          e.kind === 'brute' ||
-          e.kind === 'ogre' ||
-          e.kind === 'golem' ||
-          e.kind === 'mushroom' ||
-          e.kind === 'leshy' ||
-          e.isBoss;
-        const isAgile = e.kind === 'goblin' || e.kind === 'ratman' || e.kind === 'gargoyle';
-        const hipAmp = isAgile ? 0.95 : isHeavy ? 0.82 : 0.9;
-        const kneeSwing = isAgile ? 0.95 : isHeavy ? 0.74 : 0.84;
-        const pL = ph;
-        const pR = ph + Math.PI;
-        targetLeftLegX = -Math.sin(pL) * hipAmp * mb;
-        targetRightLegX = -Math.sin(pR) * hipAmp * mb;
-        targetLeftKneeX =
-          (0.12 + Math.max(0, Math.cos(pL)) * kneeSwing + Math.max(0, -Math.sin(pL)) * 0.32) * mb +
-          0.06 * (1 - mb);
-        targetRightKneeX =
-          (0.12 + Math.max(0, Math.cos(pR)) * kneeSwing + Math.max(0, -Math.sin(pR)) * 0.32) * mb +
-          0.06 * (1 - mb);
-
-        const armAmp = isAgile ? 0.86 : isHeavy ? 0.68 : 0.78;
-        targetLeftArmX = Math.sin(pL) * armAmp * mb;
-        targetRightArmX = Math.sin(pR) * armAmp * mb;
-        targetBodyY = Math.abs(Math.sin(ph)) * (isHeavy ? 0.115 : 0.1) * mb + idleBreath * 0.025 * (1 - mb);
-        targetBodyPitch = (isAgile ? 0.28 : isHeavy ? 0.14 : 0.16) * mb;
-        targetBodyRoll = Math.sin(ph) * (isHeavy ? 0.11 : 0.065) * mb;
-        targetBodyYaw = Math.sin(ph) * (isAgile ? 0.15 : 0.11) * mb;
-      }
-
-      // Heavy slam windup telegraph pose
-      if (e.isWindingUp) {
-        const wFrac = 1 - Math.max(0, e.windupTimer) / Math.max(0.05, e.windupDuration);
-        targetRightArmX = THREE.MathUtils.lerp(-0.9, -2.05, wFrac);
-        targetLeftArmX = THREE.MathUtils.lerp(-0.5, -1.35, wFrac);
-        targetBodyPitch = -0.22 * wFrac;
-        targetBodyY += 0.14 * wFrac;
-      }
-
-      // 3-phase smooth melee strike / cast arc
-      let weaponPitch = Math.sin(ph) * 0.14 * mb;
-      if (e.attackAnimTimer > 0) {
-        const ap = 1 - e.attackAnimTimer / 0.4;
-        if (ap < 0.28) {
-          const u = ap / 0.28;
-          targetRightArmX = THREE.MathUtils.lerp(targetRightArmX, -1.75, u);
-          targetBodyYaw += -0.28 * u;
-          targetBodyPitch += -0.14 * u;
-        } else if (ap < 0.62) {
-          const u = (ap - 0.28) / 0.34;
-          const strikeSin = Math.sin(u * Math.PI * 0.5);
-          targetRightArmX = THREE.MathUtils.lerp(-1.75, 0.82, strikeSin);
-          targetLeftArmX = THREE.MathUtils.lerp(targetLeftArmX, 0.45, strikeSin);
-          targetBodyYaw += 0.38 * strikeSin;
-          targetBodyPitch += 0.26 * strikeSin;
-          weaponPitch = 0.58 * strikeSin;
-          if (e.kind === 'mimic' && e.actor.jawPivot) {
-            e.actor.jawPivot.rotation.x = -1.35 + strikeSin * 1.1;
-          }
-        } else {
-          const u = 1 - (ap - 0.62) / 0.38;
-          targetRightArmX = THREE.MathUtils.lerp(targetRightArmX, 0.55, u);
-          targetBodyPitch += 0.16 * u;
-        }
-      }
-
-      // Wing flapping (while chasing)
-      if (e.actor.wings) {
-        const wingFreq = e.isBoss ? 6.5 : e.kind === 'gargoyle' ? 4.2 : 15;
-        const wingAmp = e.kind === 'gargoyle' ? (0.22 + 0.18 * mb) : 0.64;
-        const flap = Math.sin(elapsed * wingFreq + e.id) * wingAmp;
-        e.actor.wings.left.rotation.y = THREE.MathUtils.damp(e.actor.wings.left.rotation.y, flap, 14, dt);
-        e.actor.wings.right.rotation.y = THREE.MathUtils.damp(e.actor.wings.right.rotation.y, -flap, 14, dt);
-      }
-
-      // Billowing cape on knights & bosses
-      if (e.actor.cape) {
-        const targetCape = 0.12 + 0.26 * mb + Math.sin(ph * 1.5 + elapsed * 3) * (0.04 + 0.12 * mb);
-        e.actor.cape.rotation.x = THREE.MathUtils.damp(e.actor.cape.rotation.x, targetCape, 10, dt);
-      }
-
-      // Apply exponentially damped transforms to limbs, knees, weapon & body
-      const limbDamp = 15;
-      e.actor.leftLeg.rotation.x = THREE.MathUtils.damp(e.actor.leftLeg.rotation.x, targetLeftLegX, limbDamp, dt);
-      e.actor.rightLeg.rotation.x = THREE.MathUtils.damp(e.actor.rightLeg.rotation.x, targetRightLegX, limbDamp, dt);
-      e.actor.leftLeg.rotation.z = THREE.MathUtils.damp(e.actor.leftLeg.rotation.z, targetLeftLegZ, limbDamp, dt);
-      e.actor.rightLeg.rotation.z = THREE.MathUtils.damp(e.actor.rightLeg.rotation.z, targetRightLegZ, limbDamp, dt);
-
-      if (e.actor.leftKnee) {
-        e.actor.leftKnee.rotation.x = THREE.MathUtils.damp(e.actor.leftKnee.rotation.x, targetLeftKneeX, limbDamp, dt);
-      }
-      if (e.actor.rightKnee) {
-        e.actor.rightKnee.rotation.x = THREE.MathUtils.damp(e.actor.rightKnee.rotation.x, targetRightKneeX, limbDamp, dt);
-      }
-
-      e.actor.leftArm.rotation.x = THREE.MathUtils.damp(e.actor.leftArm.rotation.x, targetLeftArmX, limbDamp, dt);
-      e.actor.rightArm.rotation.x = THREE.MathUtils.damp(e.actor.rightArm.rotation.x, targetRightArmX, limbDamp, dt);
-      e.actor.leftArm.rotation.z = THREE.MathUtils.damp(e.actor.leftArm.rotation.z, targetLeftArmZ, limbDamp, dt);
-      e.actor.rightArm.rotation.z = THREE.MathUtils.damp(e.actor.rightArm.rotation.z, targetRightArmZ, limbDamp, dt);
-
-      e.actor.weaponPivot.rotation.x = THREE.MathUtils.damp(e.actor.weaponPivot.rotation.x, weaponPitch, 14, dt);
-
-      e.actor.bodyGroup.position.y = THREE.MathUtils.damp(
-        e.actor.bodyGroup.position.y,
-        targetBodyY,
-        16,
-        dt
-      );
-      e.actor.bodyGroup.rotation.x = THREE.MathUtils.damp(e.actor.bodyGroup.rotation.x, targetBodyPitch, 12, dt);
-      e.actor.bodyGroup.rotation.z = THREE.MathUtils.damp(e.actor.bodyGroup.rotation.z, targetBodyRoll, 12, dt);
-      e.actor.bodyGroup.rotation.y = THREE.MathUtils.damp(e.actor.bodyGroup.rotation.y, targetBodyYaw, 12, dt);
-
-      const bs = e.baseScale;
-      e.actor.bodyGroup.scale.set(
-        THREE.MathUtils.damp(e.actor.bodyGroup.scale.x, bs * scaleXZ, 14, dt),
-        THREE.MathUtils.damp(e.actor.bodyGroup.scale.y, bs * scaleY, 14, dt),
-        THREE.MathUtils.damp(e.actor.bodyGroup.scale.z, bs * scaleXZ, 14, dt)
-      );
+      const moved=Math.hypot(e.x-motionX,e.z-motionZ);
+      const travel=Math.min(1,moved/Math.max(.001,dt*e.speed*slowMoveMul))*(roaming?.8:1);
+      e.moveBlend=THREE.MathUtils.damp(e.moveBlend,travel,12,dt);
+      const strideLength=Math.max(.35,e.baseScale*e.actor.root.scale.x*(e.isBoss?1.55:e.kind==='wolf'?1.25:1.05));
+      e.walkPhase+=moved/strideLength*Math.PI*2;
+      const windup=e.isWindingUp?1-Math.max(0,e.windupTimer)/Math.max(.05,e.windupDuration):0;
+      const impact=THREE.MathUtils.clamp(e.attackAnimTimer/.38,0,1);
+      const hurt=THREE.MathUtils.clamp(e.hitFlashTimer/.14,0,1);
+      animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:e.moveBlend,time:elapsed+e.id*.37,windup,impact,hurt},dt);
+      e.visual?.animate(elapsed+e.id*.37,e.walkPhase,e.moveBlend,1-impact,hurt,windup);
 
       e.actor.root.position.set(e.x, this.getGroundY(e.x, e.z), e.z);
     }
@@ -5325,6 +5108,7 @@ export class DungeonEngine {
   }
 
   public dispose(): void {
+    this.enemies.forEach(e=>e.visual?.dispose());
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
@@ -5336,6 +5120,7 @@ export class DungeonEngine {
       canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
     }
 
+    for(const ally of this.allies)ally.visualDispose?.();
     this.scene?.traverse((obj) => {
       if (obj instanceof THREE.InstancedMesh) obj.dispose();
       if (obj instanceof THREE.Sprite || obj instanceof THREE.Points) {

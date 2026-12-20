@@ -86,7 +86,7 @@ function makeHumanoidRig(
     const thighH = Math.max(0.18, hipY * 0.5);
     const shinH = Math.max(0.16, hipY * 0.46);
     const thigh = register(
-      new THREE.Mesh(new THREE.CylinderGeometry(rTop, (rTop + rBot) * 0.5, thighH, 5), cfg.legMat)
+      new THREE.Mesh(new THREE.CylinderGeometry(rTop, (rTop + rBot) * 0.5, thighH, 7), cfg.legMat)
     );
     thigh.position.y = -thighH * 0.5;
 
@@ -101,12 +101,12 @@ function makeHumanoidRig(
     );
     shin.position.y = -shinH * 0.5;
     const boot = register(new THREE.Mesh(new THREE.BoxGeometry(bW, 0.18, bW * 1.45), cfg.bootMat));
-    boot.position.set(0, -(hipY - thighH) + 0.08, 0.05);
-
-    kneeGroup.add(knee, shin, boot);
+    const ankle=new THREE.Group();ankle.position.set(0,-(hipY-thighH)-.02+.09,0);
+    boot.position.set(0,0,.05);ankle.add(boot);
+    kneeGroup.add(knee, shin, ankle);
     leg.add(thigh, kneeGroup);
     bodyGroup.add(leg);
-    return { leg, knee: kneeGroup };
+    return { leg, knee: kneeGroup, ankle };
   };
 
   const leftLegRig = makeLeg(-sep);
@@ -121,37 +121,19 @@ function makeHumanoidRig(
   const aTop = cfg.armTopR ?? 0.08;
   const aBot = cfg.armBotR ?? 0.065;
 
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-armX, armY, 0);
-  const lSeg = register(new THREE.Mesh(new THREE.CylinderGeometry(aTop, aBot, 0.54, 5), cfg.armMat));
-  lSeg.position.y = -0.25;
-  const lCuff = register(
-    new THREE.Mesh(new THREE.CylinderGeometry(aBot * 1.35, aBot * 1.25, 0.18, 5), cfg.cuffMat)
-  );
-  lCuff.position.y = -0.4;
-  const lFist = register(new THREE.Mesh(new THREE.DodecahedronGeometry(aBot * 1.35, 0), cfg.armMat));
-  lFist.position.set(0, -0.53, 0.04);
-  leftArm.add(lSeg, lCuff, lFist);
-  bodyGroup.add(leftArm);
-
-  const rightArm = new THREE.Group();
-  rightArm.position.set(armX, armY, 0);
-  const rSeg = register(new THREE.Mesh(new THREE.CylinderGeometry(aTop, aBot, 0.54, 5), cfg.armMat));
-  rSeg.position.y = -0.25;
-  const rCuff = register(
-    new THREE.Mesh(new THREE.CylinderGeometry(aBot * 1.35, aBot * 1.25, 0.18, 5), cfg.cuffMat)
-  );
-  rCuff.position.y = -0.4;
-  const rFist = register(new THREE.Mesh(new THREE.DodecahedronGeometry(aBot * 1.35, 0), cfg.armMat));
-  rFist.position.set(0, -0.53, 0.04);
-  rightArm.add(rSeg, rCuff, rFist);
-  bodyGroup.add(rightArm);
-
-  const weaponPivot = new THREE.Group();
-  weaponPivot.position.set(0, -0.5, 0.08);
-  rightArm.add(weaponPivot);
-
-  return { leftLeg, rightLeg, leftKnee, rightKnee, leftArm, rightArm, weaponPivot };
+  function armRig(s:number){
+    const arm=new THREE.Group();arm.position.set(s*armX,armY,0);
+    const upper=register(new THREE.Mesh(new THREE.CylinderGeometry(aTop,aBot,.28,7),cfg.armMat));upper.position.y=-.13;arm.add(upper);
+    const elbow=new THREE.Group();elbow.position.y=-.265;arm.add(elbow);
+    const joint=register(new THREE.Mesh(new THREE.SphereGeometry(aBot*1.15,7,5),cfg.armMat));elbow.add(joint);
+    const fore=register(new THREE.Mesh(new THREE.CylinderGeometry(aBot*1.15,aBot,.24,7),cfg.armMat));fore.position.y=-.12;elbow.add(fore);
+    const cuff=register(new THREE.Mesh(new THREE.CylinderGeometry(aBot*1.35,aBot*1.25,.13,7),cfg.cuffMat));cuff.position.y=-.17;elbow.add(cuff);
+    const fist=register(new THREE.Mesh(new THREE.DodecahedronGeometry(aBot*1.35,0),cfg.armMat));fist.position.set(0,-.25,.04);elbow.add(fist);
+    bodyGroup.add(arm);return {arm,elbow};
+  }
+  const l=armRig(-1),r=armRig(1),leftArm=l.arm,rightArm=r.arm;
+  const weaponPivot=new THREE.Group();weaponPivot.position.set(0,-.235,.08);r.elbow.add(weaponPivot);
+  return {leftLeg,rightLeg,leftKnee,rightKnee,leftAnkle:leftLegRig.ankle,rightAnkle:rightLegRig.ankle,leftArm,rightArm,leftElbow:l.elbow,rightElbow:r.elbow,weaponPivot};
 }
 
 // 01: Skeleton Spearman (round red/iron shield + leaf spear + crimson sash)
@@ -920,24 +902,23 @@ function buildSpider(ctx: MonsterContext): Omit<ArticulatedActor, 'root' | 'body
   }
 
   // Build 4 articulated spider leg pairs mounted to leftArm/rightArm (front) & leftLeg/rightLeg (rear)
-  const makeLegCluster = (xSign: number, zPair: [number, number], yBase: number) => {
-    const group = new THREE.Group();
-    group.position.set(xSign * 0.2, yBase, (zPair[0] + zPair[1]) * 0.5);
-    for (let i = 0; i < 2; i++) {
-      const zOff = zPair[i] - group.position.z;
-      const spreadAngle = i === 0 ? 0.35 : -0.25;
-      const femur = register(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.042, 0.62, 4), legMat));
-      femur.position.set(xSign * 0.32, 0.2, zOff + spreadAngle * 0.25);
-      femur.rotation.z = xSign * 0.82;
-      femur.rotation.y = xSign * spreadAngle;
-
-      const tibia = register(new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.78, 4), legMat));
-      tibia.position.set(xSign * 0.68, -0.14, zOff + spreadAngle * 0.42);
-      tibia.rotation.z = Math.PI - xSign * 0.16;
-      group.add(femur, tibia);
+  const locomotionLegs:NonNullable<ArticulatedActor['locomotionLegs']>=[];
+  const makeLegCluster = (xSign:number,zPair:number[],yBase:number)=>{
+    const group=new THREE.Group();group.position.set(xSign*.2,yBase,0);
+    for(const z of zPair){
+      const hip=new THREE.Group();hip.position.z=z;group.add(hip);
+      const knee=new THREE.Group();knee.position.set(xSign*.47,.18,0);hip.add(knee);
+      const segment=(parent:THREE.Group,end:THREE.Vector3,r1:number,r2:number)=>{
+        const mesh=register(new THREE.Mesh(new THREE.CylinderGeometry(r2,r1,end.length(),6),legMat));
+        mesh.position.copy(end).multiplyScalar(.5);
+        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),end.clone().normalize());parent.add(mesh);
+      };
+      segment(hip,knee.position,.055,.04);
+      segment(knee,new THREE.Vector3(xSign*.30,-yBase-.18,0),.04,.018);
+      const joint=register(new THREE.Mesh(new THREE.SphereGeometry(.055,6,4),legMat));knee.add(joint);
+      locomotionLegs.push({hip,knee,side:xSign,index:locomotionLegs.filter(l=>l.side===xSign).length});
     }
-    bodyGroup.add(group);
-    return group;
+    bodyGroup.add(group);return group;
   };
 
   const leftArm = makeLegCluster(-1, [0.22, 0.0], 0.54);
@@ -948,7 +929,7 @@ function buildSpider(ctx: MonsterContext): Omit<ArticulatedActor, 'root' | 'body
   weaponPivot.position.set(0, 0.4, 0.44);
   bodyGroup.add(weaponPivot);
 
-  return { leftLeg, rightLeg, leftArm, rightArm, weaponPivot };
+  return { leftLeg, rightLeg, leftArm, rightArm, weaponPivot,locomotionLegs };
 }
 
 // 10: Armored Rhino Beetle (olive-slate segmented shell, big curved rhino horn, mandibles, 6 legs)
@@ -983,20 +964,23 @@ function buildBeetle(ctx: MonsterContext): Omit<ArticulatedActor, 'root' | 'body
     bodyGroup.add(mandible, eye);
   }
 
-  const makeBeetleLegs = (xSign: number, zList: number[], yBase: number) => {
-    const group = new THREE.Group();
-    group.position.set(xSign * 0.34, yBase, zList[0]);
-    for (let i = 0; i < zList.length; i++) {
-      const dz = zList[i] - zList[0];
-      const seg1 = register(new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.058, 0.38, 5), shellMat));
-      seg1.position.set(xSign * 0.18, 0.02, dz);
-      seg1.rotation.z = xSign * 0.9;
-      const seg2 = register(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.095, 0.38, 5), shellMat));
-      seg2.position.set(xSign * 0.36, -0.22, dz);
-      group.add(seg1, seg2);
+  const locomotionLegs:NonNullable<ArticulatedActor['locomotionLegs']>=[];
+  const makeBeetleLegs = (xSign:number,zList:number[],yBase:number)=>{
+    const group=new THREE.Group();group.position.set(xSign*.34,yBase,0);
+    for(const z of zList){
+      const hip=new THREE.Group();hip.position.z=z;group.add(hip);
+      const knee=new THREE.Group();knee.position.set(xSign*.26,.08,0);hip.add(knee);
+      const segment=(parent:THREE.Group,end:THREE.Vector3,r1:number,r2:number)=>{
+        const mesh=register(new THREE.Mesh(new THREE.CylinderGeometry(r2,r1,end.length(),6),shellMat));
+        mesh.position.copy(end).multiplyScalar(.5);
+        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),end.clone().normalize());parent.add(mesh);
+      };
+      segment(hip,knee.position,.073,.05);
+      segment(knee,new THREE.Vector3(xSign*.16,-yBase-.08,0),.05,.018);
+      const joint=register(new THREE.Mesh(new THREE.SphereGeometry(.073,6,4),shellMat));knee.add(joint);
+      locomotionLegs.push({hip,knee,side:xSign,index:locomotionLegs.filter(l=>l.side===xSign).length});
     }
-    bodyGroup.add(group);
-    return group;
+    bodyGroup.add(group);return group;
   };
 
   const leftArm = makeBeetleLegs(-1, [0.28], 0.42);
@@ -1007,7 +991,7 @@ function buildBeetle(ctx: MonsterContext): Omit<ArticulatedActor, 'root' | 'body
   weaponPivot.position.set(0, 0.5, 0.64);
   bodyGroup.add(weaponPivot);
 
-  return { leftLeg, rightLeg, leftArm, rightArm, weaponPivot };
+  return { leftLeg, rightLeg, leftArm, rightArm, weaponPivot,locomotionLegs };
 }
 
 // 11: Vampire Bat ('imp') (dark-plum fur, giant ears, fanged maw, huge crimson-veined webbed wings)
@@ -1770,6 +1754,16 @@ export function buildDetailedMonsterModel(
   };
 
   const built = builders[kind](ctx);
+  if(built.leftElbow&&built.rightElbow){
+    bodyGroup.updateMatrixWorld(true);
+    for(const [arm,elbow] of [[built.leftArm,built.leftElbow],[built.rightArm,built.rightElbow]] as const){
+      // Gear added by individual monster builders below the elbow follows it.
+      for(const child of [...arm.children])if(child!==elbow&&child.position.y<-.29)elbow.attach(child);
+    }
+    const torso=new THREE.Group();torso.position.y=built.leftLeg.position.y;
+    const upper=bodyGroup.children.filter(o=>o!==built.leftLeg&&o!==built.rightLeg);
+    bodyGroup.add(torso);bodyGroup.updateMatrixWorld(true);upper.forEach(o=>torso.attach(o));built.torsoPivot=torso;
+  }
 
   let hpBarGroup: THREE.Group | undefined;
   let hpBarFill: THREE.Mesh | undefined;

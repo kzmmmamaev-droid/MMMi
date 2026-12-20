@@ -52,6 +52,12 @@ export interface ArticulatedActor {
   leftLeg: THREE.Object3D;
   rightLeg: THREE.Object3D;
   leftKnee?: THREE.Object3D;
+  leftAnkle?: THREE.Object3D;
+  rightAnkle?: THREE.Object3D;
+  leftElbow?: THREE.Object3D;
+  rightElbow?: THREE.Object3D;
+  torsoPivot?: THREE.Group;
+  locomotionLegs?: {hip:THREE.Group,knee:THREE.Group,side:number,index:number}[];
   rightKnee?: THREE.Object3D;
   leftArm: THREE.Object3D;
   rightArm: THREE.Object3D;
@@ -1335,7 +1341,7 @@ export function buildEnemyModel(
     const leg = new THREE.Group();
     leg.position.set(xOff, 0.65, 0);
     const thigh = register(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.1, 0.34, 5), bodyMat)
+      new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.105, 0.34, 8), bodyMat)
     );
     thigh.position.y = -0.17;
     leg.add(thigh);
@@ -1346,16 +1352,21 @@ export function buildEnemyModel(
     knee.position.set(0, 0, 0.085);
     knee.rotation.x = 0.25;
     const shin = register(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.088, 0.28, 5), bodyMat)
+      new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.080, 0.28, 8), bodyMat)
     );
     shin.position.y = -0.14;
     const boot = register(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.22, 0.3), accentMat));
-    boot.position.set(0, -0.23, 0.05);
-    kneeGroup.add(knee, shin, boot);
+    const ankle=new THREE.Group();ankle.position.set(0,-.23,0);
+    boot.position.set(0,0,.055);ankle.add(boot);
+    const toe=register(new THREE.Mesh(new THREE.SphereGeometry(.12,8,5),accentMat));
+    toe.scale.set(.84,.62,1.35);toe.position.set(0,-.045,.16);ankle.add(toe);
+    const shinPlate=register(new THREE.Mesh(new THREE.BoxGeometry(.143,.24,.055),accentMat));
+    shinPlate.position.set(0,-.145,.10);kneeGroup.add(shinPlate);
+    kneeGroup.add(knee, shin, ankle);
     leg.add(kneeGroup);
 
     bodyGroup.add(leg);
-    return { hip: leg, knee: kneeGroup };
+    return { hip: leg, knee: kneeGroup, ankle };
   };
 
   const leftLegRig = makeLeg(-0.2);
@@ -1366,9 +1377,21 @@ export function buildEnemyModel(
   const rightKnee = rightLegRig.knee;
 
   // Boss Cuirass + Keel Ridge + Gorget Spikes + Belt + Surcoat
-  const torso = register(new THREE.Mesh(new THREE.CylinderGeometry(0.41, 0.27, 0.8, 6), bodyMat));
+  const torso = register(new THREE.Mesh(new THREE.CylinderGeometry(0.41, 0.27, 0.8, 10), bodyMat));
   torso.position.y = 1.08;
   bodyGroup.add(torso);
+  // Overlapping abdominal plates and sculpted collar produce a more readable silhouette.
+  for(let i=0;i<4;i++){
+    const plate=register(new THREE.Mesh(new THREE.CylinderGeometry(.31+i*.022,.30+i*.02,.125,10,1,false,-Math.PI*.62,Math.PI*1.24),i%2?bodyMat:accentMat));
+    plate.position.set(0,.84+i*.115,0);bodyGroup.add(plate);
+  }
+  for(const sign of [-1,1]){
+    for(let i=0;i<3;i++){
+      const rib=register(new THREE.Mesh(new THREE.BoxGeometry(.18,.045,.075),accentMat));
+      rib.position.set(sign*(.15+i*.045),1.26-i*.105,.30-i*.02);
+      rib.rotation.z=sign*(.20+i*.1);bodyGroup.add(rib);
+    }
+  }
 
   const chestKeel = register(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.56, 0.26), accentMat));
   chestKeel.position.set(0, 1.16, 0.2);
@@ -1474,8 +1497,9 @@ export function buildEnemyModel(
 
   // Head / Helm / Horns
   const headY = 1.62;
+  const headStart=bodyGroup.children.length;
   if (bossVariant === 'iron_tyrant') {
-    const helm = register(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.4, 6), bodyMat));
+    const helm = register(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.4, 10), bodyMat));
     helm.position.set(0, headY + 0.02, 0.02);
     const faceplate = register(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.18), accentMat));
     faceplate.position.set(0, headY, 0.15);
@@ -1492,7 +1516,7 @@ export function buildEnemyModel(
     visor.position.set(0, headY + 0.03, 0.25);
     bodyGroup.add(visor);
   } else {
-    const skull = register(new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), bodyMat));
+    const skull = register(new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 1), bodyMat));
     skull.scale.set(1.02, 1.05, 1.1);
     skull.position.set(0, headY + 0.03, 0.04);
     const brow = register(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.07, 0.14), bodyMat));
@@ -1519,36 +1543,31 @@ export function buildEnemyModel(
     }
   }
 
+  const headGroup=new THREE.Group();headGroup.position.y=headY;
+  const headParts=bodyGroup.children.slice(headStart);bodyGroup.add(headGroup);
+  bodyGroup.updateMatrixWorld(true);for(const node of headParts)headGroup.attach(node);
   // Arms & Boss Weapons
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.43, 1.32, 0);
-  const lMesh = register(new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.075, 0.58, 5), bodyMat));
-  lMesh.position.y = -0.26;
-  const lBracer = register(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.095, 0.2, 5), accentMat));
-  lBracer.position.y = -0.42;
-  leftArm.add(lMesh, lBracer);
-  if (bossVariant === 'iron_tyrant') {
-    const buckler = register(new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.34, 0.07, 6), accentMat));
-    buckler.rotation.x = Math.PI / 2;
-    buckler.position.set(-0.1, -0.38, 0.16);
-    const bossStud = register(new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.12, 5), bodyMat));
-    bossStud.rotation.x = Math.PI / 2;
-    bossStud.position.set(-0.1, -0.38, 0.22);
-    leftArm.add(buckler, bossStud);
+  const armRig=(side:number)=>{
+    const arm=new THREE.Group();arm.position.set(side*.43,1.40,0);
+    const shoulder=register(new THREE.Mesh(new THREE.SphereGeometry(.13,8,6),bodyMat));arm.add(shoulder);
+    const upper=register(new THREE.Mesh(new THREE.CylinderGeometry(.105,.085,.29,8),bodyMat));
+    upper.position.y=-.14;arm.add(upper);
+    const elbow=new THREE.Group();elbow.position.y=-.285;arm.add(elbow);
+    const joint=register(new THREE.Mesh(new THREE.SphereGeometry(.105,8,6),accentMat));elbow.add(joint);
+    const cuff=register(new THREE.Mesh(new THREE.CylinderGeometry(.12,.083,.23,8),accentMat));cuff.position.y=-.135;elbow.add(cuff);
+    const fist=register(new THREE.Mesh(new THREE.SphereGeometry(.10,8,6),bodyMat));fist.scale.set(.82,1.05,.88);fist.position.set(0,-.27,.045);elbow.add(fist);
+    for(let i=0;i<3;i++){const knuckle=register(new THREE.Mesh(new THREE.BoxGeometry(.041,.045,.045),accentMat));knuckle.position.set((i-1)*.055,-.26,.105);elbow.add(knuckle);}
+    bodyGroup.add(arm);return {arm,elbow};
+  };
+  const l=armRig(-1),r=armRig(1),leftArm=l.arm,rightArm=r.arm;
+  bodyGroup.updateMatrixWorld(true);
+  leftArm.attach(pL);leftArm.attach(sL);rightArm.attach(pR);rightArm.attach(sR);
+  if(bossVariant==='iron_tyrant'){
+    const buckler=register(new THREE.Mesh(new THREE.CylinderGeometry(.4,.34,.07,10),accentMat));buckler.rotation.x=Math.PI/2;buckler.position.set(-.10,-.13,.16);
+    const bossStud=register(new THREE.Mesh(new THREE.ConeGeometry(.1,.13,7),bodyMat));bossStud.rotation.x=Math.PI/2;bossStud.position.set(-.10,-.13,.23);
+    l.elbow.add(buckler,bossStud);
   }
-  bodyGroup.add(leftArm);
-
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.43, 1.32, 0);
-  const rMesh = register(new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.075, 0.58, 5), bodyMat));
-  rMesh.position.y = -0.26;
-  const rBracer = register(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.095, 0.2, 5), accentMat));
-  rBracer.position.y = -0.42;
-  rightArm.add(rMesh, rBracer);
-
-  const weaponPivot = new THREE.Group();
-  weaponPivot.position.set(0, -0.5, 0.08);
-  rightArm.add(weaponPivot);
+  const weaponPivot=new THREE.Group();weaponPivot.position.set(0,-.27,.08);r.elbow.add(weaponPivot);
 
   if (bossVariant === 'plague_colossus') {
     const haft = register(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.045, 1.48, 5), accentMat));
@@ -1603,7 +1622,9 @@ export function buildEnemyModel(
     pommel.position.set(0, 0, -0.1);
     weaponPivot.add(blade, axeHead, pommel);
   }
-  bodyGroup.add(rightArm);
+  const torsoPivot=new THREE.Group();torsoPivot.position.y=.66;
+  const upperParts=bodyGroup.children.filter(o=>o!==leftLeg&&o!==rightLeg);bodyGroup.add(torsoPivot);
+  bodyGroup.updateMatrixWorld(true);for(const part of upperParts)torsoPivot.attach(part);
 
   // World-space overhead HP bar (for regular monsters, elites, mini-bosses, and main bosses)
   let hpBarGroup: THREE.Group | undefined;
@@ -1622,6 +1643,7 @@ export function buildEnemyModel(
     rightLeg,
     leftKnee,
     rightKnee,
+    leftAnkle:leftLegRig.ankle,rightAnkle:rightLegRig.ankle,leftElbow:l.elbow,rightElbow:r.elbow,torsoPivot,headGroup,
     leftArm,
     rightArm,
     weaponPivot,

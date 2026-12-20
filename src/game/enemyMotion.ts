@@ -1,0 +1,109 @@
+import {MathUtils as M, type Object3D} from 'three';
+import type {ArticulatedActor,EnemyKind,BossArchetypeId} from './models';
+
+export type EnemyMotionState={kind:EnemyKind;boss?:BossArchetypeId;phase:number;travel:number;time:number;windup:number;impact:number;hurt:number};
+const tau=2*Math.PI;
+function leg(hip:Object3D,knee:Object3D,ankle:Object3D,p:number,w:number,crouch:number,heavy:boolean){
+  const cycle=M.euclideanModulo(p/tau,1),stance=heavy?.64:.56;
+  const swing=cycle>=stance;
+  const u=swing?(cycle-stance)/(1-stance):cycle/stance;
+  const l1=Math.abs(knee.position.y),l2=Math.abs(ankle.position.y);
+  const reach=(l1+l2)*.38*w;
+  const z=reach*(swing?M.lerp(-1,1,M.smoothstep(u,0,1)):1-2*u);
+  const lift=swing?Math.sin(u*Math.PI)*(l1+l2)*.20*w:0;
+  const y=-l1-l2+crouch+lift;
+  const d=M.clamp(Math.hypot(y,z),Math.abs(l1-l2)+.001,l1+l2-.001);
+  const bend=Math.PI-Math.acos(M.clamp((l1*l1+l2*l2-d*d)/(2*l1*l2),-1,1));
+  hip.rotation.x=-Math.atan2(z,-y)-Math.atan2(l2*Math.sin(bend),l1+l2*Math.cos(bend));
+  knee.rotation.x=bend;
+  ankle.rotation.x=-hip.rotation.x-bend;
+}
+
+export function animateEnemyPose(a:ArticulatedActor,s:EnemyMotionState,dt:number){
+  const {kind,boss,phase:p,time:t}=s,w=M.clamp(s.travel,0,1),wind=M.smoothstep(s.windup,0,1),hit=M.clamp(s.impact,0,1),hurt=s.hurt;
+  const heavy=kind==='boss'||['knight','sentinel','brute','ogre','golem','mushroom','leshy'].includes(kind);
+  const stride=Math.sin(p)*w, breath=Math.sin(t*2.1);
+  const groundRig=!!(a.leftKnee&&a.rightKnee&&a.leftAnkle&&a.rightAnkle);
+  const flying=kind==='imp'||kind==='wraith';
+  const attack=hit>0?M.smoothstep(hit,0,1):0;
+  const anticipation=wind*(1-attack);
+  const settle=(o:Object3D|undefined,axis:'x'|'y'|'z',target:number,rate=15)=>{if(o)o.rotation[axis]=M.damp(o.rotation[axis],target,rate,dt);};
+  let bodyY=0,pitch=.10*w,roll=.045*stride,yaw=.09*stride;
+  let left=.43*stride,right=-.43*stride,el=.14*w,er=.20*w;
+  let lz=0,rz=0;
+  if(groundRig&&!flying){
+    const crouch=.025+.035*w+.065*anticipation+.06*attack+.035*hurt;
+    leg(a.leftLeg,a.leftKnee!,a.leftAnkle!,p,w,crouch,heavy);
+    leg(a.rightLeg,a.rightKnee!,a.rightAnkle!,p+Math.PI,w,crouch,heavy);
+    bodyY=-crouch*a.bodyGroup.scale.x;
+    const armAmp=heavy?.29:.52;
+    left=armAmp*stride;right=-armAmp*stride;
+    pitch=(heavy?.075:.15)*w+breath*.017;
+    roll=(heavy?.07:.035)*stride;
+    yaw=(heavy?.07:.13)*stride;
+  }else if(flying){
+    bodyY=(kind==='imp'?.42:.28)+Math.sin(t*(kind==='imp'?6.5:3.4))*.1;
+    pitch=.28*w;
+    left=-.27-.18*w;right=-.25-.18*w;
+    settle(a.leftLeg,'x',.35*w+.10*Math.sin(t*5));
+    settle(a.rightLeg,'x',.35*w-.10*Math.sin(t*5));
+  }else if(['wolf','toad','spider','beetle'].includes(kind)){
+    const insect=kind==='spider'||kind==='beetle';
+    const amp=kind==='wolf'?.55:kind==='toad'?.39:.35;
+    left=a.locomotionLegs?0:amp*stride;right=-left;
+    settle(a.leftLeg,'x',-left);settle(a.rightLeg,'x',left);
+    if(insect&&!a.locomotionLegs){lz=.12*Math.max(0,Math.cos(p))*w;rz=-.12*Math.max(0,-Math.cos(p))*w;}
+    bodyY=.025*Math.abs(stride)-.05*anticipation+.04*attack;
+    pitch=.065*w*Math.cos(p*2)-.14*anticipation+.15*attack;
+    roll=.035*stride;
+    if(a.locomotionLegs)for(const l of a.locomotionLegs){
+      const q=p+(l.index%2+(l.side>0?0:1))*Math.PI;
+      settle(l.hip,insect?'y':'x',Math.sin(q)*amp*w*(insect?l.side:1));
+      settle(l.knee,insect?'z':'x',Math.max(0,Math.cos(q))*.32*w*(insect?l.side:1));
+    }
+  }else{
+    settle(a.leftLeg,'x',-.48*stride);settle(a.rightLeg,'x',.48*stride);
+    bodyY=.035*Math.abs(stride);
+  }
+  // An attack reaches its contact pose at the gameplay hit, then recovers.
+  // Distinct silhouettes: scythe sweep, spell, overhead smash, shield and claw.
+  if(groundRig||flying){
+    const cast=boss==='ash_inquisitor'||kind==='cultist'||kind==='wraith';
+    const sweep=boss==='bone_reaper'||kind==='skeleton';
+    const shield=boss==='iron_tyrant'||kind==='knight'||kind==='sentinel';
+    const claw=boss==='blood_archdemon'||kind==='gargoyle';
+    const load=anticipation,release=attack;
+    right=M.lerp(right,cast?-1.35:sweep?-1.45:-2.12,load);
+    left=M.lerp(left,cast?-1.45:claw?-1.65:shield?-.55:-.95,load);
+    er+=.65*load;el+=.55*load;
+    right=M.lerp(right,cast?-1.23:sweep?-.92:-.30,release);
+    left=M.lerp(left,cast?-1.2:claw?-.85:shield?-.72:.15,release);
+    er=M.lerp(er,.12,release);el=M.lerp(el,shield?.85:.25,release);
+    rz=(sweep?-.72:claw?-.38:-.13)*load+(sweep?.42:0)*release;
+    lz=(cast||claw?.4:.16)*load;
+    yaw+= (sweep?-.65:-.22)*load+(sweep?.66:.23)*release;
+    pitch+=-.20*load+.28*release-.14*hurt;
+    roll+=.12*hurt;
+  }else{
+    left-=.18*attack;right-=.18*attack;
+  }
+  settle(a.leftArm,'x',left);settle(a.rightArm,'x',right);
+  settle(a.leftArm,'z',lz);settle(a.rightArm,'z',rz);
+  settle(a.leftElbow,'x',-el);settle(a.rightElbow,'x',-er);
+  // Elbows bend forward; knees fold backwards and the ankle counter-rotates.
+  settle(a.weaponPivot,'x',.12*stride-.22*anticipation+.20*attack);
+  settle(a.headGroup,'x',-pitch*.55+.08*hurt);
+  settle(a.headGroup,'y',-yaw*.35+.05*Math.sin(t*1.1));
+  const torso=a.torsoPivot??a.bodyGroup;
+  settle(torso,'x',pitch);settle(torso,'z',roll);settle(torso,'y',yaw);
+  a.bodyGroup.position.y=groundRig&&!flying?bodyY:M.damp(a.bodyGroup.position.y,bodyY,16,dt);
+  if(a.wings){
+    const flap=Math.sin(t*(kind==='imp'?15:boss?5.2:4.2))*(kind==='imp'?.58:.19+.18*w);
+    settle(a.wings.left,'y',flap+.42*anticipation);
+    settle(a.wings.right,'y',-flap-.42*anticipation);
+  }
+  settle(a.cape,'x',.08+.22*w+.055*Math.sin(t*3+p));
+  settle(a.tailPivot,'y',Math.sin(t*3+p)*(.16+.22*w));
+  settle(a.tailPivot,'x',.12*w+.09*Math.cos(p)*w);
+  settle(a.jawPivot,'x',-.12-.22*w-.9*anticipation-.45*attack);
+}
