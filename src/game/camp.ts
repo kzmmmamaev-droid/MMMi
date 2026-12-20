@@ -37,10 +37,10 @@ export const branch=[[29,-40],[47,-48],[63,-66],[76,-73],[77,-83],[91,-85]];
 export const village={x:94,z:-85};
 export const belfry={x:124,z:-110};
 // The interaction is in the open courtyard, outside the temple footprint.
-export const templeScale=3;
+export const templeScale=2.55;
 export const templeHalfWidth=3.60*templeScale;
 export const templeHalfDepth=5.50*templeScale;
-export const templeClearingRadius=26;
+export const templeClearingRadius=23;
 export const templeEntrance={x:belfry.x,z:belfry.z+templeHalfDepth+2};
 export const bellPath=[[94,-85],[111,-86],[120,-90],[templeEntrance.x,templeEntrance.z]];
 export const villageName='Рейвенвуд';

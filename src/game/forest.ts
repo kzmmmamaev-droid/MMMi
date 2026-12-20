@@ -2,6 +2,7 @@ import {forestTerrain,woodland} from './woodland';
 import * as T from 'three';
 
 import {buildVillage} from './village';
+import {buildNpc} from './npcModels';
 import {highRoad,branch,bellPath,terrainSize,village,belfry,templeClearingRadius,camp,forestRadius,residents,trails} from './camp';
 const tau = Math.PI * 2;
 const V = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
@@ -229,95 +230,23 @@ export function createForest() {
     }
     gate=null;
   }
-  // Seated figures use the same instanced geometry as the woods.
+  // The user's standing villagers replace the procedural seated NPC figures.
+  const residentModels:ReturnType<typeof buildNpc>[]=[];
   for(const n of residents){
     vendorLayer=n.id!=='hunter';
     const center=vendorLayer?village:camp;
-    const a=Math.atan2(center.x-n.x,center.z-n.z),cs=Math.cos(a),sn=Math.sin(a);
-    const point=(u:number,y:number,v:number)=>V(n.x+u*cs+v*sn,y,n.z+v*cs-u*sn);
-    function part(shape:Shape,c:number,u:number,y:number,v:number,w:number,h:number,d:number){
-      const p=point(u,y,v);add(shape,c,p.x,y,p.z,w,h,d,a);
-    }
-    const skin=0xd69969, boot=0x34241e,smith=n.id==='smith',hunter=n.id==='hunter';
+    const a=Math.atan2(center.x-n.x,center.z-n.z);
     if(!vendorLayer)shade(n.x,n.z,1.3);
     (vendorLayer?vendorSolids:solids).push({x:n.x,z:n.z,radius:.56});
-    limb(point(-.73,.26,0),point(.73,.26,0),.62,0x563925);
-    part('log',n.cloth,0,.91,0,smith?.9:.73,.9,.66);
-    part('rock',n.cloth,0,1.25,0,smith?1.06:.86,.56,.64);
-    part('log',boot,0,.82,0,.83,.14,.67);
-    part('box',0xedb253,0,.82,.33,.15,.12,.07);
-    part('rock',skin,0,1.58,.08,.56,.64,.54);
-    part('rock',hunter?0x344829:smith?0x572a20:0x55231a,0,1.7,-.02,.68,.67,.61);
-    if(hunter)part('spike',0x465b34,0,1.98,-.12,.69,.48,.64);
-    if(!smith)part('log',0xd1a253,0,1.79,0,.68,.08,.68);
-    if(smith)part('box',0x522d22,0,1.1,.29,.45,.51,.07);
-    if(n.id!=='merchant')part('rock',hunter?0xaaa18b:0x77371e,0,1.4,.28,.46,.5,.31);
-    for(const s of [-1,1]){
-      part('box',0x241815,s*.102,1.62,.322,.061,.045,.04);
-      const knee=point(s*.32,.56,.53),elbow=point(s*.49,.89,.24);
-      limb(point(s*.16,.58,.02),knee,.32,0x39333b);
-      limb(knee,point(s*.35,.14,.61),.27,boot);
-      part('box',boot,s*.35,.12,.69,.235,.2,.39);
-      limb(point(s*.34,1.29,0),elbow,smith?.36:.29,smith?skin:n.cloth);
-      limb(elbow,point(s*.26,.76,.53),.23,smith?boot:n.cloth);
-      part('rock',skin,s*.24,.76,.55,.21,.23,.22);
-    }
-    if(smith){
-      limb(point(-.36,.74,.57),point(.55,.78,.57),.085);
-      part('box',0x798692,.51,.8,.57,.27,.39,.25);
-    }else if(hunter){
-      part('box',0xe8c98c,0,.8,.56,.49,.034,.32);
-      for(const s of [-1,1])part('log',0xffda92,s*.25,.82,.56,.08,.42,.08);
-    }else part('rock',0xc58a41,0,.78,.51,.36,.33,.32);
-    // Profile details also read from the side of the fire.
-    const brass=0xcb9345;
-    part('rock',skin,0,1.55,.34,.105,.14,.12);
-    for(const s of [-1,1]){
-      part('rock',skin,s*.235,1.56,.075,.103,.155,.095);
-      part('box',0x372622,s*.104,1.681,.31,.114,.028,.045);
-      part('rock',brass,s*.27,.9,.21,.08,.08,.09);
-      part('box',0x83583d,s*.35,.27,.61,.255,.077,.245);
-      limb(point(s*.36,.82,.39),point(s*.32,.8,.44),.242,brass);
-    }
-    if(hunter){
-      part('rock',0x35432b,0,1.19,-.22,.93,.87,.46);
-      part('rock',0x425539,0,1.32,.04,1.13,.37,.67);
-      part('rock',brass,.22,1.35,.32,.14,.14,.1);
-      limb(point(-.34,.73,-.37),point(.39,1.71,-.39),.28,0x684528);
-      for(let j=0;j<3;j++){
-        const end=point(.53+j*.07,1.98-j*.065,-.39);
-        limb(point(.34,1.61,-.39),end,.033,0xb89c68);
-        part('rock',0xe8c999,.53+j*.07,1.98-j*.065,-.39,.068,.14,.061);
-      }
-      part('box',0xa94526,0,.823,.56,.11,.015,.1);
-    }else if(smith){
-      part('rock',0x495565,-.41,1.3,0,.53,.45,.65);
-      part('rock',0x87919b,-.41,1.37,0,.51,.34,.65);
-      for(const s of [-1,1]){
-        limb(point(s*.16,1.14,.32),point(s*.29,1.4,.05),.09,0x512d1a);
-        part('rock',brass,s*.16,1.15,.33,.06,.06,.08);
-        part('rock',0x572f20,s*.1,1.32,.285,.18,.39,.2);
-      }
-      part('box',0x39251c,0,.7,.25,.64,.34,.16);
-      part('box',0xb7bdbe,.51,.99,.57,.29,.07,.29);
-    }else{
-      part('rock',0x1d515b,0,1.25,0,1.04,.37,.8);
-      part('gem',0x5fe3cb,0,1.22,.4,.16,.24,.1);
-      for(const s of [-1,1]){
-        part('gem',brass,s*.27,1.46,.13,.07,.18,.07);
-        for(let j=0;j<5;j++)part('rock',j===4?brass:0x592c21,s*(.259+.037*Math.sin(j)),1.64-j*.107,-.09,.183,.199,.19);
-      }
-      part('rock',0x623821,.33,.82,-.02,.37,.38,.28);
-      part('log',0x724625,0,.95,.51,.17,.12,.17);
-      part('rock',brass,0,.893,.674,.12,.12,.04);
-    }
+    residentModels.push(buildNpc(vendorLayer?vendors:root,height,n.x,n.z,
+      n.id==='merchant'?1:n.id==='smith'?2:0,a,n.cloth));
     const badge=canvas(384,88);
     badge.fillStyle='#140f0bd9';badge.beginPath();badge.roundRect(2,2,380,84,28);badge.fill();
     badge.strokeStyle='#c39855';badge.lineWidth=3;badge.stroke();
     badge.font='bold 54px Georgia, serif';badge.fillStyle='#ffe2ab';badge.textAlign='center';
     badge.fillText(n.role,192,62);
     const label=new T.Sprite(new T.SpriteMaterial({map:texture(badge),depthWrite:false}));
-    label.position.set(n.x,n.id==='hunter'?2.98:2.52,n.z);label.scale.set(2.85,.65,1);
+    label.position.set(n.x,height(n.x,n.z)+2.32,n.z);label.scale.set(2.85,.65,1);
     labels.push(label);(vendorLayer?vendors:root).add(label);
   }
   vendorLayer=true;
@@ -412,6 +341,7 @@ export function createForest() {
       mesh.visible=dist<sphere.radius+(mesh.geometry===shapes.grass?23+extra*.65:42+extra);
     }
     hamlet.update(t,px,pz,dt);
+    for(const npc of residentModels)npc.update(dt,px,pz);
     updateTrees(t,px,pz,camera,dt);
     fire.baseIntensity=25+Math.sin(t*13)*3+Math.sin(t*9)*3;
     ember.material.opacity=fire.baseIntensity/49;
@@ -446,7 +376,7 @@ export function createForest() {
       return [...local,...vendorSolids.filter(s=>Math.hypot(x-s.x,z-s.z)<s.radius+3)];
     return local;
   }
-  return {root,hamlet,solids,nearby,update,fire,height,dispose(){hamlet.dispose();trees.dispose();mineral.dispose();ground.material.map?.dispose();}};
+  return {root,hamlet,solids,nearby,update,fire,height,dispose(){for(const npc of residentModels)npc.dispose();hamlet.dispose();trees.dispose();mineral.dispose();ground.material.map?.dispose();}};
 }
 
 // Steps rise toward the rear wall, terminating in a dark stairwell or a daylight exit.

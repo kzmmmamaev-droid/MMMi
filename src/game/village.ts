@@ -3,6 +3,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {storySites,villageName,belfry,templeHalfWidth,templeScale,storyCompleteStage} from './camp';
 import {buildTemple,templeFootprint} from './temple';
 import {buildPeasant} from './peasant';
+import {buildNpc} from './npcModels';
 
 export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,shade:(x:number,z:number,r:number)=>void,vendors:T.Group){
   const walls:{minX:number,maxX:number,minZ:number,maxZ:number}[]=[];
@@ -146,13 +147,14 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
     drum(hair,x,y+1.72*s,z,.21,.28,.22*s);
     box(hair,x,y+1.48*s,z-.19,.52,.52*s,.2);
   }
-  villager(112.6,-86.7,0x498c82,0x8c4122,.87);
-  const daughter=join(pieces,district);pieces=[];
-  villager(113.8,-87,0x805242,0xb3a38b);
-  villager(97,-87,0x8d492e,0x323336);
-  villager(104,-89,0x616d40,wood,.91);
-  const survivors=join(pieces,district);pieces=[];
-  // Replace only the peasant next to the well, retaining a fallback while loading.
+  const survivors=new T.Group();survivors.visible=false;district.add(survivors);
+  const villagers=[
+    buildNpc(survivors,height,112.6,-86.7,1,-.4,0x498c82,.87),
+    buildNpc(survivors,height,113.8,-87,4,-.7,0x805242),
+    buildNpc(survivors,height,97,-87,0,.9,0x8d492e),
+    buildNpc(survivors,height,104,-89,3,.35,0x616d40,.91),
+  ];
+  // Keep the previously rigged walking peasant next to the well.
   villager(91,-86,0x4a6972,wood);
   const peasantFallback=join(pieces,district);pieces=fixed;
   const peasant=buildPeasant(district,height,91,-86,peasantFallback);
@@ -185,11 +187,12 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   return {walls,mark,grainMap,setStage(n:number){stage=n;mark.visible=n<storyCompleteStage;
       const complete=n===storyCompleteStage;
       lid.position.x=complete?1.8:0;
-      daughter.visible=complete;survivors.visible=complete;peasant.setVisible(complete);vendors.visible=complete;},
+      survivors.visible=complete;peasant.setVisible(complete);vendors.visible=complete;},
     update(t:number,px:number,pz:number,dt:number){
       district.visible=Math.hypot(px-88,pz+76)<117;
       if(!district.visible)return;
       peasant.update(dt,px,pz);
+      for(const npc of villagers)npc.update(dt,px,pz);
       const site=storySites[stage];
       if(site){
         mark.position.set(site.x,[2.1,2.05,1.9,1.18][stage]+.12*Math.sin(t*3),site.z);
@@ -208,5 +211,5 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
           m.transparent=m.opacity<1;m.depthWrite=!m.transparent;m.needsUpdate=true;
         }
       }
-    },dispose(){peasant.dispose();temple.dispose();grainMap.dispose();map.dispose();}};
+    },dispose(){for(const npc of villagers)npc.dispose();peasant.dispose();temple.dispose();grainMap.dispose();map.dispose();}};
 }
