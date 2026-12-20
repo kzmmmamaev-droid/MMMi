@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {stabilizeNpcShoulders} from './npcSkin';
 
 // glTF loaders may remove punctuation from joint names.
 export function npcBones(model:T.Object3D){
@@ -8,6 +9,7 @@ export function npcBones(model:T.Object3D){
 }
 export class NpcMotion {
   private bones:Map<string,T.Bone>;
+  private correctShoulders:()=>void;
   private clock:number;
   private stride=0;
   private weight=0;
@@ -15,6 +17,7 @@ export class NpcMotion {
   private axis=new T.Vector3();
   private rotation=new T.Quaternion();
   constructor(private model:T.Group,private anchor:T.Group,seed:number){
+    this.correctShoulders=stabilizeNpcShoulders(model);
     this.bones=npcBones(model);this.clock=seed;
   }
   // Three's mixer skips writes for unchanged channels. Restore the last
@@ -56,8 +59,12 @@ export class NpcMotion {
     for(const [side,sign] of [['L',1],['R',-1]] as const){
       const phase=this.stride+(sign<0?Math.PI:0);
       this.rotate('UpperArm'+side,X,w*17*Math.cos(phase)+(1-w)*2.5*Math.sin(t*.93+sign));
+      // A relaxed arm hangs near the ribcage instead of retaining the
+      // outward spread of the baked idle. Keep a little walking clearance.
+      this.rotate('UpperArm'+side,Z,-sign*(3.5-1.6*w));
       this.rotate('Forearm'+side,X,-3-w*5*Math.max(0,Math.cos(phase))+2*Math.sin(t*.72+sign));
     }
+    this.correctShoulders();
     if(w<.002)return;
     // Keep feet at terrain level during stance; during swing lift them slightly.
     // The knee is solved analytically in the leg's sagittal plane.
