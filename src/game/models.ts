@@ -880,16 +880,22 @@ export function buildHeroModel(
     weaponEquipMats.push(daggerMat);
     const dagger = register(new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.55, 4), daggerMat), false);
     dagger.rotation.x = Math.PI / 2;
-    dagger.position.set(0, -0.52, 0.25);
-    leftArm.add(dagger);
-    offhandVisuals.push(dagger);
+    dagger.position.set(0, -0.52, 0.36);
+    const grip=register(new THREE.Mesh(new THREE.CylinderGeometry(.032,.032,.18,8),leatherMat));
+    grip.rotation.x=Math.PI/2;grip.position.set(0,-.52,.04);
+    const guard=register(new THREE.Mesh(new THREE.BoxGeometry(.14,.04,.045),trimMat));
+    guard.position.set(0,-.52,.12);
+    leftArm.add(dagger,grip,guard);
+    offhandVisuals.push(dagger,grip,guard);
   } else if (heroClass === 'necromancer') {
     const focus = register(new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), glowMat), false);
-    focus.position.set(-0.04, -0.5, 0.22);
+    focus.position.set(-0.04, -0.5, 0.30);
     const cage = register(new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.025, 4, 6), trimMat));
     cage.position.copy(focus.position);
-    leftArm.add(focus, cage);
-    offhandVisuals.push(focus, cage);
+    const focusGrip=register(new THREE.Mesh(new THREE.CylinderGeometry(.03,.03,.20,8),trimMat));
+    focusGrip.rotation.x=Math.PI/2;focusGrip.position.set(-.04,-.5,.1);
+    leftArm.add(focus,cage,focusGrip);
+    offhandVisuals.push(focus,cage,focusGrip);
   }
   const shieldPivot = new THREE.Group();
   shieldPivot.position.set(-0.15, -0.38, 0.18);
@@ -1944,7 +1950,9 @@ export function buildPartitionWall(
   depth: number,
   wallTexture: THREE.Texture,
   wallBump?: THREE.Texture,
-  withBuiltinDetails = true
+  withBuiltinDetails = true,
+  wallHeight = 2.4,
+  cap = true
 ): {
   group: THREE.Group;
   flameMeshes: THREE.Mesh[];
@@ -1970,7 +1978,6 @@ export function buildPartitionWall(
   });
 
   // Low-profile gothic ruin wall (2.4m tall) so camera never loses sight of the hero behind it
-  const wallHeight = 2.4;
   const bodyGeo = new THREE.BoxGeometry(width, wallHeight, depth);
   scaleBoxUVs(bodyGeo, width, wallHeight, depth, 3.2);
   const body = new THREE.Mesh(bodyGeo, stoneMat);
@@ -1987,7 +1994,8 @@ export function buildPartitionWall(
   coping.position.y = wallHeight + 0.13;
   coping.castShadow = true;
   coping.receiveShadow = true;
-  group.add(body, coping);
+  group.add(body);
+  if(cap)group.add(coping);else coping.geometry.dispose();
 
   // Corner end pilasters + wall-mounted iron torch sconces along both faces (legacy thin walls only)
   const isHorizontal = width >= depth;

@@ -4,6 +4,7 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import type {ArticulatedActor} from './models';
 import type {DungeonTextureSet} from './textures';
 import {npcBones} from './npcMotion';
+import {alignRelaxedHand,fittedHandAxis,curveHand,type HandGrip} from './handPose';
 
 // Share the uploaded model's immutable mesh and textures, but each summon gets
 // independent bones and materials so its movement and damage flashes are local.
@@ -30,6 +31,9 @@ const X=new T.Vector3(1,0,0),Y=new T.Vector3(0,1,0),Z=new T.Vector3(0,0,1);
 export class SummonedSkeletonPose {
   private joints=new Map<string,Joint>();
   private hipsY=0;
+  private palmAxes=new Map<string,T.Vector3>();
+  private grips=new Map<string,HandGrip>();
+  grip(side='R'){return this.grips.get(side);}
   private feet:{bone:T.Bone,contacts:T.Vector3[]}[]=[];
   private q=new T.Quaternion();
   constructor(private model:T.Group,private parent:T.Group){
@@ -42,6 +46,11 @@ export class SummonedSkeletonPose {
     }
     const hips=this.joints.get('Hips');this.hipsY=hips?.bone.position.y??0;
     for(const [side,s] of [['L',1],['R',-1]] as const){
+      const hand=this.joints.get('Hand'+side)?.bone;
+      if(hand){
+        const axis=fittedHandAxis(model,hand,Y,.8);this.palmAxes.set(side,axis);
+        this.grips.set(side,curveHand(model,hand,axis,new T.Vector3(s,0,0),s,true));
+      }
       const foot=this.joints.get('Foot'+side)?.bone;if(!foot)continue;
       this.feet.push({bone:foot,contacts:[-.01,.105].map(z=>foot.worldToLocal(model.localToWorld(new T.Vector3(s*.125,0,z))))});
     }
@@ -79,6 +88,23 @@ export class SummonedSkeletonPose {
     }
     this.model.position.y=0;
     this.model.updateWorldMatrix(true,true);
+    for(const [side,sign] of [['L',1],['R',-1]] as const){
+      const hand=this.hand(side),elbow=this.joints.get('Forearm'+side)?.bone,axis=this.palmAxes.get(side);
+      if(hand&&elbow&&axis){
+        const body=this.parent.getWorldQuaternion(new T.Quaternion());
+        alignRelaxedHand(hand,elbow,body,axis,new T.Vector3(sign,0,0),sign);
+        if(side==='R'&&attack>.001){
+          const frame=this.grips.get(side);if(!frame)continue;
+          const wrist=hand.getWorldQuaternion(new T.Quaternion());
+          const shaft=frame.axis.clone().applyQuaternion(wrist);
+          const target=Z.clone().applyQuaternion(body);
+          const turn=new T.Quaternion().setFromUnitVectors(shaft,target);
+          wrist.premultiply(new T.Quaternion().slerp(turn,attack*.68));
+          hand.quaternion.copy(hand.parent!.getWorldQuaternion(new T.Quaternion()).invert().multiply(wrist));
+          hand.updateWorldMatrix(true,true);
+        }
+      }
+    }
     // Keep the lowest heel/toe near the terrain while the other leg swings.
     let ground=Infinity;
     for(const {bone,contacts} of this.feet)for(const contact of contacts){
@@ -123,7 +149,9 @@ function createShield(){
   disk.rotation.x=Math.PI/2;
   const rim=new T.Mesh(new T.TorusGeometry(.27,.025,5,16),iron);
   const boss=new T.Mesh(new T.SphereGeometry(.075,8,6),iron);boss.scale.z=.55;boss.position.z=.04;
-  g.add(disk,rim,boss);
+  const handle=new T.Mesh(new T.CylinderGeometry(.026,.026,.20,8),iron);
+  handle.rotation.z=Math.PI/2;handle.position.z=-.09;
+  g.add(disk,rim,boss,handle);
   g.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=true;o.receiveShadow=true;}});
   return g;
 }
@@ -131,21 +159,21 @@ function createShield(){
 export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false,textures?:DungeonTextureSet){
   let disposed=false,model:T.Group|undefined,pose:SummonedSkeletonPose|undefined,spear:T.Group|undefined,shield:T.Group|undefined;
   const materials=new Set<T.Material>(),skins=new Set<T.Skeleton>();
-  let grip:T.Bone|undefined,gripOffset=new T.Quaternion(),attackBlend=0;
-  const forward=new T.Quaternion();
+  let grip:T.Bone|undefined,gripOffset=new T.Quaternion(),shieldOffset=new T.Quaternion();
   const q=new T.Quaternion();
   function positionWeapon(){
     if(!model||!spear||!grip)return;
-    const world=grip.localToWorld(new T.Vector3(0,.065,0));
+    const frame=pose?.grip();if(!frame)return;
+    const world=grip.localToWorld(frame.center.clone());
     spear.position.copy(model.worldToLocal(world));
     spear.quaternion.copy(model.getWorldQuaternion(q).invert().multiply(grip.getWorldQuaternion(new T.Quaternion())).multiply(gripOffset));
-    // During a thrust the wrist levels the polearm toward the target.
-    spear.quaternion.slerp(forward,attackBlend);
+    spear.position.sub(new T.Vector3(0,0,.04).applyQuaternion(spear.quaternion));
     const left=pose?.hand('L');
     if(shield&&left){
-      shield.position.copy(model.worldToLocal(left.getWorldPosition(new T.Vector3())));
-      shield.position.z+=.13;shield.position.x+=.025;
-      shield.rotation.set(-.12,-.18,.08);
+      const frame=pose?.grip('L');if(!frame)return;
+      shield.position.copy(model.worldToLocal(left.localToWorld(frame.center.clone())));
+      shield.quaternion.copy(model.getWorldQuaternion(new T.Quaternion()).invert().multiply(left.getWorldQuaternion(new T.Quaternion())).multiply(shieldOffset));
+      shield.position.add(new T.Vector3(0,0,.09).applyQuaternion(shield.quaternion));
     }
   }
   void loadSkeleton().then(gltf=>{
@@ -177,6 +205,8 @@ export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false,textu
       if(hostile){shield=createShield();model.add(shield);shield.traverse(o=>{if(o instanceof T.Mesh)visibleMeshes.push(o);});}
       // The weapon is aligned with the relaxed grip and follows the animated wrist.
       gripOffset=grip.getWorldQuaternion(new T.Quaternion()).invert().multiply(model.getWorldQuaternion(new T.Quaternion()));
+      const frame=pose.grip();if(frame)gripOffset.premultiply(new T.Quaternion().setFromUnitVectors(Z.clone().applyQuaternion(gripOffset),frame.axis));
+      const left=pose.hand('L');if(left)shieldOffset=left.getWorldQuaternion(new T.Quaternion()).invert().multiply(model.getWorldQuaternion(new T.Quaternion()));
       positionWeapon();
       spear.traverse(o=>{if(o instanceof T.Mesh)visibleMeshes.push(o);});
     }
@@ -185,7 +215,6 @@ export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false,textu
   }).catch(error=>{if(!disposed)console.warn('Summoned skeleton asset unavailable; using built-in model',error);});
   return {
     animate(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0){
-      attackBlend=1-T.MathUtils.smoothstep(swing,0,1);
       pose?.update(t,phase,travel,swing,hurt,windup);positionWeapon();
     },
     dispose(){

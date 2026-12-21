@@ -568,6 +568,7 @@ export function buildEquippedWeaponGroup(
   };
 
   const addHandle = (len = 0.32, zCenter = -0.05, r = 0.034, addWrap = true) => {
+    group.userData.gripCenter=[0,.02,zCenter];group.userData.gripAxis=[0,0,1];
     const grip = makeEquipMesh(new THREE.CylinderGeometry(r, r * 0.92, len, 8), leatherGripMat);
     grip.rotation.x = Math.PI / 2;
     grip.position.set(0, 0.02, zCenter);
@@ -598,6 +599,8 @@ export function buildEquippedWeaponGroup(
     withButtSpike = true
   ) => {
     const pitch = Math.PI / 2.65; // ~68 deg forward pitch (+Z / +Y)
+    group.userData.gripCenter=[xOffset,.02,-.04];
+    group.userData.gripAxis=[0,Math.cos(pitch),Math.sin(pitch)];
     const botY = -len * 0.5;
     const topY = len * 0.5;
     const gripY = botY + len * gripRatio;

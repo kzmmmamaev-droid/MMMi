@@ -205,7 +205,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               <>{storySites[hud.bellStage].goal} · {hud.floorInfo.bossHp}/{hud.floorInfo.bossMaxHp}</>:storySites[hud.bellStage].goal}
           </div>}
           {hud.bellStage===storyCompleteStage&&!hud.catacombsCleared&&<div className="text-xs text-amber-300 pt-1">
-            {hud.inCatacombs?(hud.floorInfo.floor===1?'Осмотрите шатающуюся стену в погребе':'Исследуйте катакомбы Рейвенвуда'):'Рейвенвуд · Исследуйте погреб'}
+            {hud.inCatacombs?(hud.floorInfo.floor===1?(hud.floorInfo.portalOpen?'Пройдите в катакомбы через пролом':'Осмотрите шатающуюся стену в погребе'):'Исследуйте катакомбы Рейвенвуда'):'Рейвенвуд · Исследуйте погреб'}
           </div>}
           {hud.expedition!=='available' &&<div className="text-xs text-teal-200 pt-1">
             {hud.expedition==='return'?'Из глубин · к Радану':forest||hud.inCatacombs?'Из глубин · войдите в склеп':'Из глубин · этаж '+hud.floorInfo.floor+'/3'}
@@ -353,6 +353,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                         ? 0.12
                         : dot.kind === 'miniboss'
                         ? 0.095
+                        : dot.kind === 'exit'
+                        ? 0.10
                         : dot.kind === 'portal'
                         ? (forest ? 0.074 : 0.11)
                         : forest && dot.kind === 'enemy' ? 0.032 : 0.062
@@ -366,6 +368,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                         ? '#facc15'
                         : dot.kind === 'loot'
                         ? '#fbbf24'
+                        : dot.kind === 'exit'
+                        ? '#84ffb3'
                         : dot.kind === 'portal'
                         ? forest ? (dot.x < 0 ? '#62f5d0' : dot.x > 0 ? '#d09aff' : '#ff9948') : '#38bdf8'
                         : dot.kind === 'ally'

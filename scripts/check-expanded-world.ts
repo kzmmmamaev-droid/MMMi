@@ -89,15 +89,35 @@ for(const [heroClass,cls] of Object.entries(HERO_CLASSES)){
   assert.ok(ratios.every(r=>r>=.2&&r<=.4));
   console.log(heroClass,'mana costs:',ratios.map(r=>Math.round(r*100)+'%'));
 }
+for(const plan of [...trails.flatMap(r=>r.plans),12,13]){
+  const bp=getFloorBlueprint(plan),h=mock();
+  const obstacles=[...bp.pillars.map(([x,z])=>({x,z,radius:1})),...bp.chests.map(o=>({...o,radius:.78})),...bp.altars.map(o=>({...o,radius:1.05})),...bp.tables.map(o=>({...o,radius:.85})),...bp.furniture.map(o=>({...o,radius:.9})),...bp.rubble.map(o=>({...o,radius:.5*(o.scale??1)}))];
+  Object.assign(h,{obstacles,barrels:bp.barrels.map(([x,z])=>({x,z,radius:.6})),wallBoxes:bp.walls.map(w=>({minX:w.x-w.w/2,maxX:w.x+w.w/2,minZ:w.z-w.d/2,maxZ:w.z+w.d/2})),getArenaHalf:()=>50});
+  const e=h.chooseEntryStairs(bp,1);
+  assert.ok(!h.isPointInsideWall(e.x,e.z,1.65),plan+' entry stairs intersect wall');
+  assert.ok(bp.walkableRects.some(r=>e.x>=r.x1&&e.x<=r.x2&&e.z>=r.z1&&e.z<=r.z2),plan+' stairs off floor');
+  assert.ok(Math.hypot(e.x-bp.playerSpawn[0],e.z-bp.playerSpawn[1])>=2.7&&Math.hypot(e.x-bp.playerSpawn[0],e.z-bp.playerSpawn[1])<=6,plan+' stairs not near entry');
+  console.log('Return stairs floor',plan,e.x,e.z);
+}
 const h=mock();
 Object.assign(h,{floor:0,route:trails[0],bellStage:storyCompleteStage,playerX:cellar.x,playerZ:cellar.z});
 assert.equal(h.cellarAction(),'Спуститься в погреб');
 h.bellStage=3;assert.equal(h.cellarAction(),null);h.bellStage=storyCompleteStage;
-h.loadFloor=function(f:number){this.floor=f;this.portalPos=new T.Vector3(0,0,-8);};h.pickupNearestLoot();assert.equal(h.floor,1);assert.equal(h.route,cellarRoute);
-h.playerX=cellarExit.x;h.playerZ=cellarExit.z;assert.equal(h.cellarAction(),'Подняться в деревню');
-h.playerX=0;h.playerZ=-7;assert.equal(h.cellarAction(),'Отодвинуть шатающуюся стену');
+Object.assign(h,{floorVisits:new Map(),enemies:[],chests:[],altars:[],barrels:[],drops:[],totalFloorEnemies:0,cellarWallRevealed:false,levelGroup:new T.Group(),addCellarRubble(){}});
+h.loadFloor=function(f:number,returning=false){this.floor=f;this.portalPos=new T.Vector3(0,0,-8);this.entryPos=new T.Vector3(cellarExit.x,0,cellarExit.z);this.portalOpen=f===1?this.cellarWallRevealed:!!this.floorVisits.get(this.visitKey())?.portalOpen; if(returning&&f){this.playerX=0;this.playerZ=-7;} };h.pickupNearestLoot();assert.equal(h.floor,1);assert.equal(h.route,cellarRoute);
+h.playerX=cellarExit.x;h.playerZ=cellarExit.z;assert.equal(h.entryAction(),'Подняться в деревню');
+h.playerX=0;h.playerZ=-7;assert.equal(h.cellarAction(),'Осмотреть трещины в стене');
+h.pickupNearestLoot();assert.equal(h.cellarWallRevealed,true);assert.equal(h.floor,1);assert.equal(h.cellarAction(),'Войти в катакомбы');
 Object.assign(h,{portalOpen:true,hp:50,getMaxHp:()=>100,getMaxMana:()=>170});
 h.pickupNearestLoot();assert.equal(h.floor,2);
-h.descendNextFloor();assert.equal(h.floor,3);
-h.descendNextFloor();assert.equal(h.floor,0);assert.equal(h.catacombsCleared,true);
+// Retreat before defeating any boss, return to the broken wall, re-enter
+// without a second free heal, and exit all the way to the surface.
+h.playerX=cellarExit.x;h.playerZ=cellarExit.z;h.portalOpen=false;h.hp=43;h.mana=15;
+assert.equal(h.entryAction(),'Вернуться в погреб');h.pickupNearestLoot();assert.equal(h.floor,1);assert.equal(h.hp,43);
+assert.equal(h.cellarAction(),'Войти в катакомбы');h.pickupNearestLoot();assert.equal(h.floor,2);assert.equal(h.hp,43);assert.equal(h.mana,15);
+h.playerX=cellarExit.x;h.playerZ=cellarExit.z;h.pickupNearestLoot();assert.equal(h.floor,1);
+h.playerX=cellarExit.x;h.playerZ=cellarExit.z;h.pickupNearestLoot();assert.equal(h.floor,0);
+h.floor=1;h.playerX=0;h.playerZ=-7;h.portalOpen=true;h.pickupNearestLoot();assert.equal(h.floor,2);
+h.portalOpen=true;h.descendNextFloor();assert.equal(h.floor,3);
+h.portalOpen=true;h.descendNextFloor();assert.equal(h.floor,0);assert.equal(h.catacombsCleared,true);
 console.log('Quest flow, attack/skill stop, dash exclusion and mana checks passed.');

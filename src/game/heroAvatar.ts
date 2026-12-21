@@ -3,7 +3,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import type {ArticulatedActor} from './models';
 import type {HeroClassId} from './types';
 import {npcBones} from './npcMotion';
-import {alignRelaxedHand,fittedHandAxis} from './handPose';
+import {alignRelaxedHand,fittedHandAxis,curveHand,type HandGrip} from './handPose';
 import {swordArc,type SlashDirection} from './heroCombatPose';
 
 const M=T.MathUtils;
@@ -45,6 +45,8 @@ export class HeroAvatarPose {
   private bones:Map<string,T.Bone>;
   private rest=new Map<string,T.Vector3>();
   private palmAxes=new Map<string,T.Vector3>();
+  private grips=new Map<string,HandGrip>();
+  grip(side='R'){return this.grips.get(side)!;}
   private phase=0;
   private move=0;
   private visualSpeed=0;
@@ -61,7 +63,11 @@ export class HeroAvatarPose {
     this.bones=npcBones(model);
     for(const [name,bone] of this.bones)this.rest.set(name,bone.position.clone());
     if(this.bones.size!==17)throw new Error('Hero rig is incomplete');
-    for(const [label,sign] of [['L',-1],['R',1]] as const)this.palmAxes.set(label,fittedHandAxis(model,this.bone('Hand'+label),v(sign,0,0),.55));
+    for(const [label,sign] of [['L',-1],['R',1]] as const){
+      const hand=this.bone('Hand'+label),axis=fittedHandAxis(model,hand,v(sign,0,0),.55);
+      this.palmAxes.set(label,axis);
+      this.grips.set(label,curveHand(model,hand,axis,kind==='rogue'?v(0,0,1):v(0,1,0),sign,label==='R'||kind==='rogue'||kind==='necromancer'));
+    }
   }
   bone(name:string){return this.bones.get(name)!;}
   private reset(){
@@ -225,7 +231,7 @@ export class HeroAvatarPose {
       const attackArm=rogue&&combo===0?i===0:i===1;
       const armDrive=-sign*legLead;
       const pump=armDrive*style.arm;
-      let armPitch=M.lerp(.06,-.12,w)+pump,spread=M.lerp(1.38,1.43,w),flex=M.lerp(.22,style.elbow,w)-.075*armDrive;
+      let armPitch=M.lerp(.06,-.12,w)+pump,spread=M.lerp(1.38,1.30,w),flex=M.lerp(.22,style.elbow,w)-.075*armDrive;
       let twist=0;
       if(caster){
         armPitch-= (attackArm?.95:.65)*contact+.48*prep;
@@ -239,7 +245,7 @@ export class HeroAvatarPose {
       }
       if(dash){armPitch+=.56;flex+=.26;spread-=.16;}
       this.rotate('UpperArm'+label,armPitch,twist,-sign*spread);
-      this.rotate('Forearm'+label,0,-sign*flex,sign*.08*contact);
+      this.rotate('Forearm'+label,0,-sign*flex,sign*(.08*contact+.035*w));
       // The supplied models have different palm axes in their T-poses:
       // the rogue's thumb lies along Z, the other three along +Y.
       alignRelaxedHand(this.bone('Hand'+label),this.bone('Forearm'+label),rootQ,
@@ -328,12 +334,20 @@ function releaseModel(model:T.Object3D){
 export function mountHeroAvatar(actor:ArticulatedActor,kind:HeroClassId,onReady:()=>void){
   let disposed=false,model:T.Group|undefined,pose:HeroAvatarPose|undefined;
   const weapon=new T.Group();
-  let hand:T.Bone|undefined,gripOffset=quat();
+  const offhand=new T.Group();
+  const offhandParts:{part:T.Object3D,position:T.Vector3,quaternion:T.Quaternion}[]=[];
+  let hand:T.Bone|undefined,gripOffset=quat(),weaponCenter=v();
+  let offhandOffset=quat();
   function positionWeapon(){
-    if(!model||!hand)return;
-    const grip=hand.localToWorld(v(.052,0,.008));
-    weapon.position.copy(model.worldToLocal(grip));
+    if(!model||!hand||!pose)return;
+    const grip=hand.localToWorld(pose.grip().center.clone());
     weapon.quaternion.copy(model.getWorldQuaternion(quat()).invert().multiply(hand.getWorldQuaternion(quat())).multiply(gripOffset));
+    weapon.position.copy(model.worldToLocal(grip)).sub(weaponCenter.clone().applyQuaternion(weapon.quaternion));
+    if(offhand.children.length){
+      const left=pose.bone('HandL');
+      offhand.position.copy(model.worldToLocal(left.localToWorld(pose.grip('L').center.clone())));
+      offhand.quaternion.copy(model.getWorldQuaternion(quat()).invert().multiply(left.getWorldQuaternion(quat())).multiply(offhandOffset));
+    }
   }
   void (async()=>{
     const parts=await Promise.all(Array.from({length:riggedAssets[kind]},async(_,i)=>{
@@ -351,7 +365,22 @@ export function mountHeroAvatar(actor:ArticulatedActor,kind:HeroClassId,onReady:
     pose.update(1/60,0,0,0,0,1,1,false);
     hand=pose.bone('HandR');
     gripOffset=hand.getWorldQuaternion(quat()).invert().multiply(model.getWorldQuaternion(quat()));
+    const built=actor.weaponPivot.children[0];
+    const rawAxis=new T.Vector3(...(built?.userData.gripAxis??[0,0,1]) as [number,number,number]);
+    weaponCenter.set(...(built?.userData.gripCenter??[0,.02,-.06]) as [number,number,number]);
+    gripOffset.premultiply(quat().setFromUnitVectors(rawAxis.applyQuaternion(gripOffset),pose.grip().axis));
     if(kind==='warrior')pose.setSwordGripOffset(gripOffset);
+    // Transfer the existing class-specific offhand as well. Keep authored
+    // visual offsets relative to the grip instead of to the old forearm.
+    const left=pose.bone('HandL');
+    offhandOffset=left.getWorldQuaternion(quat()).invert().multiply(model.getWorldQuaternion(quat()));
+    offhandOffset.premultiply(quat().setFromUnitVectors(v(0,0,1).applyQuaternion(offhandOffset),pose.grip('L').axis));
+    for(const part of actor.offhandVisuals??[]){
+      offhandParts.push({part,position:part.position.clone(),quaternion:part.quaternion.clone()});
+      offhand.add(part);
+      part.position.sub(kind==='rogue'?v(0,-.52,.04):v(-.04,-.5,.1));
+    }
+    if(offhand.children.length)model.add(offhand);
     // Keep only the class's standard weapon; armor, helmet and other equipped
     // gear never replace any part of the uploaded appearance.
     for(const part of [...actor.weaponPivot.children])weapon.add(part);
@@ -366,7 +395,7 @@ export function mountHeroAvatar(actor:ArticulatedActor,kind:HeroClassId,onReady:
     dispose(){
       disposed=true;
       // The weapon belongs to the old actor and is disposed with it.
-      if(model){for(const part of [...weapon.children])actor.weaponPivot.add(part);weapon.removeFromParent();model.removeFromParent();releaseModel(model);}
+      if(model){for(const part of [...weapon.children])actor.weaponPivot.add(part);for(const {part,position,quaternion} of offhandParts){actor.leftArm.add(part);part.position.copy(position);part.quaternion.copy(quaternion);}offhand.removeFromParent();weapon.removeFromParent();model.removeFromParent();releaseModel(model);}
       model=undefined;pose=undefined;hand=undefined;
     }
   };

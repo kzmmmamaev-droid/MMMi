@@ -47,10 +47,27 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
   const scaledHeight=new T.Box3().setFromObject(scene,true).getSize(new T.Vector3()).y;
   assert.ok(Math.abs(scaledHeight/restHeight-1.30)<.0001,kind+' not uniformly scaled');
   console.log(kind,'height',restHeight.toFixed(3),'->',scaledHeight.toFixed(3));
-  const pose=new HeroAvatarPose(scene,kind);
   let skin:T.SkinnedMesh|undefined;
   scene.traverse(o=>{if(o instanceof T.SkinnedMesh)skin=o;});
   assert.ok(skin,kind+' missing skinned mesh');
+  const before=skin.geometry.getAttribute('position').clone();
+  const pose=new HeroAvatarPose(scene,kind);
+  for(const side of ['L','R']){
+    const hand=pose.bone('Hand'+side),joint=skin.skeleton.bones.indexOf(hand),frame=pose.grip(side);
+    const pos=skin.geometry.getAttribute('position'),ix=skin.geometry.getAttribute('skinIndex'),weights=skin.geometry.getAttribute('skinWeight');
+    const bind=skin.skeleton.boneInverses[joint].clone().multiply(skin.bindMatrix);
+    let moved=0,maxDelta=0,maxInward=0;
+    for(let i=0;i<pos.count;i++){
+      let weight=0;for(let j=0;j<4;j++)if(ix.getComponent(i,j)===joint)weight+=weights.getComponent(i,j);
+      if(weight<.7)continue;
+      const delta=new T.Vector3().fromBufferAttribute(pos,i).applyMatrix4(bind).sub(new T.Vector3().fromBufferAttribute(before,i).applyMatrix4(bind));
+      if(delta.length()>.002)moved++;
+      maxDelta=Math.max(maxDelta,delta.length());maxInward=Math.max(maxInward,delta.dot(frame.inward));
+    }
+    assert.ok(moved>10&&maxInward>.008&&maxDelta<.25,kind+' '+side+' fingers did not curve correctly');
+    assert.ok(frame.center.length()>.015&&frame.center.length()<.22,kind+' invalid grip center');
+    console.log(kind,side,'curled vertices',moved,'max bend',maxDelta.toFixed(3),'grip',frame.center.toArray().map(n=>n.toFixed(3)).join(','));
+  }
   const vertex=new T.Vector3(),vertexCount=skin.geometry.getAttribute('position').count;
   let fullSpeedSpread=0;
   const handAxes=['L','R'].map((side,i)=>fittedHandAxis(scene,pose.bone('Hand'+side),new T.Vector3(i===0?-1:1,0,0),.55));
@@ -166,6 +183,7 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
     for(let i=0;i<60;i++)pose.update(1/60,i/60,0,0,0,1,1,false);
     const hand=pose.bone('HandR');
     const grip=hand.getWorldQuaternion(new T.Quaternion()).invert().multiply(scene.getWorldQuaternion(new T.Quaternion()));
+    grip.premultiply(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,0,1).applyQuaternion(grip),pose.grip().axis));
     pose.setSwordGripOffset(grip);
     const tip=(p:number,dir:SlashDirection)=>{
       pose.update(1/120,0,0,0,0,p,1,false,0,false,false,dir);

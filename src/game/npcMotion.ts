@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {stabilizeNpcShoulders} from './npcSkin';
-import {alignRelaxedHand,fittedHandAxis} from './handPose';
+import {alignRelaxedHand,fittedHandAxis,curveHand} from './handPose';
 
 // glTF loaders may remove punctuation from joint names.
 export function npcBones(model:T.Object3D){
@@ -21,7 +21,12 @@ export class NpcMotion {
   constructor(private model:T.Group,private anchor:T.Group,seed:number){
     this.correctShoulders=stabilizeNpcShoulders(model);
     this.bones=npcBones(model);this.clock=seed;
-    for(const side of ['L','R']){const hand=this.bones.get('Hand'+side);if(hand)this.palmAxes.set(side,fittedHandAxis(model,hand,new T.Vector3(0,1,0),.8));}
+    for(const [side,sign] of [['L',1],['R',-1]] as const){
+      const hand=this.bones.get('Hand'+side);if(!hand)continue;
+      const axis=fittedHandAxis(model,hand,new T.Vector3(0,1,0),.8);
+      this.palmAxes.set(side,axis);
+      curveHand(model,hand,axis,new T.Vector3(sign,0,0),sign);
+    }
   }
   // Three's mixer skips writes for unchanged channels. Restore the last
   // sampled transforms first, so procedural offsets cannot accumulate.

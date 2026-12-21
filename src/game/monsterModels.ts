@@ -132,7 +132,7 @@ function makeHumanoidRig(
     bodyGroup.add(arm);return {arm,elbow};
   }
   const l=armRig(-1),r=armRig(1),leftArm=l.arm,rightArm=r.arm;
-  const weaponPivot=new THREE.Group();weaponPivot.position.set(0,-.235,.08);r.elbow.add(weaponPivot);
+  const weaponPivot=new THREE.Group();weaponPivot.position.set(0,-.25,.04);r.elbow.add(weaponPivot);
   return {leftLeg,rightLeg,leftKnee,rightKnee,leftAnkle:leftLegRig.ankle,rightAnkle:rightLegRig.ankle,leftArm,rightArm,leftElbow:l.elbow,rightElbow:r.elbow,weaponPivot};
 }
 
@@ -336,7 +336,9 @@ function buildKnight(ctx: MonsterContext): Omit<ArticulatedActor, 'root' | 'body
   guard.position.set(0, 0.03, 0.06);
   const bloodTip = register(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.28), crimsonCloth));
   bloodTip.position.set(0, 0.04, 1.12);
-  rig.weaponPivot.add(blade, guard, bloodTip);
+  const hilt=register(new THREE.Mesh(new THREE.CylinderGeometry(.038,.038,.23,8),darkPlate));
+  hilt.rotation.x=Math.PI/2;hilt.position.set(0,.02,-.04);
+  rig.weaponPivot.add(blade,guard,bloodTip,hilt);
 
   return { ...rig, cape: capePivot };
 }
@@ -411,9 +413,9 @@ function buildWraith(ctx: MonsterContext): Omit<ArticulatedActor, 'root' | 'body
     palm.position.set(xSign * 0.16, -0.56, 0.08);
     arm.add(sleeve, palm);
     for (let c = -1; c <= 1; c++) {
-      const claw = register(new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.24, 4), clawBoneMat));
-      claw.position.set(xSign * (0.16 + c * 0.03), -0.7, 0.1 + c * 0.02);
-      claw.rotation.x = 0.4;
+      const x=xSign*(.16+c*.03);
+      const path=new THREE.QuadraticBezierCurve3(new THREE.Vector3(x,-.61,.10+c*.02),new THREE.Vector3(x,-.77,.12+c*.02),new THREE.Vector3(x,-.75,.22+c*.02));
+      const claw=register(new THREE.Mesh(new THREE.TubeGeometry(path,6,.018,5,false),clawBoneMat));
       arm.add(claw);
     }
     bodyGroup.add(arm);
@@ -524,7 +526,9 @@ function buildBrute(ctx: MonsterContext): Omit<ArticulatedActor, 'root' | 'bodyG
   cleaver.scale.set(1.15, 0.95, 1.1);
   cleaver.rotation.x = Math.PI / 2;
   cleaver.position.set(0, 0.02, 0.52);
-  rig.weaponPivot.add(cleaver);
+  const grip=register(new THREE.Mesh(new THREE.CylinderGeometry(.042,.042,.28,8),ironMat));
+  grip.rotation.x=Math.PI/2;grip.position.set(0,.02,-.035);
+  rig.weaponPivot.add(cleaver,grip);
 
   return rig;
 }
@@ -604,7 +608,7 @@ function buildGoblin(ctx: MonsterContext): Omit<ArticulatedActor, 'root' | 'body
   cleaverBlade.position.set(0, -0.02, 0.36);
   const cleaverHandle = register(new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.24, 5), packMat));
   cleaverHandle.rotation.x = Math.PI / 2;
-  cleaverHandle.position.set(0, 0, 0.08);
+  cleaverHandle.position.set(0, 0, 0);
   rig.weaponPivot.add(cleaverBlade, cleaverHandle);
 
   return rig;
@@ -1665,14 +1669,16 @@ function buildCultist(ctx: MonsterContext): Omit<ArticulatedActor, 'root' | 'bod
 
   // Glowing warm amber lantern held in right hand
   const lGroup = new THREE.Group();
-  lGroup.position.set(0, -0.04, 0.12);
+  lGroup.position.set(0,-.09,.025);
   const lCore = register(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.16, 6), lanternGlow), false);
   lCore.position.y = -0.12;
   const lCap = register(new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.1, 6), ironMat));
   lCap.position.y = -0.02;
   const lBase = register(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.04, 6), ironMat));
   lBase.position.y = -0.22;
-  lGroup.add(lCore, lCap, lBase);
+  const loop=register(new THREE.Mesh(new THREE.TorusGeometry(.065,.012,6,12),ironMat));
+  loop.position.y=.065;
+  lGroup.add(lCore,lCap,lBase,loop);
   rig.weaponPivot.add(lGroup);
 
   return rig;

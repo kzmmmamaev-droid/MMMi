@@ -248,6 +248,7 @@ interface AltarEntity {
 }
 
 interface EnemyEntity {
+  floorSpawnIndex?:number;
   patrol:{x:number,z:number,walk:boolean,timer:number,heading:number};
   id: number;
   kind: EnemyKind;
@@ -378,6 +379,16 @@ interface WorldLootDrop {
   age: number;
 }
 
+interface FloorVisit {
+  enemies:Map<number,number>;
+  total:number;
+  portalOpen:boolean;
+  chests:Map<number,{opened:boolean,locked:boolean}>;
+  altars:Set<number>;
+  barrels:Set<number>;
+  drops:Omit<WorldLootDrop,'group'|'beam'>[];
+}
+
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onFloatingDamage: (evt: FloatingDamageEvent) => void;
@@ -505,6 +516,43 @@ export class DungeonEngine {
   private portalPos = new THREE.Vector3(0, 0, -34);
   private stairs: ReturnType<typeof makeStairs> | null = null;
   private cellarLooseWall:THREE.Group|null=null;
+  private cellarWallRevealed=false;
+  private entryPos:THREE.Vector3|null=null;
+  private floorVisits=new Map<string,FloorVisit>();
+  private visitKey(floor=this.floor){return this.route.title+':'+floor;}
+  private saveFloorVisit(){
+    if(!this.floor||this.loadedCustomMap)return;
+    this.floorVisits.set(this.visitKey(),{
+      enemies:new Map(this.enemies.filter(e=>!e.dead&&e.floorSpawnIndex!==undefined).map(e=>[e.floorSpawnIndex!,e.hp])),
+      total:this.totalFloorEnemies,portalOpen:this.portalOpen,
+      chests:new Map(this.chests.map(c=>[c.id,{opened:c.opened,locked:c.locked}])),
+      altars:new Set(this.altars.filter(a=>a.used).map(a=>a.id)),
+      barrels:new Set(this.barrels.flatMap((b,i)=>b.destroyed?[i]:[])),
+      drops:this.drops.map(({group,beam,...d})=>d),
+    });
+  }
+  private restoreFloorVisit(visit:FloorVisit){
+    this.totalFloorEnemies=visit.total;
+    this.portalOpen=this.inCellar?this.cellarWallRevealed:visit.portalOpen;
+    if(this.portalOpen)this.stairs?.open();
+    for(const c of this.chests){
+      const state=visit.chests.get(c.id);if(!state)continue;
+      Object.assign(c,state);
+      if(c.opened){c.openProgress=1;c.rig.lidPivot.rotation.x=-1.55;(c.rig.sealRing.material as THREE.MeshBasicMaterial).opacity=0;}
+    }
+    for(const a of this.altars)if(visit.altars.has(a.id)){
+      a.used=true;(a.rig.auraRing.material as THREE.MeshBasicMaterial).opacity=.08;
+      (a.rig.crystalMesh.material as THREE.MeshStandardMaterial).emissiveIntensity=.2;
+    }
+    for(const i of visit.barrels){const b=this.barrels[i];if(b){b.destroyed=true;b.mesh.visible=false;}}
+    for(const d of visit.drops){
+      if(d.kind==='gold')this.spawnGoldDrop(d.x,d.z,d.amount);
+      else if(d.kind==='orb')this.spawnOrbDrop(d.x,d.z);
+      else if(d.item)this.spawnItemDrop(d.x,d.z,d.item);
+      else continue;
+      this.drops[this.drops.length-1].age=d.age;
+    }
+  }
   private forest?: ReturnType<typeof createForest>;
   private route = trails[0];
   private get inCellar(){return this.floor===1&&this.route===cellarRoute&&!this.loadedCustomMap;}
@@ -858,6 +906,8 @@ export class DungeonEngine {
   }
 
   private loadFloor(floorNum: number, returning = false): void {
+    const visit=floorNum?this.floorVisits.get(this.visitKey(floorNum)):undefined;
+    this.entryPos=null;
     this.dashTimer = 0;
     this.attackSwingTimer = 0;
     this.strikePending = false;
@@ -1048,7 +1098,29 @@ export class DungeonEngine {
     // Solid Room/Corridor Walls & Passable Stone Archways
     const useBuiltinWallDetails = bp.torches.length === 0;
     for (const w of bp.walls) {
-      this.addPartitionWall(w, useBuiltinWallDetails);
+      if(this.inCellar&&w.z < -10&&w.w>10){
+        // The breakaway stones sit flush between the rest of the masonry.
+        // Match UVs across all three sections and keep the upper wall intact.
+        const opening=2.8,sideWidth=(w.w-opening)/2;
+        for(const sign of [-1,1])this.addPartitionWall({...w,x:w.x+sign*(opening+sideWidth)/2,w:sideWidth},false,4.8);
+        this.addPartitionWall({...w,w:opening},false,2.4,2.4);
+        const panel=this.addPartitionWall({...w,w:opening},false,2.4,0,false);
+        this.cellarLooseWall=panel;panel.visible=!this.cellarWallRevealed;
+        const crackMat=new THREE.MeshBasicMaterial({color:0x211c18});
+        const crack=(points:number[][],width:number)=>{
+          const path=new THREE.CurvePath<THREE.Vector3>();
+          for(let i=1;i<points.length;i++){
+            const vertex=(p:number[])=>new THREE.Vector3(p[0],p[1],w.d/2+.011);
+            path.add(new THREE.LineCurve3(vertex(points[i-1]),vertex(points[i])));
+          }
+          panel.add(new THREE.Mesh(new THREE.TubeGeometry(path,points.length*3,width,4,false),crackMat));
+        };
+        crack([[-.8,2.4],[-.65,1.98],[-.83,1.68],[-.44,1.44],[-.46,1.03],[-.12,.78],[-.23,.39],[.05,0]],.018);
+        crack([[-.46,1.03],[-.81,.92],[-1.02,.58]],.011);
+        crack([[.95,2.4],[.83,1.9],[1.0,1.63],[.72,1.19],[.77,.68],[1.06,.35],[.91,0]],.015);
+        const shadow=new THREE.Mesh(new THREE.PlaneGeometry(opening,2.4),new THREE.MeshBasicMaterial({color:0x100e0d}));
+        shadow.position.set(w.x,1.2,w.z-w.d/2-.08);this.proceduralGroup.add(shadow);
+      }else this.addPartitionWall(w,useBuiltinWallDetails,this.inCellar?4.8:2.4);
     }
     for (const a of bp.archways) {
       this.addArchway(a);
@@ -1227,29 +1299,8 @@ export class DungeonEngine {
     const ptz = bp.portalPos[1] * coordScale;
     this.portalPos.set(ptx, this.getGroundY(ptx, ptz), ptz);
     if(this.inCellar){
-      const loose=new THREE.Group();
-      loose.position.set(ptx,0,ptz-.94);
-      const mortar=new THREE.MeshStandardMaterial({color:0x28251f,roughness:1});
-      const stone=new THREE.MeshStandardMaterial({color:0xb1a596,map:this.textures.wallColor,bumpMap:this.textures.wallBump,bumpScale:.12,roughness:.95});
-      const panel=new THREE.Mesh(new THREE.BoxGeometry(3.12,3.8,.24),mortar);
-      panel.position.y=1.9;loose.add(panel);
-      for(let row=0;row<8;row++){
-        for(let col=0;col<4;col++){
-          const brick=new THREE.Mesh(new THREE.BoxGeometry(.74,.43,.27),stone);
-          brick.position.set((col-1.5)*.775+.05*Math.sin(row*7+col*4),.26+row*.47,.13+.04*Math.cos(row*8+col));
-          brick.rotation.z=.025*Math.sin(col*9+row*7);brick.castShadow=true;brick.receiveShadow=true;loose.add(brick);
-        }
-      }
-      loose.rotation.y=.095;loose.rotation.z=.021;
-      this.levelGroup.add(loose);this.cellarLooseWall=loose;
-      this.registerSolidPropOcclusion(loose);
-      this.obstacles.push({x:ptx,z:ptz-.65,radius:1.55});
-      const exit=makeStairs(true,this.textures.wallColor);
-      exit.open();exit.group.position.set(cellarExit.x,0,cellarExit.z);exit.group.rotation.y=Math.PI;
-      exit.group.scale.setScalar(.85);this.levelGroup.add(exit.group);
-      this.registerSolidPropOcclusion(exit.group);
-      this.obstacles.push({...cellarExit,radius:1.6});
-      this.portalOpen=true;
+      this.portalOpen=this.cellarWallRevealed;
+      if(this.cellarWallRevealed)this.addCellarRubble();
     }else{
       this.stairs = makeStairs(floorNum === this.route.plans.length,this.textures.wallColor);
       this.stairs.group.position.copy(this.portalPos);
@@ -1258,10 +1309,20 @@ export class DungeonEngine {
       this.obstacles.push({x:ptx,z:ptz,radius:1.9});
     }
 
+    // An unlocked ascending staircase in the entrance room, never tied to a boss.
+    const entry=this.inCellar?cellarExit:this.chooseEntryStairs(bp,coordScale);
+    this.entryPos=new THREE.Vector3(entry.x,this.getGroundY(entry.x,entry.z),entry.z);
+    const exit=makeStairs(true,this.textures.wallColor);
+    exit.open();exit.group.position.copy(this.entryPos);
+    exit.group.rotation.y='yaw' in entry?Number(entry.yaw):Math.PI;
+    exit.group.scale.setScalar(.68);this.levelGroup.add(exit.group);
+    this.registerSolidPropOcclusion(exit.group);
+    this.obstacles.push({x:entry.x,z:entry.z,radius:1.65});
+
     // Place Player safely left-of-center at South Entrance facing North (-Z)
     const [spawnX, spawnZ] = this.findSafeSpawnPosition(
-      bp.playerSpawn[0] * coordScale,
-      bp.playerSpawn[1] * coordScale
+      returning ? ptx : bp.playerSpawn[0] * coordScale,
+      returning ? ptz+2.9 : bp.playerSpawn[1] * coordScale
     );
     this.playerX = spawnX;
     this.playerZ = spawnZ;
@@ -1272,26 +1333,87 @@ export class DungeonEngine {
     this.updateCamera(1.0);
 
     // Spawn Enemies, Mini-Bosses & Main Boss from procedural room-and-corridor blueprint
-    for (const s of bp.spawns) {
+    for (const [index,s] of bp.spawns.entries()) {
+      if(visit&&!visit.enemies.has(index))continue;
+      const before=this.enemies.length;
       this.spawnEnemyFromSpec(s, coordScale, floorNum);
+      if(this.enemies.length>before){
+        const e=this.enemies[this.enemies.length-1];e.floorSpawnIndex=index;
+        if(visit)e.hp=Math.min(e.maxHp,visit.enemies.get(index)!);
+      }
     }
     this.totalFloorEnemies = this.enemies.length;
+    if(visit)this.restoreFloorVisit(visit);
 
     const zoneName = this.customMapConfig
       ? this.customMapConfig.name
       : ZONE_NAMES[plan-1];
-    this.showBanner(this.inCellar ? 'Погреб · Осмотрите дальнюю стену' : this.inCatacombs ? `Этаж ${floorNum-1}/2 · ${zoneName}` : `Этаж ${floorNum}/3 · ${zoneName}`, 3.0);
+    this.showBanner(this.inCellar ? (this.cellarWallRevealed?'Погреб · Проход в катакомбы открыт':'Погреб · Осмотрите дальнюю стену') : this.inCatacombs ? `Этаж ${floorNum-1}/2 · ${zoneName}` : `Этаж ${floorNum}/3 · ${zoneName}`, 3.0);
   }
 
-  private addPartitionWall(w: WallRectSpec, withBuiltinDetails = true): void {
+  private chooseEntryStairs(bp:ReturnType<typeof getFloorBlueprint>,scale:number){
+    const [sx,sz]=bp.playerSpawn.map(v=>v*scale);
+    for(const distance of [3.7,4.5,3.2,5.4])for(const [dx,dz] of [[0,1],[1,0],[-1,0],[0,-1]]){
+      const x=sx+dx*distance,z=sz+dz*distance;
+      if(this.isPointInsideWall(x,z,1.65))continue;
+      if(this.obstacles.some(o=>Math.hypot(o.x-x,o.z-z)<o.radius+1.6))continue;
+      if(this.barrels.some(o=>Math.hypot(o.x-x,o.z-z)<o.radius+1.6))continue;
+      if(bp.walkableRects.length&&!bp.walkableRects.some(r=>x/scale>=r.x1&&x/scale<=r.x2&&z/scale>=r.z1&&z/scale<=r.z2))continue;
+      return {x,z,yaw:Math.atan2(-dx,-dz)};
+    }
+    const [x,z]=this.findSafeSpawnPosition(sx,sz+3.5);
+    return {x,z,yaw:Math.atan2(sx-x,sz-z)};
+  }
+
+  private addCellarRubble(){
+    for(const [x,z,scale] of [[-.95,-9.6,.55],[1.05,-9.65,.48],[-.55,-9.45,.3]]){
+      const rubble=buildRubbleProp(this.textures,Math.round((x+2)*101));
+      rubble.position.set(x,0,z);rubble.scale.setScalar(scale);this.levelGroup.add(rubble);
+    }
+  }
+
+  private entryAction(){
+    if(!this.floor||!this.entryPos||Math.hypot(this.playerX-this.entryPos.x,this.playerZ-this.entryPos.z)>=3.9)return null;
+    return this.floor===1?(this.inCellar?'Подняться в деревню':'Выйти из склепа'):(this.inCatacombs&&this.floor===2?'Вернуться в погреб':'Вернуться на предыдущий этаж');
+  }
+
+  private goBackFloor(){
+    if(!this.entryAction()||this.isDead||this.isPaused)return;
+    this.saveFloorVisit();
+    if(this.loadedCustomMap)this.clearCustomMap();
+    this.loadFloor(this.floor-1,true);
+    this.pushHudSnapshot();
+  }
+
+  private revealCellarWall(){
+    if(!this.inCellar||this.cellarWallRevealed)return;
+    this.cellarWallRevealed=true;this.portalOpen=true;
+    if(this.cellarLooseWall)this.cellarLooseWall.visible=false;
+    this.addCellarRubble();
+    this.spawnParticles(this.portalPos.x,1.15,this.portalPos.z-1.6,0x948779,28,4);
+    soundEngine.playHit(false);
+    this.showBanner('Кладка осыпалась · За стеной проход в катакомбы',3.3);
+    this.pushHudSnapshot();
+  }
+
+  private addPartitionWall(w: WallRectSpec, withBuiltinDetails = true,height=2.4,baseY=0,cap=true): THREE.Group {
     const { group, flameMeshes, torchLocalPositions } = buildPartitionWall(
       w.w,
       w.d,
       this.textures.wallColor,
       this.textures.wallBump,
-      withBuiltinDetails
+      withBuiltinDetails,height,cap
     );
-    group.position.set(w.x, 0, w.z);
+    group.position.set(w.x,baseY,w.z);
+    if(this.inCellar){
+      const mesh=group.children[0] as THREE.Mesh;
+      const geo=mesh.geometry,uv=geo.attributes.uv,n=geo.attributes.normal,p=geo.attributes.position;
+      for(let i=0;i<uv.count;i++){
+        const wx=p.getX(i)+w.x,wy=p.getY(i)+height/2+baseY,wz=p.getZ(i)+w.z;
+        uv.setXY(i,Math.abs(n.getX(i))>.5?wz/3.2:wx/3.2,Math.abs(n.getY(i))>.5?wz/3.2:wy/3.2);
+      }
+      uv.needsUpdate=true;
+    }
     this.proceduralGroup.add(group);
     this.flameMeshes.push(...flameMeshes);
     const flameSet = new Set<THREE.Object3D>(flameMeshes);
@@ -1327,6 +1449,7 @@ export class DungeonEngine {
       d: w.d / DUNGEON_HALF,
       kind: 'wall',
     });
+    return group;
   }
 
   private addArchway(a: ArchwaySpec): void {
@@ -2697,8 +2820,7 @@ export class DungeonEngine {
     if(!this.floor&&this.bellStage===storyCompleteStage&&Math.hypot(this.playerX-cellar.x,this.playerZ-cellar.z)<3.35)
       return 'Спуститься в погреб';
     if(this.inCellar){
-      if(Math.hypot(this.playerX-cellarExit.x,this.playerZ-cellarExit.z)<3.15)return 'Подняться в деревню';
-      if(Math.hypot(this.playerX-this.portalPos.x,this.playerZ-this.portalPos.z)<3.6)return 'Отодвинуть шатающуюся стену';
+      if(Math.hypot(this.playerX-this.portalPos.x,this.playerZ-this.portalPos.z)<3.45)return this.cellarWallRevealed?'Войти в катакомбы':'Осмотреть трещины в стене';
     }
     return null;
   }
@@ -2710,8 +2832,16 @@ export class DungeonEngine {
   }
 
   public clickClue(x:number,y:number){
+    if(this.isDead||this.isPaused)return false;
+    if(this.inCellar&&this.cellarAction()){
+      const rect=this.renderer.domElement.getBoundingClientRect();
+      const p=new THREE.Vector3(this.portalPos.x,1.3,-10).project(this.camera);
+      if(Math.hypot(x-rect.left-(1+p.x)*rect.width/2,y-rect.top-(1-p.y)*rect.height/2)<Math.max(36,rect.height*.12)){
+        this.pickupNearestLoot();return true;
+      }
+    }
     const site=this.nearbyClue();
-    if(!site||this.isDead||this.isPaused)return false;
+    if(!site)return false;
     const rect=this.renderer.domElement.getBoundingClientRect();
     const point=new THREE.Vector3(site.x,[1.15,1,2.4,.28][this.bellStage],site.z);
     const mark=this.forest!.hamlet.mark.position.clone();
@@ -2803,11 +2933,12 @@ export class DungeonEngine {
 
   public pickupNearestLoot(): Resident | undefined {
     if (this.isPaused || this.isDead) return;
+    if(this.entryAction()){this.goBackFloor();return;}
     if(this.nearbyClue()){this.readClue();return;}
     const action=this.cellarAction();
     if(action){
       if(!this.floor){this.route=cellarRoute;this.loadFloor(1);}
-      else if(action==='Подняться в деревню')this.loadFloor(0,true);
+      else if(!this.cellarWallRevealed)this.revealCellarWall();
       else this.descendNextFloor();
       this.pushHudSnapshot();
       return;
@@ -2938,14 +3069,17 @@ export class DungeonEngine {
     if (!this.portalOpen || this.isDead || this.isPaused ||
       Math.hypot(this.portalPos.x-this.playerX,this.portalPos.z-this.playerZ)>=4.6) return;
     soundEngine.playLevelUp();
-    this.hp = Math.min(this.getMaxHp(), this.hp + Math.round(this.getMaxHp() * 0.35));
-    this.mana = this.getMaxMana();
+    if(!this.floorVisits.has(this.visitKey(this.floor+1))){
+      this.hp = Math.min(this.getMaxHp(), this.hp + Math.round(this.getMaxHp() * 0.35));
+      this.mana = this.getMaxMana();
+    }
     if (this.floor === this.route.plans.length) {
+      for(const f of this.route.plans.keys())this.floorVisits.delete(this.visitKey(f+1));
       if(this.inCatacombs)this.catacombsCleared=true;
       else if(!this.loadedCustomMap && this.expedition==='active')this.expedition='return';
       if (this.loadedCustomMap) this.clearCustomMap();
       this.loadFloor(0,true);
-    } else this.loadFloor(this.floor + 1);
+    } else {this.saveFloorVisit();this.loadFloor(this.floor + 1);}
     this.pushHudSnapshot();
   }
 
@@ -3047,7 +3181,7 @@ export class DungeonEngine {
     this.potions = 3;
     this.kills = 0;
     this.huntStart=null;
-    this.bellStage=0;this.storyPage=null;this.catacombsCleared=false;this.route=trails[0];
+    this.bellStage=0;this.storyPage=null;this.catacombsCleared=false;this.cellarWallRevealed=false;this.floorVisits.clear();this.route=trails[0];
     this.expedition='available';
     this.drainBudget=.03;
     this.drainRemainder=0;
@@ -3821,10 +3955,6 @@ export class DungeonEngine {
     this.updateVfx(dt);
     this.updateDrops(dt, elapsed);
     this.updateProps(dt, elapsed);
-    if(this.cellarLooseWall){
-      const close=Math.hypot(this.playerX-this.portalPos.x,this.playerZ-this.portalPos.z)<4.5;
-      this.cellarLooseWall.rotation.y=.095+(close?.022*Math.sin(elapsed*3.4):0);
-    }
     this.updateCamera(dt);
     if(!this.floor)this.forest?.update(elapsed,this.playerX,this.playerZ,this.camera.position,dt);
     this.updatePortalAndFlames(elapsed);
@@ -5021,6 +5151,7 @@ export class DungeonEngine {
         minimap.push({ x: d.x / arenaHalf, z: d.z / arenaHalf, kind: 'loot' });
       }
     }
+    if(this.floor&&this.entryPos)minimap.push({x:this.entryPos.x/arenaHalf,z:this.entryPos.z/arenaHalf,kind:'exit'});
     if (this.portalOpen) {
       minimap.push({
         x: this.portalPos.x / arenaHalf,
@@ -5141,7 +5272,7 @@ export class DungeonEngine {
       bellStage:this.bellStage,storyPage:this.storyPage,catacombsCleared:this.catacombsCleared,inCatacombs:this.inCatacombs,
       expedition:this.expedition,
       canTalk:!!this.nearResident(),
-      forestAction: this.nearbyClue()?.action ?? this.cellarAction() ?? (this.floor || nearbyLoot ? null : this.nearResident()?.role ??
+      forestAction: this.entryAction() ?? this.nearbyClue()?.action ?? this.cellarAction() ?? (this.floor || nearbyLoot ? null : this.nearResident()?.role ??
         (trail ? trail.title+' · '+trail.grade : null) ??
         (Math.hypot(camp.x-this.playerX,camp.z-this.playerZ)<3 ? 'Отдохнуть у костра' : null)),
       nearPortal,

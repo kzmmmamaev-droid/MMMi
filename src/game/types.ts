@@ -397,7 +397,7 @@ export interface FloatingDamageEvent {
 export interface MinimapDot {
   x: number; // -1 to 1 normalized arena coords
   z: number;
-  kind: 'enemy' | 'elite' | 'miniboss' | 'boss' | 'loot' | 'chest' | 'portal' | 'ally';
+  kind: 'enemy' | 'elite' | 'miniboss' | 'boss' | 'loot' | 'chest' | 'portal' | 'exit' | 'ally';
 }
 
 export interface MinimapWall {
