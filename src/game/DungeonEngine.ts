@@ -60,6 +60,7 @@ import {
 } from './mapLoader';
 import { soundEngine } from './sound';
 import { createDungeonTextures,dungeonFloorTileMeters, DungeonTextureSet } from './textures';
+import {DUNGEON_WALL_TILE_METERS} from './masonryTextures';
 import {
   CameraMode,
   CustomMapConfig,
@@ -1060,7 +1061,7 @@ export class DungeonEngine {
       const wallMat = new THREE.MeshStandardMaterial({
         map: this.textures.wallColor,
         bumpMap: this.textures.wallBump,
-        bumpScale: 0.1,
+        bumpScale: 0.045,
         color: 0xffffff,
         roughness: 0.82,
         metalness: 0.08,
@@ -1074,7 +1075,7 @@ export class DungeonEngine {
       ];
       for (const [wx, wz, ww, wd, wh] of outerSpecs) {
         const wallGeo = new THREE.BoxGeometry(ww, wh, wd);
-        scaleBoxUVs(wallGeo, ww, wh, wd, 3.2);
+        scaleBoxUVs(wallGeo, ww, wh, wd, DUNGEON_WALL_TILE_METERS);
         const wall = new THREE.Mesh(wallGeo, wallMat.clone());
         wall.position.set(wx, wh / 2, wz);
         wall.receiveShadow = true;
@@ -1410,7 +1411,7 @@ export class DungeonEngine {
       const geo=mesh.geometry,uv=geo.attributes.uv,n=geo.attributes.normal,p=geo.attributes.position;
       for(let i=0;i<uv.count;i++){
         const wx=p.getX(i)+w.x,wy=p.getY(i)+height/2+baseY,wz=p.getZ(i)+w.z;
-        uv.setXY(i,Math.abs(n.getX(i))>.5?wz/3.2:wx/3.2,Math.abs(n.getY(i))>.5?wz/3.2:wy/3.2);
+        uv.setXY(i,Math.abs(n.getX(i))>.5?wz/DUNGEON_WALL_TILE_METERS:wx/DUNGEON_WALL_TILE_METERS,Math.abs(n.getY(i))>.5?wz/DUNGEON_WALL_TILE_METERS:wy/DUNGEON_WALL_TILE_METERS);
       }
       uv.needsUpdate=true;
     }

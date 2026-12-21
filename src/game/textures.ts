@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import {createCompanionSurfaces,type CompanionSurfaceMaps} from './companionTextures';
+import {dungeonMasonryTheme,loadMasonry,readyMasonry,writeMasonry,type MasonryPixels} from './masonryTextures';
 
 // World-space repeat of each material-matched floor tile. The atlas cells
 // contain different numbers and shapes of individual stones; scale each
 // theme separately rather than stretching one cell across an entire room.
-const FLOOR_TILE_METERS=[2.5,2.8,3.0,2.5,2.25,3.2,2.8,2.2,2.6,2.7] as const;
 export function dungeonFloorTileMeters(plan:number){
-  return FLOOR_TILE_METERS[((plan-1)%10+10)%10];
+  return dungeonMasonryTheme(plan)[2];
 }
 
 export interface DungeonTextureSet {
@@ -1925,248 +1925,25 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
     },
   ]);
 
-  // 10. Per-Floor Seamless Stone Wall & Floor Themes (extracted from 2x5 uploaded sheets)
-  // Bijective material-matched pairs [wallCellIdx, floorCellIdx] for floors 1..10
-  const FLOOR_THEME_PAIRS: readonly [number, number][] = [
-    [0, 0], // 01: Grey chiseled ashlar + worn square stone tiles
-    [1, 9], // 02: Brown stacked slate + warm brown interlocking blocks
-    [2, 2], // 03: Charcoal basalt rubble + dark medieval cobbles
-    [3, 8], // 04: Mossy green-grey stone + mossy square pavers
-    [4, 7], // 05: Warm golden sandstone ashlar + sandstone pavers
-    [5, 1], // 06: Blue-grey speckled granite + dark slate slabs
-    [6, 4], // 07: Cool grey slate + herringbone stone pavers
-    [7, 3], // 08: Pale porous limestone + fractured flagstones
-    [8, 5], // 09: Red volcanic tuff + plum/porphyry polygonal stone
-    [9, 6], // 10: Rounded river cobble + dark charcoal setts
-  ];
-
-  interface BakedSurfaceSet {
-    colorCanvas: HTMLCanvasElement;
-    bumpCanvas: HTMLCanvasElement;
-    roughCanvas?: HTMLCanvasElement;
-  }
-
-  const wallCache = new Map<number, BakedSurfaceSet>();
-  const floorCache = new Map<number, BakedSurfaceSet>();
-  let activeFloorTheme = 1;
-
-  const wallSheetImg = new Image();
-  wallSheetImg.crossOrigin = 'anonymous';
-  const floorSheetImg = new Image();
-  floorSheetImg.crossOrigin = 'anonymous';
-  let wallSheetReady = false;
-  let floorSheetReady = false;
-
-  const smoothstep = (edge0: number, edge1: number, x: number): number => {
-    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-    return t * t * (3 - 2 * t);
+  // Common photo masonry library: existing canvas textures stay bound to
+  // materials while new themes load. Guard against rapid level changes.
+  let disposed=false,themeVersion=0;
+  const applyFloorTheme=(floorNum:number)=>{
+    const version=++themeVersion;
+    const [wallId,floorId]=dungeonMasonryTheme(floorNum);
+    const applyWall=(tile:MasonryPixels|undefined)=>{
+      if(disposed||version!==themeVersion||!tile)return;
+      writeMasonry(wallColor,tile,'color');writeMasonry(wallBump,tile,'bump');
+    };
+    const applyFloor=(tile:MasonryPixels|undefined)=>{
+      if(disposed||version!==themeVersion||!tile)return;
+      writeMasonry(floorColor,tile,'color');writeMasonry(floorBump,tile,'bump');writeMasonry(floorRoughness,tile,'roughness');
+    };
+    const wall=readyMasonry(wallId),floor=readyMasonry(floorId);
+    if(wall)applyWall(wall);else void loadMasonry(wallId).then(applyWall);
+    if(floor)applyFloor(floor);else void loadMasonry(floorId).then(applyFloor);
   };
-
-  const bakeSeamlessCell = (
-    sheet: HTMLImageElement,
-    cellIdx: number,
-    isFloor: boolean
-  ): BakedSurfaceSet => {
-    const tileSize = 512;
-    const cols = 5;
-    const rows = 2;
-    const col = cellIdx % cols;
-    const row = Math.floor(cellIdx / cols) % rows;
-
-    const cellW = sheet.naturalWidth / cols;
-    const cellH = sheet.naturalHeight / rows;
-    const insetX = Math.max(4, Math.floor(cellW * 0.018));
-    const insetY = Math.max(4, Math.floor(cellH * 0.018));
-
-    const srcCanvas = document.createElement('canvas');
-    srcCanvas.width = tileSize;
-    srcCanvas.height = tileSize;
-    const sctx = srcCanvas.getContext('2d')!;
-    sctx.drawImage(
-      sheet,
-      col * cellW + insetX,
-      row * cellH + insetY,
-      cellW - insetX * 2,
-      cellH - insetY * 2,
-      0,
-      0,
-      tileSize,
-      tileSize
-    );
-
-    const raw = sctx.getImageData(0, 0, tileSize, tileSize).data;
-    const passX = new Uint8ClampedArray(raw.length);
-    const half = tileSize >> 1;
-
-    // Pass 1: Horizontal seamless periodic blend across x=0/W boundary
-    for (let y = 0; y < tileSize; y++) {
-      const yOff = y * tileSize;
-      for (let x = 0; x < tileSize; x++) {
-        const i = (yOff + x) * 4;
-        const sx = (x + half) % tileSize;
-        const j = (yOff + sx) * 4;
-
-        const d = Math.abs(x / (tileSize - 1) - 0.5) * 2;
-        const jitter = (hash2d(x * 0.08, y * 0.08) - 0.5) * 0.08;
-        const wShift = smoothstep(0.62, 0.9, d + jitter);
-        const wSrc = 1 - wShift;
-
-        passX[i] = Math.round(raw[i] * wSrc + raw[j] * wShift);
-        passX[i + 1] = Math.round(raw[i + 1] * wSrc + raw[j + 1] * wShift);
-        passX[i + 2] = Math.round(raw[i + 2] * wSrc + raw[j + 2] * wShift);
-        passX[i + 3] = 255;
-      }
-    }
-
-    // Pass 2: Vertical seamless periodic blend across y=0/H boundary
-    const finalRgba = new Uint8ClampedArray(raw.length);
-    let lumSum = 0;
-    let lumMin = 1;
-    let lumMax = 0;
-    const lums = new Float32Array(tileSize * tileSize);
-
-    for (let y = 0; y < tileSize; y++) {
-      const sy = (y + half) % tileSize;
-      for (let x = 0; x < tileSize; x++) {
-        const p = y * tileSize + x;
-        const i = p * 4;
-        const j = (sy * tileSize + x) * 4;
-
-        const d = Math.abs(y / (tileSize - 1) - 0.5) * 2;
-        const jitter = (hash2d(y * 0.08 + 17.3, x * 0.08 + 5.1) - 0.5) * 0.08;
-        const wShift = smoothstep(0.62, 0.9, d + jitter);
-        const wSrc = 1 - wShift;
-
-        const r = Math.round(passX[i] * wSrc + passX[j] * wShift);
-        const g = Math.round(passX[i + 1] * wSrc + passX[j + 1] * wShift);
-        const b = Math.round(passX[i + 2] * wSrc + passX[j + 2] * wShift);
-
-        finalRgba[i] = r;
-        finalRgba[i + 1] = g;
-        finalRgba[i + 2] = b;
-        finalRgba[i + 3] = 255;
-
-        const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-        lums[p] = lum;
-        lumSum += lum;
-        if (lum < lumMin) lumMin = lum;
-        if (lum > lumMax) lumMax = lum;
-      }
-    }
-
-    const avgLum = lumSum / (tileSize * tileSize);
-    const minTarget = isFloor ? 0.24 : 0.28;
-    const maxTarget = isFloor ? 0.36 : 0.44;
-    const desiredLum = THREE.MathUtils.clamp(avgLum, minTarget, maxTarget);
-    const lumScale = THREE.MathUtils.clamp(desiredLum / Math.max(0.08, avgLum), 0.65, 1.48);
-
-    const colorCanvas = document.createElement('canvas');
-    colorCanvas.width = tileSize;
-    colorCanvas.height = tileSize;
-    const cctx = colorCanvas.getContext('2d')!;
-    const colorImg = cctx.createImageData(tileSize, tileSize);
-
-    const bumpCanvas = document.createElement('canvas');
-    bumpCanvas.width = tileSize;
-    bumpCanvas.height = tileSize;
-    const bctx = bumpCanvas.getContext('2d')!;
-    const bumpImg = bctx.createImageData(tileSize, tileSize);
-
-    let roughCanvas: HTMLCanvasElement | undefined;
-    let rctx2: CanvasRenderingContext2D | undefined;
-    let roughImg: ImageData | undefined;
-    if (isFloor) {
-      roughCanvas = document.createElement('canvas');
-      roughCanvas.width = tileSize;
-      roughCanvas.height = tileSize;
-      rctx2 = roughCanvas.getContext('2d')!;
-      roughImg = rctx2.createImageData(tileSize, tileSize);
-    }
-
-    const lumSpan = Math.max(0.14, lumMax - lumMin);
-    for (let p = 0; p < tileSize * tileSize; p++) {
-      const i = p * 4;
-      colorImg.data[i] = Math.min(255, Math.round(finalRgba[i] * lumScale));
-      colorImg.data[i + 1] = Math.min(255, Math.round(finalRgba[i + 1] * lumScale));
-      colorImg.data[i + 2] = Math.min(255, Math.round(finalRgba[i + 2] * lumScale));
-      colorImg.data[i + 3] = 255;
-
-      // Normalized relative height for crisp bump & roughness maps
-      const normH = THREE.MathUtils.clamp((lums[p] - lumMin) / lumSpan, 0, 1);
-      const bumpVal = Math.round(28 + Math.pow(normH, 0.85) * 212);
-      bumpImg.data[i] = bumpVal;
-      bumpImg.data[i + 1] = bumpVal;
-      bumpImg.data[i + 2] = bumpVal;
-      bumpImg.data[i + 3] = 255;
-
-      if (roughImg) {
-        // Recessed mortar joints = rough (240), raised stone crowns = smoother (135)
-        const roughVal = Math.round(240 - normH * 105);
-        roughImg.data[i] = roughVal;
-        roughImg.data[i + 1] = roughVal;
-        roughImg.data[i + 2] = roughVal;
-        roughImg.data[i + 3] = 255;
-      }
-    }
-
-    cctx.putImageData(colorImg, 0, 0);
-    bctx.putImageData(bumpImg, 0, 0);
-    if (rctx2 && roughImg) {
-      rctx2.putImageData(roughImg, 0, 0);
-    }
-
-    return { colorCanvas, bumpCanvas, roughCanvas };
-  };
-
-  const applyFloorTheme = (floorNum: number): void => {
-    activeFloorTheme = floorNum;
-    const themeIdx = ((floorNum - 1) % FLOOR_THEME_PAIRS.length + FLOOR_THEME_PAIRS.length) % FLOOR_THEME_PAIRS.length;
-    const [wallCellIdx, floorCellIdx] = FLOOR_THEME_PAIRS[themeIdx];
-
-    if (wallSheetReady) {
-      let bakedWall = wallCache.get(wallCellIdx);
-      if (!bakedWall) {
-        bakedWall = bakeSeamlessCell(wallSheetImg, wallCellIdx, false);
-        wallCache.set(wallCellIdx, bakedWall);
-      }
-      wctx.clearRect(0, 0, 512, 512);
-      wctx.drawImage(bakedWall.colorCanvas, 0, 0);
-      wbctx.clearRect(0, 0, 512, 512);
-      wbctx.drawImage(bakedWall.bumpCanvas, 0, 0);
-      wallColor.needsUpdate = true;
-      wallBump.needsUpdate = true;
-    }
-
-    if (floorSheetReady) {
-      let bakedFloor = floorCache.get(floorCellIdx);
-      if (!bakedFloor) {
-        bakedFloor = bakeSeamlessCell(floorSheetImg, floorCellIdx, true);
-        floorCache.set(floorCellIdx, bakedFloor);
-      }
-      fctx.clearRect(0, 0, size, size);
-      fctx.drawImage(bakedFloor.colorCanvas, 0, 0);
-      fbctx.clearRect(0, 0, size, size);
-      fbctx.drawImage(bakedFloor.bumpCanvas, 0, 0);
-      if (bakedFloor.roughCanvas) {
-        rctx.clearRect(0, 0, size, size);
-        rctx.drawImage(bakedFloor.roughCanvas, 0, 0);
-        floorRoughness.needsUpdate = true;
-      }
-      floorColor.needsUpdate = true;
-      floorBump.needsUpdate = true;
-    }
-  };
-
-  wallSheetImg.onload = () => {
-    wallSheetReady = true;
-    applyFloorTheme(activeFloorTheme);
-  };
-  floorSheetImg.onload = () => {
-    floorSheetReady = true;
-    applyFloorTheme(activeFloorTheme);
-  };
-  wallSheetImg.src = './assets/aistudio/0550f29f-37dc-4ed1-89ab-958bd73647ca_b1c5abcb.jpg';
-  floorSheetImg.src = './assets/aistudio/6c0f5f32-1dde-4f7c-bda5-1d71e31b4da7_380e4e99.jpg';
+  applyFloorTheme(1);
 
   // 8b. 15 Corner Aging RGBA Textures (5 cobwebs, 5 moss/ivy/ferns, 5 overgrowth/flora) extracted from uploaded strips
   const buildFallbackCornerRGBA = (
@@ -2456,8 +2233,7 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
     tongueFleshColor,
     applyFloorTheme,
     dispose: () => {
-      wallCache.clear();
-      floorCache.clear();
+      disposed=true;
       for (const t of shared) {
         t.dispose();
       }

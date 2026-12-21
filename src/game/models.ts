@@ -10,6 +10,7 @@ import {
   getFinishMaps,
 } from './equipmentVisuals';
 import { DungeonTextureSet } from './textures';
+import {DUNGEON_WALL_TILE_METERS} from './masonryTextures';
 import { EquippedGear, HeroClassId, ItemRarity, LootItem } from './types';
 import { buildShieldVisual } from './shieldVisuals';
 import { buildWarriorTurnaroundModel } from './warriorModel';
@@ -1793,7 +1794,7 @@ export function scaleBoxUVs(
   width: number,
   height: number,
   depth: number,
-  tileMeters = 3.2
+  tileMeters = DUNGEON_WALL_TILE_METERS
 ): void {
   const uv = geo.attributes.uv;
   const norm = geo.attributes.normal;
@@ -1968,7 +1969,7 @@ export function buildPartitionWall(
   const stoneMat = new THREE.MeshStandardMaterial({
     map: wallTexture,
     bumpMap: wallBump ?? null,
-    bumpScale: 0.11,
+    bumpScale: 0.045,
     color: 0xffffff,
     roughness: 0.82,
     metalness: 0.08,
@@ -1982,7 +1983,7 @@ export function buildPartitionWall(
 
   // Low-profile gothic ruin wall (2.4m tall) so camera never loses sight of the hero behind it
   const bodyGeo = new THREE.BoxGeometry(width, wallHeight, depth);
-  scaleBoxUVs(bodyGeo, width, wallHeight, depth, 3.2);
+  scaleBoxUVs(bodyGeo, width, wallHeight, depth, DUNGEON_WALL_TILE_METERS);
   const body = new THREE.Mesh(bodyGeo, stoneMat);
   body.position.y = wallHeight / 2;
   body.castShadow = true;

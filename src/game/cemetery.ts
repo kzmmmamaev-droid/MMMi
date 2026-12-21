@@ -1,8 +1,9 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {graveyard} from './camp';
+import {createMasonrySurface} from './masonryTextures';
 
-type Kind='stone'|'moss'|'iron'|'earth';
+type Kind='stone'|'masonry'|'paving'|'moss'|'iron'|'earth';
 type Wall=(x:number,z:number,w:number,d:number)=>void;
 const M=T.MathUtils;
 export const graveyardGateWidth=4.2;
@@ -16,24 +17,10 @@ export const graves:readonly {x:number,z:number,style:number,scale:number,yaw:nu
       style:i%7,scale:.82+.28*(.5+.5*Math.sin(i*2.7)),yaw:.09*Math.sin(i*4.9)};
   });
 
-function stoneTexture(){
-  const n=256,data=new Uint8Array(n*n*4);
-  const hash=(x:number,y:number)=>{const a=Math.sin(x*127.1+y*311.7)*43758.5453;return a-Math.floor(a);};
-  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-    const mottled=Math.sin(x*.075+y*.05)*Math.cos(y*.11)*15+Math.sin(y*.043)*9;
-    const pit=(hash(x,y)-.5)*35+(hash(x>>2,y>>2)-.5)*18;
-    const v=167+mottled+pit,i=(y*n+x)*4;
-    data.set([v+5,v+2,v-5,255],i);
-  }
-  const tex=new T.DataTexture(data,n,n);tex.colorSpace=T.SRGBColorSpace;
-  tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.generateMipmaps=true;
-  tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;tex.needsUpdate=true;
-  return tex;
-}
-
 export function buildCemetery(parent:T.Group,height:(x:number,z:number)=>number,wall:Wall,shade:(x:number,z:number,r:number)=>void,occlude:(meshes:T.Mesh[])=>void){
   const root=new T.Group();root.name='Ravenwood churchyard';parent.add(root);
-  const tex=stoneTexture(),materials:T.Material[]=[];
+  const stone=createMasonrySurface('carvedStone'),masonry=createMasonrySurface('mossWall'),paving=createMasonrySurface('mossPaving');
+  const photos={stone,masonry,paving} as const,materials:T.Material[]=[];
   let batches=new Map<Kind,T.BufferGeometry[]>();
   const gray=0x9a968b,light=0xb1aba0,dark=0x77766f,moss=0x586044,iron=0x302f2b;
   function paint(geo:T.BufferGeometry,kind:Kind,color:number,x:number,y:number,z:number,yaw=0,roll=0,pitch=0){
@@ -41,11 +28,14 @@ export function buildCemetery(parent:T.Group,height:(x:number,z:number)=>number,
     geo.rotateX(pitch).rotateZ(roll).rotateY(yaw).translate(x,y+height(x,z),z);
     const p=geo.attributes.position,n=geo.attributes.normal,uv=geo.attributes.uv;
     const col=new Float32Array(p.count*3),c=new T.Color(color);
+    const textured=kind==='stone'||kind==='masonry'||kind==='paving';
+    if(textured)c.lerp(new T.Color(0xffffff),.63);
+    const scale=kind==='masonry'?1.9:kind==='paving'?2.0:.87;
     for(let i=0;i<p.count;i++){
       const wx=p.getX(i),wy=p.getY(i),wz=p.getZ(i);
-      if(Math.abs(n.getY(i))>.65)uv.setXY(i,wx/.87,wz/.87);
-      else if(Math.abs(n.getX(i))>Math.abs(n.getZ(i)))uv.setXY(i,wz/.87,wy/.87);
-      else uv.setXY(i,wx/.87,wy/.87);
+      if(Math.abs(n.getY(i))>.65)uv.setXY(i,wx/scale,wz/scale);
+      else if(Math.abs(n.getX(i))>Math.abs(n.getZ(i)))uv.setXY(i,wz/scale,wy/scale);
+      else uv.setXY(i,wx/scale,wy/scale);
       const tint=.90+.11*Math.sin(wx*.84+wz*.29)+.025*Math.cos(wy*4+wz);
       col[i*3]=c.r*tint;col[i*3+1]=c.g*tint;col[i*3+2]=c.b*tint;
     }
@@ -63,22 +53,23 @@ export function buildCemetery(parent:T.Group,height:(x:number,z:number)=>number,
     const meshes:T.Mesh[]=[];
     for(const [kind,list] of batches){
       const geo=mergeGeometries(list);list.forEach(g=>g.dispose());
-      const material=new T.MeshStandardMaterial({map:kind==='iron'?null:tex,vertexColors:true,roughness:kind==='iron'?.78:.97,metalness:kind==='iron'?.38:0});
+      const photo=kind==='stone'||kind==='masonry'||kind==='paving'?photos[kind]:null;
+      const material=new T.MeshStandardMaterial({map:photo?.map??null,bumpMap:photo?.bumpMap??null,bumpScale:.025,vertexColors:true,roughness:kind==='iron'?.78:.97,metalness:kind==='iron'?.38:0});
       materials.push(material);
-      const mesh=new T.Mesh(geo,material);mesh.castShadow=kind!=='earth'&&kind!=='moss';mesh.receiveShadow=true;root.add(mesh);meshes.push(mesh);
+      const mesh=new T.Mesh(geo,material);mesh.castShadow=kind!=='earth'&&kind!=='moss'&&kind!=='paving';mesh.receiveShadow=true;root.add(mesh);meshes.push(mesh);
     }
     batches=new Map();
     if(fade&&meshes.length)occlude(meshes);
   }
 
   const {x:cx,z:cz,halfWidth:hw,halfDepth:hd}=graveyard;
-  // Gravel central aisle, branching off the village footpath at the only gate.
-  box('earth',0x93806a,cx,.025,cz,3.55,.05,hd*2-.5);
-  box('earth',0x8c7d68,cx,.024,cz,hw*2-.5,.04,1.52);
+  // Worn paving along the central aisle, branching off the village footpath.
+  box('paving',0x93806a,cx,.025,cz,3.55,.05,hd*2-.5);
+  box('paving',0x8c7d68,cx,.024,cz,hw*2-.5,.04,1.52);
   flush(false);
   function boundary(ax:number,az:number,bx:number,bz:number){
     const len=Math.hypot(bx-ax,bz-az),yaw=Math.atan2(-(bz-az),bx-ax),mx=(ax+bx)/2,mz=(az+bz)/2;
-    box('stone',dark,mx,.26,mz,len,.52,.62,yaw);
+    box('masonry',dark,mx,.26,mz,len,.52,.62,yaw);
     box('stone',gray,mx,.58,mz,len,.15,.74,yaw);
     const count=Math.ceil(len/.60);
     for(let i=0;i<=count;i++){
@@ -86,7 +77,7 @@ export function buildCemetery(parent:T.Group,height:(x:number,z:number)=>number,
       box('iron',iron,x,1.10,z,.073,1.02,.073);
       paint(new T.ConeGeometry(.087,.25,4),'iron',iron,x,1.71,z,Math.PI/4);
       if(i%6===0){
-        box('stone',gray,x,.70,z,.56,1.40,.56);
+        box('masonry',gray,x,.70,z,.56,1.40,.56);
         box('stone',light,x,1.44,z,.70,.18,.70);
         paint(new T.ConeGeometry(.43,.23,4),'stone',dark,x,1.64,z,Math.PI/4);
       }
@@ -103,7 +94,7 @@ export function buildCemetery(parent:T.Group,height:(x:number,z:number)=>number,
   // Tall masonry gate pillars and wrought iron arch overhead.
   for(const s of [-1,1]){
     const x=cx+s*(graveyardGateWidth/2);
-    box('stone',dark,x,1.12,cz+hd,.87,2.25,.84);
+    box('masonry',dark,x,1.12,cz+hd,.87,2.25,.84);
     box('stone',light,x,2.28,cz+hd,1.03,.22,1.02);
     paint(new T.ConeGeometry(.57,.38,4),'stone',gray,x,2.54,cz+hd,Math.PI/4);
     wall(x,cz+hd,.87,.84);
@@ -201,5 +192,5 @@ export function buildCemetery(parent:T.Group,height:(x:number,z:number)=>number,
   box('stone',dark,sx,1.57,sz+.48,.35,.47,.12);
   wall(sx,sz,2.15,1.72);shade(sx,sz,2);
   flush();
-  return {root,dispose(){tex.dispose();materials.forEach(m=>m.dispose());root.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});root.removeFromParent();}};
+  return {root,dispose(){Object.values(photos).forEach(photo=>photo.dispose());materials.forEach(m=>m.dispose());root.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});root.removeFromParent();}};
 }

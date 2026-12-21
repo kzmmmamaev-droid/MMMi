@@ -4,6 +4,7 @@ import * as T from 'three';
 import {buildVillage} from './village';
 import {buildNpc} from './npcModels';
 import {createSightlineOcclusion} from './occlusion';
+import {createMasonrySurface,DUNGEON_WALL_TILE_METERS} from './masonryTextures';
 import {highRoad,branch,bellPath,terrainSize,village,villageRadius,villageRoads,belfry,templeClearingRadius,camp,forestRadius,residents,trails,graveyard} from './camp';
 const tau = Math.PI * 2;
 const V = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
@@ -86,21 +87,10 @@ export function createForest() {
     return geo;
   }
   const stone=rockShape(0),boulder=rockShape(1);
-  const grain=canvas(256,256);
-  const pixelsStone=grain.createImageData(256,256);
   let seedStone=831;
   const noise=()=> (seedStone=(Math.imul(seedStone,1664525)+1013904223)>>>0)/4294967296;
-  for(let i=0;i<65536;i++){
-    const x=(i%256)*tau/256,y=(i>>8)*tau/256;
-    const vein=x*3+y*2+.72*Math.sin(x*5-y*3)+.33*Math.cos(y*11);
-    const value=169+22*Math.cos(x*3+y)+17*Math.sin(vein*4)+13*Math.cos(x*27+y*13)
-      +63*noise()+32*Math.pow(Math.max(0,Math.sin(vein)),28);
-    pixelsStone.data.set([value,value,value-5,255],i*4);
-  }
-  grain.putImageData(pixelsStone,0,0);
-  const mineral=texture(grain);
-  mineral.wrapS=mineral.wrapT=T.RepeatWrapping;
-  const granite=new T.MeshStandardMaterial({map:mineral,roughness:.92});
+  const mineral=createMasonrySurface('carvedStone');
+  const granite=new T.MeshStandardMaterial({map:mineral.map,bumpMap:mineral.bumpMap,bumpScale:.035,roughness:.92});
   let gate:{x:number,z:number,scale:number}|null=null;
   const gableProfile=new T.Shape();
   gableProfile.moveTo(-.5,0);gableProfile.lineTo(.5,0);gableProfile.lineTo(0,1);gableProfile.closePath();
@@ -375,7 +365,9 @@ export function createForest() {
     const mesh=new T.InstancedMesh(geo,(geo===stone||geo===boulder||geo===masonry||geo===gable||geo===spandrel)?(gateKey?granite.clone():granite):light?new T.MeshBasicMaterial():new T.MeshStandardMaterial({roughness:1}),items.length);
     items.forEach(([mat,c],i)=>{
 
-      mesh.setMatrixAt(i,mat);mesh.setColorAt(i,c);
+      mesh.setMatrixAt(i,mat);
+      const photoStone=geo===stone||geo===boulder||geo===masonry||geo===gable||geo===spandrel;
+      mesh.setColorAt(i,photoStone?c.clone().lerp(new T.Color(0xffffff),.56):c);
     });
     mesh.castShadow=geo!==shapes.grass&&!light;mesh.receiveShadow=true;mesh.computeBoundingSphere();patches.push(mesh);(vendor?vendors:root).add(mesh);
     if(gateKey&&!light){if(!gateGroups.has(gateKey))gateGroups.set(gateKey,[]);gateGroups.get(gateKey)!.push(mesh);}
@@ -451,9 +443,13 @@ export function makeStairs(final:boolean, map:T.Texture) {
   const edge=new T.MeshStandardMaterial({color:0x998e81,map});
   const lamp=new T.MeshBasicMaterial({color:0x776259});
   const gate=new T.Group();
-  const cube=new T.BoxGeometry();
   function block(x:number,y:number,z:number,w:number,h:number,d:number,material:T.Material,parent=group){
-    const part=new T.Mesh(cube,material);part.position.set(x,y,z);part.scale.set(w,h,d);
+    const geo=new T.BoxGeometry(w,h,d),uv=geo.attributes.uv,n=geo.attributes.normal;
+    for(let i=0;i<uv.count;i++){
+      const nx=Math.abs(n.getX(i)),ny=Math.abs(n.getY(i));
+      uv.setXY(i,uv.getX(i)*(nx>.5?d:w)/DUNGEON_WALL_TILE_METERS,uv.getY(i)*(ny>.5?d:h)/DUNGEON_WALL_TILE_METERS);
+    }
+    const part=new T.Mesh(geo,material);part.position.set(x,y,z);
     part.receiveShadow=true;parent.add(part);
   }
   for(let i=0;i<9;i++){

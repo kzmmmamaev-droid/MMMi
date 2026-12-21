@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { belfry, templeScale, templeHalfWidth, templeHalfDepth } from './camp';
+import {createMasonrySurface,TEMPLE_STONE_TILE_METERS} from './masonryTextures';
 
 // The imported model has no UVs. Project in model metres after applying the
 // exporter transforms, so adjacent faces share the same masonry courses.
@@ -112,9 +113,9 @@ function facadeWeather(x:number,y:number,z:number){
 
 export function textureTemple(model:T.Object3D) {
   const root=new T.Group();
-  const stone=surfaceTiles(false), tiles=surfaceTiles(true), timber=timberSurface();
+  const stoneSurface=createMasonrySurface('darkAshlar',surfaceTiles(false)), stone={map:stoneSurface.map,bumpMap:stoneSurface.bumpMap}, tiles=surfaceTiles(true), timber=timberSurface();
   const materials=[
-    new T.MeshStandardMaterial({...stone,roughness:.96,bumpScale:.018,vertexColors:true,side:T.DoubleSide}),
+    new T.MeshStandardMaterial({...stone,roughness:.96,bumpScale:.028,vertexColors:true,side:T.DoubleSide}),
     new T.MeshStandardMaterial({...tiles,roughness:.87,bumpScale:.013,vertexColors:true,side:T.DoubleSide}),
     new T.MeshStandardMaterial({color:0x89613a,metalness:.65,roughness:.52}),
     new T.MeshStandardMaterial({...timber,roughness:.96,bumpScale:.035}),
@@ -159,8 +160,8 @@ export function textureTemple(model:T.Object3D) {
       }
       for(let j=i;j<i+3;j++){
         q.fromBufferAttribute(p,j);
-        uv[j*2]=q.dot(u)*templeScale/(isPost?.86:isRoof?7.2:10.7);
-        uv[j*2+1]=q.dot(v)*templeScale/(isPost?4.1:isRoof?6.7:10.4);
+        uv[j*2]=q.dot(u)*templeScale/(isPost?.86:isRoof?7.2:TEMPLE_STONE_TILE_METERS);
+        uv[j*2+1]=q.dot(v)*templeScale/(isPost?4.1:isRoof?6.7:TEMPLE_STONE_TILE_METERS);
         const weather=mat<2?facadeWeather(q.x,q.y,q.z):1;
         colors[j*3]=weather;colors[j*3+1]=weather*.99;colors[j*3+2]=weather*.97;
       }
@@ -180,7 +181,8 @@ export function textureTemple(model:T.Object3D) {
     disposeDecoration?.();
     root.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.dispose());}});
     materials.forEach(m=>m.dispose());
-    [stone.map,stone.bumpMap,tiles.map,tiles.bumpMap,timber.map,timber.bumpMap].forEach(t=>t.dispose());
+    stoneSurface.dispose();
+    [tiles.map,tiles.bumpMap,timber.map,timber.bumpMap].forEach(t=>t.dispose());
   }};
 }
 

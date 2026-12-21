@@ -7,6 +7,7 @@ import {buildNpc} from './npcModels';
 import {makeHouseKit} from './houses';
 import {buildCemetery} from './cemetery';
 import {createSightlineOcclusion} from './occlusion';
+import {createMasonrySurface} from './masonryTextures';
 
 export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,shade:(x:number,z:number,r:number)=>void,vendors:T.Group){
   const walls:{minX:number,maxX:number,minZ:number,maxZ:number}[]=[];
@@ -14,7 +15,8 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   root.add(district);
   const wood=0x513627,oak=0x865937,stone=0x68636a,iron=0x252326,brass=0xc78943;
   const occlusion=createSightlineOcclusion();
-  // Reuse a single procedural grain tile at the scale of wood and masonry.
+  // Grain remains for small non-stone props; masonry uses the artist's photos.
+  const stonePhoto=createMasonrySurface('roughGray'),solidStone=createMasonrySurface('carvedStone');
   const grain=new Uint8Array(128*128*4);
   for(let i=0;i<grain.length;i+=4){
     const l=183+Math.random()*65+8*Math.sin(i*.012);
@@ -28,10 +30,17 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   let pieces=fixed;
   function paint(g:T.BufferGeometry,c:number,x:number,y:number,z:number,angle=0,spin=0){
     g.rotateZ(angle).rotateY(spin).translate(x,y,z);
+    const photo=c===stone||c===0x898581?'masonry':null;
     const rgb=new T.Color(c),colors=new Float32Array(g.attributes.position.count*3);
+    if(photo)rgb.lerp(new T.Color(0xffffff),.70);
+    g.userData.photo=photo;
     for(let i=0;i<colors.length;i+=3)rgb.toArray(colors,i);
-    const pos=g.attributes.position,uv=g.attributes.uv;
-    for(let i=0;i<pos.count;i++)uv.setXY(i,(pos.getX(i)+pos.getZ(i)*.78)*.24,(pos.getY(i)+pos.getZ(i)*.44)*.48);
+    const pos=g.attributes.position,uv=g.attributes.uv,n=g.attributes.normal;
+    for(let i=0;i<pos.count;i++){
+      if(photo){const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+        uv.setXY(i,(Math.abs(n.getX(i))>.5?z:x)/1.9,(Math.abs(n.getY(i))>.5?z:y)/1.9);
+      }else uv.setXY(i,(pos.getX(i)+pos.getZ(i)*.78)*.24,(pos.getY(i)+pos.getZ(i)*.44)*.48);
+    }
     g.setAttribute('color',new T.BufferAttribute(colors,3));
     pieces.push(g);
   }
@@ -41,10 +50,10 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   function drum(c:number,x:number,y:number,z:number,top:number,base:number,h:number){
     paint(new T.CylinderGeometry(top,base,h,12),c,x,y,z);
   }
-  function join(list:T.BufferGeometry[],parent:T.Group){
+  function join(list:T.BufferGeometry[],parent:T.Group,photo?:ReturnType<typeof createMasonrySurface>){
     const geometry=mergeGeometries(list);
     list.forEach(g=>g.dispose());
-    const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({vertexColors:true,map:grainMap,roughness:.86}));
+    const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({vertexColors:true,map:photo?.map??grainMap,bumpMap:photo?.bumpMap??null,bumpScale:.035,roughness:.86}));
     mesh.receiveShadow=true;parent.add(mesh);return mesh;
   }
   function wall(x:number,z:number,w:number,d:number){
@@ -53,8 +62,11 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   const homes=makeHouseKit(district,wall,shade,occlusion.add);
   function finishProps(fade=true){
     if(!fixed.length)return;
-    const mesh=join(fixed.splice(0),district);mesh.castShadow=true;
-    if(fade)occlusion.add([mesh]);
+    const all=fixed.splice(0);
+    for(const [list,photo] of [[all.filter(g=>!g.userData.photo),undefined],[all.filter(g=>g.userData.photo),stonePhoto]] as const){
+      if(!list.length)continue;const mesh=join(list,district,photo);mesh.castShadow=true;
+      if(fade)occlusion.add([mesh]);
+    }
   }
   // The two western/eastern houses are permanent shops, not separate tents.
   // Their furniture remains in the empty village; services unlock with the NPCs.
@@ -151,7 +163,7 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
     box(stone,111,.11,-86+side*1.22,3.2,.22,.21);
   }
   for(let step=0;step<4;step++)box([0x706459,0x554c44,0x38332e,0x201e1c][step],111,.065,-85.15-step*.46,2.67,.07,.45);
-  const cellarOpening=join(pieces,district);cellarOpening.visible=false;
+  const cellarOpening=join(pieces,district,solidStone);cellarOpening.visible=false;
   pieces=[];
   function villager(x:number,z:number,cloth:number,hair:number,s=1){
     const y=height(x,z);
@@ -220,5 +232,5 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
         mark.position.set(site.x,[2.1,2.05,1.9,1.18][stage]+.12*Math.sin(t*3),site.z);
         mark.rotation.y=t*1.6;
       }
-    },dispose(){for(const npc of villagers)npc.dispose();peasant.dispose();homes.dispose();temple.dispose();cemetery.dispose();for(const sign of shopSigns){sign.geometry.dispose();const m=sign.material as T.MeshStandardMaterial;m.map?.dispose();m.dispose();}grainMap.dispose();map.dispose();}};
+    },dispose(){for(const npc of villagers)npc.dispose();peasant.dispose();homes.dispose();temple.dispose();cemetery.dispose();for(const sign of shopSigns){sign.geometry.dispose();const m=sign.material as T.MeshStandardMaterial;m.map?.dispose();m.dispose();}stonePhoto.dispose();solidStone.dispose();grainMap.dispose();map.dispose();}};
 }
