@@ -487,6 +487,42 @@ const FLOOR_PLANS: FloorPlanDef[] = [
       { c1: 24, r1: 8, c2: 30, r2: 10 },
     ],
   },
+  // A deliberately unused slot for the hand-authored village cellar (plan 11).
+  { id: 'ravenwood_cellar', rooms: [], corridors: [] },
+  {
+    id: 'ravenwood_catacombs_upper',
+    rooms: [
+      {id:'spawn',role:'spawn',c1:18,r1:34,c2:26,r2:41},
+      {id:'west_crypts',role:'chamber',c1:5,r1:25,c2:13,r2:35},
+      {id:'east_crypts',role:'chamber',c1:31,r1:26,c2:39,r2:35},
+      {id:'hub',role:'hub',c1:16,r1:19,c2:28,r2:29},
+      {id:'ossuary',role:'chamber',c1:5,r1:9,c2:13,r2:18},
+      {id:'boss',role:'boss',c1:17,r1:4,c2:29,r2:14},
+    ],
+    corridors: [
+      {c1:21,r1:29,c2:24,r2:34},{c1:13,r1:26,c2:16,r2:28},
+      {c1:28,r1:26,c2:31,r2:28},{c1:8,r1:18,c2:10,r2:25},
+      {c1:13,r1:12,c2:17,r2:14},{c1:21,r1:14,c2:24,r2:19},
+    ],
+  },
+  {
+    id: 'ravenwood_catacombs_lower',
+    rooms: [
+      {id:'spawn',role:'spawn',c1:4,r1:34,c2:12,r2:41},
+      {id:'tombs',role:'chamber',c1:17,r1:31,c2:27,r2:40},
+      {id:'east_vault',role:'chamber',c1:32,r1:23,c2:40,r2:36},
+      {id:'hub',role:'hub',c1:15,r1:15,c2:27,r2:25},
+      {id:'west_vault',role:'chamber',c1:4,r1:13,c2:11,r2:24},
+      {id:'north_crypts',role:'chamber',c1:14,r1:3,c2:23,r2:10},
+      {id:'boss',role:'boss',c1:29,r1:4,c2:41,r2:16},
+    ],
+    corridors: [
+      {c1:12,r1:35,c2:17,r2:38},{c1:27,r1:32,c2:32,r2:35},
+      {c1:20,r1:25,c2:23,r2:31},{c1:11,r1:18,c2:15,r2:21},
+      {c1:18,r1:10,c2:21,r2:15},{c1:23,r1:7,c2:29,r2:10},
+      {c1:35,r1:16,c2:38,r2:23},
+    ],
+  },
 ];
 
 function gridToWorld(idx: number): number {
@@ -494,11 +530,28 @@ function gridToWorld(idx: number): number {
 }
 
 export function getFloorBlueprint(floorNum: number): DungeonBlueprint {
+  if(floorNum===11)return {
+    id:'ravenwood_cellar',
+    walkableRects:[{x1:-8,z1:-10,x2:8,z2:10}],
+    walls:[{x:0,z:-10.65,w:17.3,d:1.3},{x:0,z:10.65,w:17.3,d:1.3},
+      {x:-8.65,z:0,w:1.3,d:20},{x:8.65,z:0,w:1.3,d:20}],
+    torches:[{x:-7.9,z:-4,rotY:Math.PI/2,lx:-7.1,lz:-4},
+      {x:7.9,z:5,rotY:-Math.PI/2,lx:7.1,lz:5}],
+    archways:[],pillars:[],barrels:[[-6,-6],[-5.2,-4],[6,-5],[6,-1],[-5,7]],
+    runes:[],chests:[],altars:[],
+    tables:[{x:-4,z:2,rotY:Math.PI/2,broken:false}],
+    furniture:[{x:6.4,z:3,rotY:Math.PI/2,kind:'shelf'},
+      {x:-6,z:-1,rotY:Math.PI/2,kind:'bench'},{x:5,z:7,rotY:0,kind:'rack'}],
+    rubble:[{x:-2,z:-8.5,rotY:.4,scale:.6},{x:2,z:-8.6,rotY:1.3,scale:.7}],
+    planks:[],cobwebs:[],playerSpawn:[0,3.8],portalPos:[0,-8],
+    spawns:[],
+  };
+
   const rand = createRng(floorNum * 9973 + 42197);
   const randRange = (min: number, max: number) => min + rand() * (max - min);
   const pick = <T,>(arr: T[]): T => arr[Math.floor(rand() * arr.length)];
 
-  const planIdx = (((floorNum - 1) % FLOOR_PLANS.length) + FLOOR_PLANS.length) % FLOOR_PLANS.length;
+  const planIdx = floorNum===12||floorNum===13 ? floorNum-1 : ((floorNum-1)%10+10)%10;
   const plan = FLOOR_PLANS[planIdx];
 
   // Build 44x44 occupancy grid: 0 = abyss void, 1 = walkable floor, 2 = solid perimeter wall
@@ -1268,6 +1321,18 @@ export function getFloorBlueprint(floorNum: number): DungeonBlueprint {
     }
   }
 
+  if(floorNum===12||floorNum===13){
+    const undead:EnemyKind[]=['skeleton','skeleton','knight','wraith'];
+    spawns.forEach((m,i)=>{
+      if(!m.boss) m.kind=undead[i%undead.length];
+      else if(!m.miniBoss){
+        m.bossArchetype=floorNum===12?'bone_reaper':'iron_tyrant';
+        m.bossTitle=floorNum===12?'Страж оссуария':'Хранитель древних гробниц';
+        m.bossTier=floorNum===12?'standard':'dread';
+      }
+    });
+    furniture.forEach((f,i)=>{if(i%2===0)f.kind='sarcophagus';});
+  }
   return {
     id: `${plan.id}_floor_${floorNum}`,
     walls,

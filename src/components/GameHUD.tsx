@@ -1,4 +1,4 @@
-import {highRoad,branch,bellPath,storySites,trails,forestRadius,hunt,villageName,storyCombatStage,storyCompleteStage} from '../game/camp';
+import {highRoad,branch,bellPath,storySites,cellar,trails,forestRadius,hunt,villageName,storyCombatStage,storyCompleteStage} from '../game/camp';
 import React, { useRef, useState } from 'react';
 import {
   Backpack, EyeOff, PawPrint, Gem,
@@ -182,7 +182,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
           <div className="flex items-center justify-between text-[11px] text-stone-400 font-mono-num">
             <span className="truncate">
-              {hud.floorInfo.floor ? hud.floorInfo.floor + '/3 · ' : ''}{hud.floorInfo.zoneName}
+              {hud.inCatacombs ? (hud.floorInfo.floor>1?(hud.floorInfo.floor-1)+'/2 · ':'') : hud.floorInfo.floor ? hud.floorInfo.floor + '/3 · ' : ''}{hud.floorInfo.zoneName}
             </span>
             <span className="shrink-0 ml-1 text-stone-300">
               {hud.shieldBuffRemaining > 0 && (
@@ -204,8 +204,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             {hud.bellStage===0?villageName+' · дневник в северном доме ↗':hud.bellStage===storyCombatStage?
               <>{storySites[hud.bellStage].goal} · {hud.floorInfo.bossHp}/{hud.floorInfo.bossMaxHp}</>:storySites[hud.bellStage].goal}
           </div>}
-          {hud.expedition!=='available'&&<div className="text-xs text-teal-200 pt-1">
-            {hud.expedition==='return'?'Из глубин · к Радану':forest?'Из глубин · войдите в подземелье':'Из глубин · этаж '+hud.floorInfo.floor+'/3'}
+          {hud.bellStage===storyCompleteStage&&!hud.catacombsCleared&&<div className="text-xs text-amber-300 pt-1">
+            {hud.inCatacombs?(hud.floorInfo.floor===1?'Осмотрите шатающуюся стену в погребе':'Исследуйте катакомбы Рейвенвуда'):'Рейвенвуд · Исследуйте погреб'}
+          </div>}
+          {hud.expedition!=='available' &&<div className="text-xs text-teal-200 pt-1">
+            {hud.expedition==='return'?'Из глубин · к Радану':forest||hud.inCatacombs?'Из глубин · войдите в склеп':'Из глубин · этаж '+hud.floorInfo.floor+'/3'}
           </div>}
           {hud.huntKills!==null&&<div className="text-xs text-amber-200 pt-1">
             {hud.huntKills===hunt.goal?'Вернитесь к Радану':'Охота · '+hud.huntKills+'/'+hunt.goal}
@@ -295,7 +298,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 stroke="rgba(168, 162, 158, 0.28)"
                 strokeWidth="0.04"
               />
-              {forest && <circle cx="0" cy=".01" r=".215" fill="none" stroke="#997a55" strokeWidth=".018" strokeDasharray=".04 .04" />}
+              {forest && <circle cx="0" cy=".01" r={42/forestRadius} fill="none" stroke="#997a55" strokeWidth=".018" strokeDasharray=".04 .04" />}
               {forest && trails.map(g=><polyline key={g.floor} fill="none"
                 points={g.road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}
                 stroke={'#'+g.color.toString(16)} strokeWidth=".031" strokeDasharray=".055 .03" />)}
@@ -375,6 +378,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               {forest&&[highRoad,branch,...(hud.bellStage>0?[bellPath]:[])].map((road,i)=>
                 <polyline key={'road'+i} fill="none" stroke={i?'#ffcd61':'#c3a683'} strokeWidth=".026"
                   points={road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}/>)}
+              {forest&&hud.bellStage===storyCompleteStage&&!hud.catacombsCleared&&<circle cx={cellar.x/forestRadius} cy={cellar.z/forestRadius} r=".035" fill="none" stroke="#f8c46b" strokeWidth=".012" />}
               {forest&&hud.bellStage<storyCompleteStage&&<circle cx={storySites[hud.bellStage].x/forestRadius} cy={storySites[hud.bellStage].z/forestRadius}
                 r=".056" fill="#ffca52" stroke="#382014" strokeWidth=".018"/>}
               {/* Player Indicator */}
@@ -460,7 +464,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             >
               <Sparkles className="w-4 h-4 shrink-0 text-sky-400" />
               <span className="text-xs sm:text-sm font-display font-bold whitespace-nowrap">
-                {hud.floorInfo.floor === 3 ? 'По лестнице в лес' : 'Лестница · Этаж '+(hud.floorInfo.floor + 1)}
+                {hud.floorInfo.floor === 3 ? (hud.inCatacombs?'По лестнице в деревню':'По лестнице в лес') : 'Лестница · Этаж '+(hud.inCatacombs?hud.floorInfo.floor:hud.floorInfo.floor + 1)}
               </span>
             </button>
           )}

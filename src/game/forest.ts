@@ -46,14 +46,14 @@ export function createForest() {
     const radius=Math.sqrt(x*x+(z-2)**2);
     let d=Math.min(radius-5.3,Math.abs(radius-42+1.4*Math.sin(x*.18))-.96,
       Math.sqrt((x-village.x)**2+(z-village.z)**2)-8,Math.sqrt((x-belfry.x)**2+(z-belfry.z)**2)-(templeClearingRadius-4));
-    if(radius<64)for(const g of trails)d=Math.min(d,Math.sqrt((x-g.x)**2+(z-g.z-1.6)**2)-2.5);
+    for(const g of trails)d=Math.min(d,Math.sqrt((x-g.x)**2+(z-g.z-1.6)**2)-3.1);
     for(const g of roads.get(Math.floor(x/16)*100+Math.floor(z/16))??empty){
       const a=x-g.x,b=z-g.z,t=T.MathUtils.clamp((a*g.dx+b*g.dz)*g.inv,0,1);
       d=Math.min(d,Math.sqrt((a-t*g.dx)**2+(b-t*g.dz)**2)-g.width);
     }
     return d+.18*Math.sin(x*3+z)+.13*Math.cos(z*4);
   }
-  const res=2048,scale=res/terrainSize;
+  const res=3072,scale=res/terrainSize;
   const soil=canvas(res,res), pixels=soil.createImageData(res,res);
   for(let i=0;i<res*res;i++){
     const x=((i%res)-res/2)/scale,z=(Math.floor(i/res)-res/2)/scale;
@@ -64,9 +64,9 @@ export function createForest() {
   }
   soil.putImageData(pixels,0,0);
   soil.translate(res/2,res/2);soil.scale(scale,scale);
-  for(let i=0;i<110000;i++){
+  for(let i=0;i<220000;i++){
     soil.fillStyle=['#cf8b484a','#1a181982','#c0ab8155','#452b2099'][i%4];
-    soil.fillRect(range(198),range(198),rand()*.16,.05);
+    soil.fillRect(range(forestRadius+3),range(forestRadius+3),rand()*.16,.05);
   }
   function shade(x:number,z:number,r:number){
     const g=soil.createRadialGradient(x,z,0,x,z,r);
@@ -152,35 +152,37 @@ export function createForest() {
     const m=a.clone().lerp(b,.5);
     add('log',tint,m.x,m.y,m.z,w,a.distanceTo(b),w,0,0,false,b.clone().sub(a));
   }
-  function tree(x:number,z:number,h:number,plant=true){
+  function tree(x:number,z:number,h:number,plant=true,size=1){
     if(plant){
-      trees.add(x,height(x,z),z,h);
-      shade(x,z,2.4);
+      trees.add(x,height(x,z),z,h,size);
+      shade(x,z,2.4*h/8);
       if(Math.hypot(x,z)<forestRadius+1)solids.push({x,z,radius:h*.056});
     }
     // Preserve the established random sequence even for thinned trees.
     for(let i=0;i<5;i++)rand();
   }
-  for(let i=0;i<580;i++){
+  for(let i=0;i<1120;i++){
     const a=rand()*tau,r=forestRadius+.9+rand()*6;
     tree(Math.sin(a)*r,Math.cos(a)*r,6+rand()*7);
   }
   for(const s of [-1,1]){
     tree(s*6,-8.8,8);tree(s*12.7,-1,9);tree(s*9,6.8,7.2);
   }
-  // Retain a quarter of the original jittered cells (half of the previous density),
-  // with the forest boundary, camp trees and other scenery unchanged.
-  for(let a=-36;a<=36;a++)for(let b=-36;b<=36;b++){
-    const x=a*5.45+range(1.48),z=b*5.45+range(1.48);
-    if(x*x+z*z>194*194||path(x,z)<1.9||Math.hypot(x-village.x,z-village.z)<villageRadius||
-       Math.hypot(x-belfry.x,z-belfry.z)<templeClearingRadius||Math.hypot(x-111,z+86)<6||
-       (Math.abs(x)<16&&Math.abs(z)<12)||trails.some(g=>Math.hypot(x-g.x,z-g.z)<6))continue;
-    tree(x,z,6+rand()*5,(a&1)===0&&(b&1)===0);
+  // Sparse seeded jitter, uneven gaps and mature trees among the ordinary ones.
+  const cell=12.8, cells=Math.ceil(forestRadius/cell);
+  for(let a=-cells;a<=cells;a++)for(let b=-cells;b<=cells;b++){
+    const x=a*cell+range(5.5),z=b*cell+range(5.5);
+    const base=6+rand()*5,size=rand()<.28?1.5+rand()*.5:1,h=base*size;
+    if(rand()<.12||Math.hypot(x,z)>forestRadius-1||path(x,z)<1.9+h*.055||
+       Math.hypot(x-village.x,z-village.z)<villageRadius||
+       Math.hypot(x-belfry.x,z-belfry.z)<templeClearingRadius||
+       (Math.abs(x)<16&&Math.abs(z)<12)||trails.some(g=>Math.hypot(x-g.x,z-g.z)<9))continue;
+    tree(x,z,h,true,size);
   }
-  for(let i=0;i<92000;i++){
-    const x=range(198),z=range(198);
-    if(x*x+z*z>198*198||Math.hypot(x-village.x,z-village.z)<villageRadius-1)continue;
-    if(trails.some(g=>Math.abs(x-g.x)<3.8&&z>g.z-5.3&&z<g.z+2.6))continue;
+  for(let i=0;i<165000;i++){
+    const x=range(forestRadius+3),z=range(forestRadius+3);
+    if(Math.hypot(x,z)>forestRadius+3||Math.hypot(x-village.x,z-village.z)<villageRadius-1)continue;
+    if(trails.some(g=>Math.abs(x-g.x)<5.2&&z>g.z-7.5&&z<g.z+3.8))continue;
     const d=path(x,z);
     if(d<0){
       if(rand()<.18)add('stone',0x9b9383,x,.01,z,.3,.07,.23,range(3));
@@ -197,7 +199,7 @@ export function createForest() {
         add('rock',x<0?0x37bea2:0x9861ce,mx,h,mz,h,h*.55,h,0,.2,true);
       }
     }
-    for(let j=0;j<3;j++)add('grass',[0x536d35,0x32523b,0x718041][j],x,.12,z,.1,.17+rand()*.47,.065,x+j*2,.53);
+    for(let j=0;j<2;j++)add('grass',[0x536d35,0x32523b,0x718041][j],x,.12,z,.1,.17+rand()*.47,.065,x+j*2,.53);
   }
   const halo=canvas(128,128), grad=halo.createRadialGradient(64,64,0,64,64,64);
   grad.addColorStop(0,'#fff');grad.addColorStop(.24,'#ffffff77');grad.addColorStop(1,'#ffffff00');
@@ -214,7 +216,7 @@ export function createForest() {
   const labels:T.Sprite[]=[];
   for(const g of trails){
     const {x,z,color,floor}=g;
-    gate={x,z,scale:floor===1?.88:floor===3?1.04:1.16};
+    gate={x,z,scale:1.22*(floor===1?.88:floor===3?1.04:1.16)};
     const f=gate.scale,mine=floor===3,ruin=floor===4;
     const wall=mine?0x4c4947:ruin?0x666a55:0x74706b;
     const trim=mine?0x756c61:ruin?0x868674:0x9a9287;
@@ -384,7 +386,7 @@ export function createForest() {
     shader.uniforms.soilDetail={value:hamlet.grainMap};
     shader.fragmentShader='uniform sampler2D soilDetail;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
-      diffuseColor.rgb*=.35+.78*texture2D(soilDetail,vMapUv*90.).r;
+      diffuseColor.rgb*=.35+.78*texture2D(soilDetail,vMapUv*174.).r;
     `);
   };
   ground.receiveShadow=true;root.add(ground);

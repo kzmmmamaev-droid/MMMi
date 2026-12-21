@@ -7,7 +7,7 @@ import type {PassiveKey} from './types';
 import {type Companion,buildCompanion,familiars} from './companions';
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
-import {camp,forestRadius,trails,residents,hunt,expeditionReward,offers,type Offer,type Resident} from './camp';
+import {camp,forestRadius,trails,cellar,cellarExit,cellarRoute,residents,hunt,expeditionReward,offers,type Offer,type Resident} from './camp';
 import {createForest,makeStairs} from './forest';
 import {forestDanger,forestEncounters,forestSheltered,forestSpawnAllowed} from './forestEncounters';
 import * as THREE from 'three';
@@ -129,6 +129,9 @@ const ZONE_NAMES = [
   'Известняковый Храм',
   'Багровое Пекло',
   'Обитель Бездны',
+  'Погреб Рейвенвуда',
+  'Катакомбы · Оссуарий',
+  'Катакомбы · Древние гробницы',
 ];
 
 const BOSS_NAMES = [
@@ -499,8 +502,12 @@ export class DungeonEngine {
   private portalOpen = false;
   private portalPos = new THREE.Vector3(0, 0, -34);
   private stairs: ReturnType<typeof makeStairs> | null = null;
+  private cellarLooseWall:THREE.Group|null=null;
   private forest?: ReturnType<typeof createForest>;
   private route = trails[0];
+  private get inCellar(){return this.floor===1&&this.route===cellarRoute&&!this.loadedCustomMap;}
+  private get inCatacombs(){return this.floor>0&&this.route===cellarRoute&&!this.loadedCustomMap;}
+  private catacombsCleared=false;
   private get difficulty(){return this.floor && !this.loadedCustomMap ? this.route.factor : 1;}
   private get rewardScale(){return 1+Math.max(0,this.difficulty-.88)*(this.floor && !this.loadedCustomMap ? .9 : 0);}
   private savedLight = {fog: ENVIRONMENT_PRESETS.crypt.defaultFog, exposure: ENVIRONMENT_PRESETS.crypt.defaultExposure};
@@ -805,7 +812,7 @@ export class DungeonEngine {
   }
 
   private nearTrail() {
-    return this.floor === 0 ? trails.find(g => this.playerZ>=g.z && Math.hypot(g.x-this.playerX,g.z-this.playerZ)<4.4) : undefined;
+    return this.floor === 0 ? trails.find(g => this.playerZ>=g.z && Math.hypot(g.x-this.playerX,g.z-this.playerZ)<5.4) : undefined;
   }
 
   private pendingForestSpawns: EnemySpawnSpec[] = [];
@@ -856,6 +863,7 @@ export class DungeonEngine {
     this.skillSwing = false;
     this.attackHeld = false;
     this.stairs = null;
+    this.cellarLooseWall=null;
     if (this.forest?.root.visible) {
       this.forest.root.visible = false;
       this.setEnvironmentSettings(this.envPreset, this.savedLight.fog,this.savedLight.exposure);
@@ -932,7 +940,7 @@ export class DungeonEngine {
       this.heroActor.root.rotation.y = this.playerYaw;
       for(const a of this.allies)this.placeAlly(a);
       this.updateCamera(1);
-      this.showBanner(returning ? 'Вы снова в лесу · '+this.route.title : 'Лагерь у трёх троп · Подойдите к следопыту', 3.2);
+      this.showBanner(returning ? (this.route===cellarRoute ? (this.catacombsCleared?'Катакомбы исследованы · Рейвенвуд':'Вы снова в Рейвенвуде') : 'Вы снова в лесу · '+this.route.title) : 'Лагерь у трёх троп · Подойдите к следопыту', 3.2);
       return;
     }
     const plan = this.route.plans[floorNum-1];
@@ -1216,11 +1224,37 @@ export class DungeonEngine {
     const ptx = bp.portalPos[0] * coordScale;
     const ptz = bp.portalPos[1] * coordScale;
     this.portalPos.set(ptx, this.getGroundY(ptx, ptz), ptz);
-    this.stairs = makeStairs(floorNum === this.route.plans.length,this.textures.wallColor);
-    this.stairs.group.position.copy(this.portalPos);
-    this.levelGroup.add(this.stairs.group);
-    this.registerSolidPropOcclusion(this.stairs.group);
-    this.obstacles.push({x:ptx,z:ptz,radius:1.9});
+    if(this.inCellar){
+      const loose=new THREE.Group();
+      loose.position.set(ptx,0,ptz-.94);
+      const mortar=new THREE.MeshStandardMaterial({color:0x28251f,roughness:1});
+      const stone=new THREE.MeshStandardMaterial({color:0xb1a596,map:this.textures.wallColor,bumpMap:this.textures.wallBump,bumpScale:.12,roughness:.95});
+      const panel=new THREE.Mesh(new THREE.BoxGeometry(3.12,3.8,.24),mortar);
+      panel.position.y=1.9;loose.add(panel);
+      for(let row=0;row<8;row++){
+        for(let col=0;col<4;col++){
+          const brick=new THREE.Mesh(new THREE.BoxGeometry(.74,.43,.27),stone);
+          brick.position.set((col-1.5)*.775+.05*Math.sin(row*7+col*4),.26+row*.47,.13+.04*Math.cos(row*8+col));
+          brick.rotation.z=.025*Math.sin(col*9+row*7);brick.castShadow=true;brick.receiveShadow=true;loose.add(brick);
+        }
+      }
+      loose.rotation.y=.095;loose.rotation.z=.021;
+      this.levelGroup.add(loose);this.cellarLooseWall=loose;
+      this.registerSolidPropOcclusion(loose);
+      this.obstacles.push({x:ptx,z:ptz-.65,radius:1.55});
+      const exit=makeStairs(true,this.textures.wallColor);
+      exit.open();exit.group.position.set(cellarExit.x,0,cellarExit.z);exit.group.rotation.y=Math.PI;
+      exit.group.scale.setScalar(.85);this.levelGroup.add(exit.group);
+      this.registerSolidPropOcclusion(exit.group);
+      this.obstacles.push({...cellarExit,radius:1.6});
+      this.portalOpen=true;
+    }else{
+      this.stairs = makeStairs(floorNum === this.route.plans.length,this.textures.wallColor);
+      this.stairs.group.position.copy(this.portalPos);
+      this.levelGroup.add(this.stairs.group);
+      this.registerSolidPropOcclusion(this.stairs.group);
+      this.obstacles.push({x:ptx,z:ptz,radius:1.9});
+    }
 
     // Place Player safely left-of-center at South Entrance facing North (-Z)
     const [spawnX, spawnZ] = this.findSafeSpawnPosition(
@@ -1244,7 +1278,7 @@ export class DungeonEngine {
     const zoneName = this.customMapConfig
       ? this.customMapConfig.name
       : ZONE_NAMES[plan-1];
-    this.showBanner(`Этаж ${floorNum}/3 · ${zoneName}`, 3.0);
+    this.showBanner(this.inCellar ? 'Погреб · Осмотрите дальнюю стену' : this.inCatacombs ? `Этаж ${floorNum-1}/2 · ${zoneName}` : `Этаж ${floorNum}/3 · ${zoneName}`, 3.0);
   }
 
   private addPartitionWall(w: WallRectSpec, withBuiltinDetails = true): void {
@@ -2247,7 +2281,7 @@ export class DungeonEngine {
   }
 
   public triggerAttack(): void {
-    if (this.isDead || this.isPaused || this.attackCooldown > 0) return;
+    if (this.isDead || this.isPaused || this.attackCooldown > 0 || this.attackSwingTimer>0 || this.dashTimer>0) return;
 
     const cls = HERO_CLASSES[this.heroClass];
     if(this.stealth)this.setStealth(0);
@@ -2422,7 +2456,7 @@ export class DungeonEngine {
   }
 
   public triggerSkill(slot: SkillKey): void {
-    if (this.isDead || this.isPaused) return;
+    if (this.isDead || this.isPaused || this.dashTimer>0 || (this.skillSwing&&this.attackSwingTimer>0)) return;
     if (this.cooldowns[slot] > 0) return;
 
     const cls = HERO_CLASSES[this.heroClass];
@@ -2433,6 +2467,12 @@ export class DungeonEngine {
       return;
     }
 
+    // A deliberate skill can interrupt a windup; all skills, including summons
+    // and stealth, lock locomotion for their cast/strike animation.
+    this.strikePending=false;
+    this.swingDuration=.45;
+    this.attackSwingTimer=this.swingDuration;
+    this.skillSwing=true;
     this.mana -= spec.mana;
     this.cooldowns[slot] = spec.cooldown;
     const baseDmg = this.getEffectiveAttackDamage();
@@ -2445,7 +2485,6 @@ export class DungeonEngine {
 
     if(this.heroClass==='rogue'&&slot==='skill2'){
       this.attackHeld=this.strikePending=false;
-      this.attackSwingTimer=0;
       this.setStealth(4+.5*(skillRank-1));
       soundEngine.playSpell('nova');
       this.spawnParticles(this.playerX,py+.9,this.playerZ,0x6799ab,14,3);
@@ -2458,11 +2497,6 @@ export class DungeonEngine {
       this.summon(this.heroClass==='rogue'?'panther':'spirit',skillRank);
       this.pushHudSnapshot();
       return;
-    }
-    if (!this.strikePending) {
-      this.swingDuration=.45;
-      this.attackSwingTimer=.45;
-      this.skillSwing=true;
     }
     if (slot === 'skill1') {
       if (this.heroClass === 'necromancer') {
@@ -2608,7 +2642,7 @@ export class DungeonEngine {
   }
 
   public triggerDash(): void {
-    if (this.isDead || this.isPaused || this.cooldowns.dash > 0) return;
+    if (this.isDead || this.isPaused || this.cooldowns.dash > 0 || this.attackSwingTimer>0 || this.strikePending) return;
     const cls = HERO_CLASSES[this.heroClass];
     this.cooldowns.dash = cls.skills.dash.cooldown;
     this.dashTimer = 0.2;
@@ -2654,6 +2688,16 @@ export class DungeonEngine {
   private spawnStoryMonster(){
     this.spawnEnemyFromSpec({x:templeEntrance.x,z:templeEntrance.z+3.5,kind:'boss',boss:true,
       bossTitle:storyBossName,bossArchetype:'bone_reaper'},1,1);
+  }
+
+  private cellarAction(){
+    if(!this.floor&&this.bellStage===storyCompleteStage&&Math.hypot(this.playerX-cellar.x,this.playerZ-cellar.z)<3.35)
+      return 'Спуститься в погреб';
+    if(this.inCellar){
+      if(Math.hypot(this.playerX-cellarExit.x,this.playerZ-cellarExit.z)<3.15)return 'Подняться в деревню';
+      if(Math.hypot(this.playerX-this.portalPos.x,this.playerZ-this.portalPos.z)<3.6)return 'Отодвинуть шатающуюся стену';
+    }
+    return null;
   }
 
   private nearbyClue(){
@@ -2757,6 +2801,14 @@ export class DungeonEngine {
   public pickupNearestLoot(): Resident | undefined {
     if (this.isPaused || this.isDead) return;
     if(this.nearbyClue()){this.readClue();return;}
+    const action=this.cellarAction();
+    if(action){
+      if(!this.floor){this.route=cellarRoute;this.loadFloor(1);}
+      else if(action==='Подняться в деревню')this.loadFloor(0,true);
+      else this.descendNextFloor();
+      this.pushHudSnapshot();
+      return;
+    }
     if (!this.floor && !this.drops.some(d=>d.item && Math.hypot(d.x-this.playerX,d.z-this.playerZ)<3.8)) {
       const npc=this.nearResident();
       if(npc)return npc;
@@ -2872,7 +2924,7 @@ export class DungeonEngine {
     }
 
     if (
-      this.portalOpen &&
+      !this.inCellar && this.portalOpen &&
       Math.hypot(this.portalPos.x - this.playerX, this.portalPos.z - this.playerZ) < 4.6
     ) {
       this.descendNextFloor();
@@ -2886,7 +2938,8 @@ export class DungeonEngine {
     this.hp = Math.min(this.getMaxHp(), this.hp + Math.round(this.getMaxHp() * 0.35));
     this.mana = this.getMaxMana();
     if (this.floor === this.route.plans.length) {
-      if(!this.loadedCustomMap && this.expedition==='active')this.expedition='return';
+      if(this.inCatacombs)this.catacombsCleared=true;
+      else if(!this.loadedCustomMap && this.expedition==='active')this.expedition='return';
       if (this.loadedCustomMap) this.clearCustomMap();
       this.loadFloor(0,true);
     } else this.loadFloor(this.floor + 1);
@@ -2991,7 +3044,7 @@ export class DungeonEngine {
     this.potions = 3;
     this.kills = 0;
     this.huntStart=null;
-    this.bellStage=0;this.storyPage=null;
+    this.bellStage=0;this.storyPage=null;this.catacombsCleared=false;this.route=trails[0];
     this.expedition='available';
     this.drainBudget=.03;
     this.drainRemainder=0;
@@ -3237,7 +3290,7 @@ export class DungeonEngine {
       this.portalOpen = true;
       this.stairs?.open();
       soundEngine.playLevelUp();
-      this.showBanner(this.floor === 3 ? 'Лестница в лес открыта' : 'Лестница на следующий этаж открыта',3.8);
+      this.showBanner(this.floor === this.route.plans.length ? (this.inCatacombs?'Выход в деревню открыт':'Лестница в лес открыта') : 'Лестница на следующий этаж открыта',3.8);
     }
   }
 
@@ -3761,6 +3814,10 @@ export class DungeonEngine {
     this.updateVfx(dt);
     this.updateDrops(dt, elapsed);
     this.updateProps(dt, elapsed);
+    if(this.cellarLooseWall){
+      const close=Math.hypot(this.playerX-this.portalPos.x,this.playerZ-this.portalPos.z)<4.5;
+      this.cellarLooseWall.rotation.y=.095+(close?.022*Math.sin(elapsed*3.4):0);
+    }
     this.updateCamera(dt);
     if(!this.floor)this.forest?.update(elapsed,this.playerX,this.playerZ,this.camera.position,dt);
     this.updatePortalAndFlames(elapsed);
@@ -3906,7 +3963,7 @@ export class DungeonEngine {
       this.playerX += this.dashDirX * dashSpeed * dt;
       this.playerZ += this.dashDirZ * dashSpeed * dt;
 
-    } else {
+    } else if(this.attackSwingTimer<=0&&!this.strikePending) {
       const mag = Math.hypot(this.moveInputX, this.moveInputY);
       if (mag > 0.08) {
         const {x:nx,z:nz} = this.movementInWorld(this.moveInputX / Math.max(1, mag), this.moveInputY / Math.max(1, mag));
@@ -4915,7 +4972,7 @@ export class DungeonEngine {
 
     const trail = this.nearTrail();
     const nearPortal =
-      this.portalOpen &&
+      !this.inCellar && this.portalOpen &&
       Math.hypot(this.portalPos.x - this.playerX, this.portalPos.z - this.playerZ) < 4.6;
 
     const boss = this.enemies.find((e) => e.isBoss && !e.isMiniBoss && !e.dead) ?? null;
@@ -4925,6 +4982,7 @@ export class DungeonEngine {
     if (!this.floor) {
       for(const g of trails)minimap.push({x:g.x/arenaHalf,z:g.z/arenaHalf,kind:'portal'});
       minimap.push({x:camp.x/arenaHalf,z:camp.z/arenaHalf,kind:'loot'});
+      if(this.bellStage===storyCompleteStage)minimap.push({x:cellar.x/arenaHalf,z:cellar.z/arenaHalf,kind:'portal'});
     }
     for (const e of this.enemies) {
       if (e.dead||(!this.floor&&!e.isBoss&&Math.hypot(e.x-this.playerX,e.z-this.playerZ)>38)) continue;
@@ -5072,10 +5130,10 @@ export class DungeonEngine {
       nearbyChest,
       nearbyAltar,
       huntKills:this.huntKills,
-      bellStage:this.bellStage,storyPage:this.storyPage,
+      bellStage:this.bellStage,storyPage:this.storyPage,catacombsCleared:this.catacombsCleared,inCatacombs:this.inCatacombs,
       expedition:this.expedition,
       canTalk:!!this.nearResident(),
-      forestAction: this.nearbyClue()?.action ?? (this.floor || nearbyLoot ? null : this.nearResident()?.role ??
+      forestAction: this.nearbyClue()?.action ?? this.cellarAction() ?? (this.floor || nearbyLoot ? null : this.nearResident()?.role ??
         (trail ? trail.title+' · '+trail.grade : null) ??
         (Math.hypot(camp.x-this.playerX,camp.z-this.playerZ)<3 ? 'Отдохнуть у костра' : null)),
       nearPortal,

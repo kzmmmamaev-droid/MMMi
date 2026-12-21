@@ -6,7 +6,7 @@ const v=(x:number,y:number,z:number)=>new T.Vector3(x,y,z);
 const radial=(a:number,r:number,y:number)=>v(Math.cos(a)*r,y,Math.sin(a)*r);
 
 export function forestTerrain(){
-  const size=terrainSize,n=224;
+  const size=terrainSize,n=400;
   const geometry=new T.PlaneGeometry(size,size,n,n).rotateX(-Math.PI/2);
   const pos=geometry.attributes.position;
   const heights=new Float32Array(pos.count);
@@ -15,7 +15,7 @@ export function forestTerrain(){
     const x=pos.getX(i),z=pos.getZ(i);
     let fade=1;
     for(const c of clearings){
-      const r=c===village?villageRadius+2:c===belfry?templeClearingRadius:c===camp?8:6;
+      const r=c===village?villageRadius+2:c===belfry?templeClearingRadius:c===camp?8:9;
       fade=Math.min(fade,T.MathUtils.smoothstep(Math.hypot(x-c.x,z-c.z),r,r+7));
     }
     const y=fade*(1.12*Math.sin(.165*x+.06*z)*Math.cos(.153*z)
@@ -184,10 +184,10 @@ export function woodland(root:T.Group){
   const variants=Array.from({length:3},(_,k)=>silhouette(rand,k));
   type Tree={x:number,z:number,m:T.Matrix4,tint:T.Color,wood:number,leaf:number};
   const groups=variants.map(()=>[] as Tree[]);
-  function add(x:number,y:number,z:number,h:number){
+  function add(x:number,y:number,z:number,h:number,size=1){
     const kind=Math.floor(rand()*3);
     const m=new T.Matrix4().makeRotationY(rand()*tau);
-    const r=.83+rand()*.32;
+    const r=(.83+rand()*.32)*size;
     m.scale(v(r,h/8.35,r));m.setPosition(x,y,z);
     const tint=new T.Color([0xa3ceaf,0xe6e1ab,0x81b3aa,0xb6d587,0x88aa80][Math.floor(rand()*5)]);
     groups[kind].push({x,z,m,tint,wood:1,leaf:1});

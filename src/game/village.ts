@@ -142,6 +142,16 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   drum(brass,111,.42,-86,.21,.21,.18);
   const lid=join(pieces,district);
   pieces=[];
+  // A stone-lined opening and the first visible descending steps remain
+  // after the survivors slide aside the wooden hatch.
+  box(0x100d0b,111,.035,-86,2.85,.055,2.22);
+  for(const side of [-1,1]){
+    box(stone,111+side*1.52,.11,-86,.23,.22,2.6);
+    box(stone,111,.11,-86+side*1.22,3.2,.22,.21);
+  }
+  for(let step=0;step<4;step++)box([0x706459,0x554c44,0x38332e,0x201e1c][step],111,.065,-85.15-step*.46,2.67,.07,.45);
+  const cellarOpening=join(pieces,district);cellarOpening.visible=false;
+  pieces=[];
   function villager(x:number,z:number,cloth:number,hair:number,s=1){
     const y=height(x,z);
     for(const a of [-1,1]){
@@ -197,7 +207,7 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   const templeRegistered=new Set<T.Mesh>();
   return {walls,mark,grainMap,setStage(n:number){stage=n;mark.visible=n<storyCompleteStage;
       const complete=n===storyCompleteStage;
-      lid.position.x=complete?1.8:0;
+      lid.position.x=complete?3.2:0;cellarOpening.visible=complete;
       survivors.visible=complete;peasant.setVisible(complete);vendors.visible=complete;},
     update(t:number,px:number,pz:number,dt:number,camera:T.Vector3){
       district.visible=Math.hypot(px-88,pz+76)<117;

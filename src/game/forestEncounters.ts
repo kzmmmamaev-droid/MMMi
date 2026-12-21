@@ -9,7 +9,7 @@ const templeCourt=(x:number,z:number,padding=0)=>Math.hypot(x-templeEntrance.x,z
 export function forestSheltered(x:number,z:number,padding=0):boolean {
   return Math.hypot(x-camp.x,z-camp.z)<7+padding ||
     (Math.hypot(x-village.x,z-village.z)<villageRadius+padding && !templeCourt(x,z)) ||
-    trails.some(g=>Math.hypot(x-g.x,z-g.z)<6+padding);
+    trails.some(g=>Math.hypot(x-g.x,z-g.z)<9+padding);
 }
 export function forestSpawnAllowed(x:number,z:number,padding=0):boolean {
   return Math.hypot(x,z)<forestRadius-3-padding &&
@@ -20,7 +20,8 @@ export function forestSpawnAllowed(x:number,z:number,padding=0):boolean {
 // Distance to the nearest sanctuary, measured from its protected boundary.
 export function forestDanger(x:number,z:number):number {
   const d=Math.min(Math.hypot(x-camp.x,z-camp.z)-7,Math.hypot(x-village.x,z-village.z)-villageRadius);
-  return Math.max(0,Math.min(1,(d-5)/155));
+  const depth=Math.max(0,d-5);
+  return Math.min(1,depth<115 ? depth/155 : 115/155+(depth-115)/510);
 }
 
 const starterPacks = [
@@ -40,8 +41,9 @@ export function forestEncounters():EnemySpawnSpec[] {
   const rand=()=> (seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
   const centers:[number,number][] = starterPacks.filter(([x,z])=>forestSpawnAllowed(x,z,3)).map(([x,z])=>[x,z]);
   const originalCount=centers.length;
-  for(let i=-6;i<=6;i++)for(let j=-6;j<=6;j++){
-    const x=i*30+(rand()-.5)*12,z=j*30+(rand()-.5)*12;
+  const cells=Math.ceil(forestRadius/32);
+  for(let i=-cells;i<=cells;i++)for(let j=-cells;j<=cells;j++){
+    const x=i*32+(rand()-.5)*12,z=j*32+(rand()-.5)*12;
     if(!forestSpawnAllowed(x,z,5)||centers.some(([u,v])=>Math.hypot(x-u,z-v)<17))continue;
     centers.push([x,z]);
   }

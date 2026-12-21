@@ -301,15 +301,15 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
       skill1: {
         name: 'Оглушающий Удар',
         desc: 'Сокрушающий удар по площади, оглушающий врагов на 2 сек.',
-        mana: 18,
+        mana: 20,
         cooldown: 3.0,
       },
-      skill2: { name: 'Раскол Земли', desc: 'Сокрушительный удар по земле с оглушением.', mana: 28, cooldown: 6.5 },
-      skill3: { name: 'Багровая Волна', desc: 'Мощный залп рунических клинков вперёд.', mana: 32, cooldown: 8.0 },
+      skill2: { name: 'Раскол Земли', desc: 'Сокрушительный удар по земле с оглушением.', mana: 30, cooldown: 6.5 },
+      skill3: { name: 'Багровая Волна', desc: 'Мощный залп рунических клинков вперёд.', mana: 34, cooldown: 8.0 },
       skill4: {
         name: 'Медвежья эгида',
         desc: 'Призывает медведя, который отвлекает врагов. Утраивает броню воина на 15 с. Повторный призыв лечит медведя.',
-        mana: 22,
+        mana: 24,
         cooldown: 20.0,
       },
       dash: { name: 'Таранный Рывок', desc: 'Стремительный прорыв сквозь строй врагов.', cooldown: 2.2 },
@@ -330,10 +330,10 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     isRanged: false,
     skills: {
       basic: { name: 'Парный Выпад', desc: 'Быстрые выпады проклятыми кинжалами.' },
-      skill1: { name: 'Веер Клинков', desc: 'Смертоносный круговой бросок кинжалов.', mana: 18, cooldown: 3.5 },
-      skill2: { name: 'Завеса теней', desc: 'Враги теряют вас из виду на 4 с. Каждый новый ранг добавляет 0,5 с. Атака снимает скрытность.', mana: 25, cooldown: 13 },
-      skill3: { name: 'Стрелы Бездны', desc: 'Веерный залп пронзающих теневых болтов.', mana: 28, cooldown: 6.5 },
-      skill4: { name: 'Чёрная пантера', desc: 'Призывает быструю пантеру ближнего боя. Повторный призыв исцеляет её.', mana: 32, cooldown: 16 },
+      skill1: { name: 'Веер Клинков', desc: 'Смертоносный круговой бросок кинжалов.', mana: 24, cooldown: 3.5 },
+      skill2: { name: 'Завеса теней', desc: 'Враги теряют вас из виду на 4 с. Каждый новый ранг добавляет 0,5 с. Атака снимает скрытность.', mana: 27, cooldown: 13 },
+      skill3: { name: 'Стрелы Бездны', desc: 'Веерный залп пронзающих теневых болтов.', mana: 30, cooldown: 6.5 },
+      skill4: { name: 'Чёрная пантера', desc: 'Призывает быструю пантеру ближнего боя. Повторный призыв исцеляет её.', mana: 34, cooldown: 16 },
       dash: { name: 'Шаг сквозь Тень', desc: 'Мгновенный уход от удара с неуязвимостью.', cooldown: 1.7 },
     },
   },
@@ -355,11 +355,11 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
       skill1: {
         name: 'Ледяной Разряд',
         desc: 'Волна стужи, наносящая небольшой урон и сильно замедляющая врагов.',
-        mana: 20,
+        mana: 34,
         cooldown: 4.5,
       },
-      skill2: { name: 'Метеор Бездны', desc: 'Тяжёлый рунический удар с огромным маг. уроном.', mana: 35, cooldown: 7.0 },
-      skill3: { name: 'Дух грозы', desc: 'Призывает духа, который бьёт врагов молниями издалека. Повторный призыв исцеляет его.', mana: 35, cooldown: 16 },
+      skill2: { name: 'Метеор Бездны', desc: 'Тяжёлый рунический удар с огромным маг. уроном.', mana: 38, cooldown: 7.0 },
+      skill3: { name: 'Дух грозы', desc: 'Призывает духа, который бьёт врагов молниями издалека. Повторный призыв исцеляет его.', mana: 38, cooldown: 16 },
       dash: { name: 'Фазовый Скачок', desc: 'Телепортация вперёд через искривление.', cooldown: 2.0 },
     },
   },
@@ -378,9 +378,9 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     isRanged: true,
     skills: {
       basic: { name: 'Стрела Тлена', desc: 'К вампиризму героя добавляет 1% от снятого здоровья.' },
-      skill1: { name: 'Жатва Жизни', desc: 'Поражает врагов вокруг. Дополнительно похищает 6% снятого здоровья.', mana: 22, cooldown: 4.5 },
-      skill2: { name: 'Призыв Скелетов', desc: 'Поднимает призрачного скелета-стража (число и мощь растут с уровнем).', mana: 28, cooldown: 5.5 },
-      skill3: { name: 'Поток Душ', desc: 'Пронзающие заряды с дополнительным вампиризмом 1%.', mana: 30, cooldown: 6.0 },
+      skill1: { name: 'Жатва Жизни', desc: 'Поражает врагов вокруг. Дополнительно похищает 6% снятого здоровья.', mana: 32, cooldown: 4.5 },
+      skill2: { name: 'Призыв Скелетов', desc: 'Поднимает призрачного скелета-стража (число и мощь растут с уровнем).', mana: 34, cooldown: 5.5 },
+      skill3: { name: 'Поток Душ', desc: 'Пронзающие заряды с дополнительным вампиризмом 1%.', mana: 35, cooldown: 6.0 },
       dash: { name: 'Сдвиг в Сумрак', desc: 'Призрачный рывок сквозь мир теней.', cooldown: 2.0 },
     },
   },
@@ -509,6 +509,8 @@ export interface HudSnapshot {
   expedition:'available'|'active'|'return';
   canTalk:boolean;
   bellStage:number;
+  catacombsCleared:boolean;
+  inCatacombs:boolean;
   storyPage:number|null;
   forestAction: string | null;
   nearPortal: boolean;
