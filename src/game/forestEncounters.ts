@@ -1,4 +1,4 @@
-import { camp, campSafeRadius, village, villageRadius, belfry, templeClearingRadius, templeEntrance, trails, forestRadius } from './camp';
+import { camp, campSafeRadius, village, villageRadius, belfry, templeClearingRadius, templeEntrance, trails, forestRadius, graveyard } from './camp';
 import type { EnemySpawnSpec } from './dungeonLayouts';
 import type { EnemyKind } from './models';
 
@@ -9,6 +9,7 @@ const templeCourt=(x:number,z:number,padding=0)=>Math.hypot(x-templeEntrance.x,z
 export function forestSheltered(x:number,z:number,padding=0):boolean {
   return Math.hypot(x-camp.x,z-camp.z)<campSafeRadius+padding ||
     (Math.hypot(x-village.x,z-village.z)<villageRadius+padding && !templeCourt(x,z)) ||
+    Math.hypot(x-graveyard.x,z-graveyard.z)<graveyard.clearing+padding ||
     trails.some(g=>Math.hypot(x-g.x,z-g.z)<9+padding);
 }
 export function forestSpawnAllowed(x:number,z:number,padding=0):boolean {

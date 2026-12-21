@@ -30,6 +30,10 @@ for(const mesh of meshes){
     }
   }
   assert.ok(Array.from(uv.array).every(Number.isFinite));
+  assert.ok(mesh.geometry.getAttribute('color'));
+  assert.ok((mesh.material as T.Material[]).every(m=>!m.transparent&&m.opacity===1&&m.onBeforeCompile===T.Material.prototype.onBeforeCompile),'cathedral materials must use standard opaque WebGL shaders');
+  assert.equal(mesh.geometry.groups.reduce((n,g)=>n+g.count,0),pos.count,'ungrouped temple faces');
+  assert.ok(mesh.geometry.groups.every(g=>g.materialIndex!<4));
 }
 assert.equal(numPosts,24,'all open belfry support faces should be timber');
 assert.ok(stoneTriangles>60);
@@ -37,7 +41,7 @@ const pixels=stone.map.image.data as Uint8Array;
 let mean=0,lo=255,hi=0;
 for(let i=0;i<pixels.length;i+=4){const c=(pixels[i]+pixels[i+1]+pixels[i+2])/3;mean+=c;lo=Math.min(lo,c);hi=Math.max(hi,c);}
 mean/=pixels.length/4;
-assert.ok(mean>32&&mean<75&&hi-lo>33,'sandstone not charcoal or lacks detail');
+assert.ok(mean>42&&mean<90&&hi-lo>33,'sandstone not charcoal or lacks detail');
 assert.ok(wood.map instanceof T.DataTexture&&wood.bumpMap instanceof T.DataTexture);
 assert.ok(bell.metalness>.5);
 for(let f=1;f<=13;f++){

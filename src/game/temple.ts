@@ -31,7 +31,11 @@ function surfaceTiles(roof:boolean) {
     const grit=n*12+coarse*7+layers+2.6*Math.sin(x*.23+y*.09);
     const lap=roof?1-T.MathUtils.smoothstep(fy,.025,.21):0;
     const ridge=roof?Math.sin(Math.PI*fx)*7:0;
-    const stone=joint?22+grit*.38:(roof?63:51)+(seed-.5)*(roof?21:24)+grit+bevel*13-lap*24+ridge;
+    // Vertical deposits follow several masonry courses without a hard seam.
+    const streak=(.5+.5*Math.sin(x/size*Math.PI*2*19+2*Math.sin(x/size*Math.PI*2*7)))**12;
+    const blot=(.5+.5*Math.cos(y/size*Math.PI*2*2+Math.sin(x/size*Math.PI*2*3)))**2;
+    const rain=roof?0:streak*blot*20;
+    const stone=joint?30+grit*.38:(roof?69:71)+(seed-.5)*(roof?21:24)+grit+bevel*13-lap*24+ridge-rain;
     const mineral=(accent-.5)*8;
     const tint=roof?[stone+3,stone+1,stone-2]:[stone+mineral+2,stone+mineral*.42,stone-2-mineral*.55];
     const h=joint?35:95+bevel*55+grit*.65+(roof?ridge*3-lap*24:0);
@@ -82,8 +86,8 @@ function decorateTemple(root:T.Group,image:HTMLImageElement){
   const windowMaterial=new T.MeshStandardMaterial({map:window,roughness:.84,alphaTest:.35,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   const doorMaterial=new T.MeshStandardMaterial({map:door,roughness:.94,alphaTest:.35,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   const add=(x:number,y:number,z:number,angle:number,w:number,h:number,isDoor=false)=>{
-    const mesh=new T.Mesh(new T.PlaneGeometry(w,h),isDoor?doorMaterial:windowMaterial);
-    mesh.position.set(x,y,z);mesh.rotation.y=angle;mesh.receiveShadow=true;root.add(mesh);
+    const mesh=new T.Mesh(new T.PlaneGeometry(w,h),(isDoor?doorMaterial:windowMaterial).clone());
+    mesh.position.set(x,y,z);mesh.rotation.y=angle;mesh.receiveShadow=true;mesh.name='Temple ornament';root.add(mesh);
   };
   // The actual wall planes of the GLB: the long nave steps out at the transept.
   add(0,2.1,5.235,0,2.2,3.35,true);
@@ -98,64 +102,24 @@ function decorateTemple(root:T.Group,image:HTMLImageElement){
   return ()=>{window.dispose();door.dispose();windowMaterial.dispose();doorMaterial.dispose();};
 }
 
-// Keep real stone courses at close range. At a distance reduce their fine
-// contrast and bump derivatives while breaking up the repeat with spatially
-// stable, low-frequency colour variation rather than screen-space noise.
-function stabilizeSurface(material:T.MeshStandardMaterial,roof:boolean){
-  const mean={value:new T.Color(roof?0x413f3c:0x393834)};
-  material.onBeforeCompile=shader=>{
-    shader.uniforms.templeMean=mean;
-    shader.uniforms.templeStone={value:roof?0:1};
-    shader.vertexShader='varying vec3 vTemplePosition;\n'+shader.vertexShader.replace(
-      '#include <begin_vertex>','#include <begin_vertex>\nvTemplePosition = position;');
-    shader.fragmentShader=`varying vec3 vTemplePosition;
-      uniform vec3 templeMean;
-      uniform float templeStone;
-      float templeHash(vec3 p){
-        return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);
-      }
-      float templeNoise(vec3 p){
-        vec3 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
-        return mix(mix(mix(templeHash(i),templeHash(i+vec3(1,0,0)),f.x),
-                       mix(templeHash(i+vec3(0,1,0)),templeHash(i+vec3(1,1,0)),f.x),f.y),
-                   mix(mix(templeHash(i+vec3(0,0,1)),templeHash(i+vec3(1,0,1)),f.x),
-                       mix(templeHash(i+vec3(0,1,1)),templeHash(i+vec3(1,1,1)),f.x),f.y),f.z);
-      }
-      `+shader.fragmentShader.replace('#include <map_fragment>',`
-        #include <map_fragment>
-        float templeDistance=length(vViewPosition);
-        float templeFar=smoothstep(18.0,65.0,templeDistance);
-        float weather=templeNoise(vTemplePosition*2.35);
-        float broadWeather=templeNoise(vTemplePosition*.48+vec3(7.0));
-        // Rain streaks are narrow in the facade plane and long vertically.
-        // Object-coordinate noise never restarts at a UV tile boundary.
-        vec3 streakPos=vTemplePosition*vec3(13.0,.62,13.0);
-        float runs=templeNoise(streakPos+vec3(4.0,12.0,5.0));
-        float patch=templeNoise(vTemplePosition*vec3(.75,.35,.75)+vec3(21.0));
-        float damp=smoothstep(.57,.84,runs)*smoothstep(.34,.68,patch);
-        float mineral=smoothstep(.78,.93,runs)*smoothstep(.60,.83,patch);
-        diffuseColor.rgb=mix(diffuseColor.rgb,templeMean*diffuse,templeFar*.30);
-        diffuseColor.rgb*=.80+.19*weather+.30*broadWeather;
-        diffuseColor.rgb*=1.0-templeStone*damp*.42;
-        diffuseColor.rgb+=templeStone*mineral*vec3(.022,.019,.014);
-      `).replace('#include <normal_fragment_maps>',
-        T.ShaderChunk.normal_fragment_maps.replace('dHdxy_fwd(), faceDirection',
-          'dHdxy_fwd() * (1.0 - smoothstep(13.0, 48.0, length(vViewPosition))), faceDirection'));
-  };
-  material.customProgramCacheKey=()=> 'temple-weathered-v2-'+(roof?'roof':'stone');
-  return mean;
+// Paint weathering into the ordinary texture/vertex attributes. No custom
+// shader compilation: the cathedral must remain visible on mobile WebGL.
+function facadeWeather(x:number,y:number,z:number){
+  const broad=.5+.5*Math.sin(x*.71+z*.43+Math.cos(y*.51));
+  const minor=Math.sin(x*1.17-z*.82+y*.31)*Math.cos(z*.59+y*.39);
+  return T.MathUtils.clamp(.89+.18*broad+.055*minor,.79,1.10);
 }
 
 export function textureTemple(model:T.Object3D) {
   const root=new T.Group();
   const stone=surfaceTiles(false), tiles=surfaceTiles(true), timber=timberSurface();
   const materials=[
-    new T.MeshStandardMaterial({...stone,roughness:.96,bumpScale:.025}),
-    new T.MeshStandardMaterial({...tiles,roughness:.87,bumpScale:.018}),
+    new T.MeshStandardMaterial({...stone,roughness:.96,bumpScale:.018,vertexColors:true,side:T.DoubleSide}),
+    new T.MeshStandardMaterial({...tiles,roughness:.87,bumpScale:.013,vertexColors:true,side:T.DoubleSide}),
     new T.MeshStandardMaterial({color:0x89613a,metalness:.65,roughness:.52}),
     new T.MeshStandardMaterial({...timber,roughness:.96,bumpScale:.035}),
   ];
-  stabilizeSurface(materials[0],false);stabilizeSurface(materials[1],true);
+
   model.updateMatrixWorld(true);
   const bounds=new T.Box3().setFromObject(model), center=bounds.getCenter(new T.Vector3());
   model.traverse(o=>{
@@ -164,7 +128,7 @@ export function textureTemple(model:T.Object3D) {
     const geo=source.index?source.toNonIndexed():source;
     if(geo!==source)source.dispose();
     geo.translate(-center.x,-bounds.min.y,-center.z);
-    const p=geo.attributes.position, uv=new Float32Array(p.count*2);
+    const p=geo.attributes.position, uv=new Float32Array(p.count*2),colors=new Float32Array(p.count*3);
     const a=new T.Vector3(), b=new T.Vector3(), c=new T.Vector3(), n=new T.Vector3(),
       u=new T.Vector3(), v=new T.Vector3(), up=new T.Vector3(0,1,0), q=new T.Vector3();
     geo.clearGroups();
@@ -197,11 +161,14 @@ export function textureTemple(model:T.Object3D) {
         q.fromBufferAttribute(p,j);
         uv[j*2]=q.dot(u)*templeScale/(isPost?.86:isRoof?7.2:10.7);
         uv[j*2+1]=q.dot(v)*templeScale/(isPost?4.1:isRoof?6.7:10.4);
+        const weather=mat<2?facadeWeather(q.x,q.y,q.z):1;
+        colors[j*3]=weather;colors[j*3+1]=weather*.99;colors[j*3+2]=weather*.97;
       }
     }
     if(last>=0)geo.addGroup(start,p.count-start,last);
     geo.setAttribute('uv',new T.BufferAttribute(uv,2));
-    const mesh=new T.Mesh(geo,materials);
+    geo.setAttribute('color',new T.BufferAttribute(colors,3));
+    const mesh=new T.Mesh(geo,materials.map(m=>m.clone()));
     mesh.name=o.name;mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
   });
   let disposeDecoration:(()=>void)|undefined;
@@ -211,7 +178,7 @@ export function textureTemple(model:T.Object3D) {
     if(!disposeDecoration)disposeDecoration=decorateTemple(root,image);
   },dispose(){
     disposeDecoration?.();
-    root.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});
+    root.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.dispose());}});
     materials.forEach(m=>m.dispose());
     [stone.map,stone.bumpMap,tiles.map,tiles.bumpMap,timber.map,timber.bumpMap].forEach(t=>t.dispose());
   }};

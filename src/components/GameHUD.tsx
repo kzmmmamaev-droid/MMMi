@@ -1,4 +1,4 @@
-import {highRoad,branch,bellPath,storySites,cellar,trails,forestRadius,hunt,villageName,storyCombatStage,storyCompleteStage} from '../game/camp';
+import {highRoad,branch,bellPath,villageRoads,graveyard,storySites,cellar,trails,forestRadius,hunt,villageName,storyCombatStage,storyCompleteStage} from '../game/camp';
 import React, { useRef, useState } from 'react';
 import {
   Backpack, EyeOff, PawPrint, Gem,
@@ -379,6 +379,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   />
                 )
               )}
+              {forest&&villageRoads.map((road,i)=><polyline key={'vroad'+i} fill="none" stroke="#ad9171" strokeWidth=".009" points={road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}/>)}
+              {forest&&<rect x={(graveyard.x-graveyard.halfWidth)/forestRadius} y={(graveyard.z-graveyard.halfDepth)/forestRadius} width={graveyard.halfWidth*2/forestRadius} height={graveyard.halfDepth*2/forestRadius} rx=".006" fill="#6e76644c" stroke="#8e9885" strokeWidth=".008"/>}
               {forest&&[highRoad,branch,...(hud.bellStage>0?[bellPath]:[])].map((road,i)=>
                 <polyline key={'road'+i} fill="none" stroke={i?'#ffcd61':'#c3a683'} strokeWidth=".026"
                   points={road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}/>)}

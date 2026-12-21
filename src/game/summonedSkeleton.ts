@@ -1,3 +1,4 @@
+import {sizeWeapon} from './weaponProportions';
 import * as T from 'three';
 import {GLTFLoader,type GLTF} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
@@ -138,6 +139,7 @@ function createSpear(hostile=false,textures?:DungeonTextureSet){
     band.rotation.x=Math.PI/2;band.position.z=z;group.add(band);
   }
   for(const m of group.children){if(m instanceof T.Mesh){m.castShadow=true;m.receiveShadow=true;}}
+  sizeWeapon(group,[1.62,.24],new T.Vector3(0,0,.04));
   return group;
 }
 
@@ -167,7 +169,7 @@ export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false,textu
     const world=grip.localToWorld(frame.center.clone());
     spear.position.copy(model.worldToLocal(world));
     spear.quaternion.copy(model.getWorldQuaternion(q).invert().multiply(grip.getWorldQuaternion(new T.Quaternion())).multiply(gripOffset));
-    spear.position.sub(new T.Vector3(0,0,.04).applyQuaternion(spear.quaternion));
+    spear.position.sub(new T.Vector3(0,0,.04*spear.scale.z).applyQuaternion(spear.quaternion));
     const left=pose?.hand('L');
     if(shield&&left){
       const frame=pose?.grip('L');if(!frame)return;

@@ -1,10 +1,11 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {storySites,villageName,belfry,templeHalfWidth,templeScale,storyCompleteStage} from './camp';
+import {storySites,villageName,belfry,templeHalfWidth,templeScale,storyCompleteStage,graveyard,village,villageRadius} from './camp';
 import {buildTemple,templeFootprint} from './temple';
 import {buildPeasant} from './peasant';
 import {buildNpc} from './npcModels';
 import {makeHouseKit} from './houses';
+import {buildCemetery} from './cemetery';
 import {createSightlineOcclusion} from './occlusion';
 
 export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,shade:(x:number,z:number,r:number)=>void,vendors:T.Group){
@@ -182,14 +183,8 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   const temple=buildTemple(district,height);
   walls.push(templeFootprint);
   for(const z of [-3,0,3])shade(belfry.x,belfry.z+z*templeScale,5*templeScale);
-  // Keep the grave markers beside the temple.
-  for(const s of [-1,1])for(let j=0;j<5;j++){
-    const x=belfry.x+s*(templeHalfWidth+1.6+j*1.65),z=belfry.z-3-Math.sin(j*.71)*3;
-    box(stone,x,.92,z,.9,1.84,.56,.11*s);
-    box(iron,x,1.45,z+.3,.56,.12,.08);
-    box(iron,x,1.32,z+.3,.11,.82,.08);
-  }
-  finishProps();
+  // Distinct enclosed churchyard behind the cathedral, not markers along the nave.
+  const cemetery=buildCemetery(district,height,wall,shade,occlusion.add);
   // Wayside arrow at the junction.
   const y=height(32,-40);
   box(wood,32,y+1.55,-40,.24,3.3,.24);
@@ -210,12 +205,12 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
       lid.position.x=complete?3.2:0;cellarOpening.visible=complete;
       survivors.visible=complete;peasant.setVisible(complete);vendors.visible=complete;},
     update(t:number,px:number,pz:number,dt:number,camera:T.Vector3){
-      district.visible=Math.hypot(px-88,pz+76)<117;
+      district.visible=Math.hypot(px-village.x,pz-village.z)<villageRadius+32||Math.hypot(px-graveyard.x,pz-graveyard.z)<90;
       if(!district.visible)return;
-      homes.update(t,stage===storyCompleteStage&&Math.hypot(px-94,pz+85)<90);
+      homes.update(t,stage===storyCompleteStage&&Math.hypot(px-94,pz+85)<90,px,pz,camera);
       if(temple.occlusionRoot.children.length){
         const meshes:T.Mesh[]=[];temple.occlusionRoot.traverse(o=>{if(o instanceof T.Mesh&&!templeRegistered.has(o)){meshes.push(o);templeRegistered.add(o);}});
-        if(meshes.length)occlusion.add(meshes);
+        for(const mesh of meshes)occlusion.add([mesh]);
       }
       occlusion.update(camera,new T.Vector3(px,height(px,pz),pz),dt);
       peasant.update(dt,px,pz);
@@ -225,5 +220,5 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
         mark.position.set(site.x,[2.1,2.05,1.9,1.18][stage]+.12*Math.sin(t*3),site.z);
         mark.rotation.y=t*1.6;
       }
-    },dispose(){for(const npc of villagers)npc.dispose();peasant.dispose();homes.dispose();temple.dispose();for(const sign of shopSigns){sign.geometry.dispose();const m=sign.material as T.MeshStandardMaterial;m.map?.dispose();m.dispose();}grainMap.dispose();map.dispose();}};
+    },dispose(){for(const npc of villagers)npc.dispose();peasant.dispose();homes.dispose();temple.dispose();cemetery.dispose();for(const sign of shopSigns){sign.geometry.dispose();const m=sign.material as T.MeshStandardMaterial;m.map?.dispose();m.dispose();}grainMap.dispose();map.dispose();}};
 }

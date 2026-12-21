@@ -3,7 +3,7 @@ import {damageGrowth,damageRankMultiplier} from './damageGrowth';
 import {mountHeroAvatar} from './heroAvatar';
 import {animateEnemyPose} from './enemyMotion';
 import {mountSummonedSkeleton} from './summonedSkeleton';
-import {storySites,bellReward,village,belfry,templeEntrance,templeClearingRadius,villageName,storyBossName,storyCombatStage,storyCompleteStage} from './camp';
+import {storySites,bellReward,village,belfry,templeEntrance,templeClearingRadius,villageName,storyBossName,storyCombatStage,storyCompleteStage,graveyard,villageRadius} from './camp';
 import type {PassiveKey} from './types';
 import {type Companion,buildCompanion,familiars} from './companions';
 import { SceneLighting } from './lighting';
@@ -5191,8 +5191,9 @@ export class DungeonEngine {
       kills: this.kills,
       floorInfo: {
         floor: this.floor,
-        zoneName: !this.floor ? (Math.hypot(this.playerX-village.x,this.playerZ-village.z)<23?villageName:
-          Math.hypot(this.playerX-belfry.x,this.playerZ-belfry.z)<templeClearingRadius?'Храм':'Мрачный лес') : this.customMapConfig
+        zoneName: !this.floor ? (Math.abs(this.playerX-graveyard.x)<graveyard.halfWidth+1&&Math.abs(this.playerZ-graveyard.z)<graveyard.halfDepth+1?'Кладбище Рейвенвуда':
+          Math.hypot(this.playerX-belfry.x,this.playerZ-belfry.z)<templeClearingRadius?'Храм':
+          Math.hypot(this.playerX-village.x,this.playerZ-village.z)<villageRadius?villageName:'Мрачный лес') : this.customMapConfig
           ? this.customMapConfig.name
           : ZONE_NAMES[this.route.plans[this.floor-1]-1],
         enemiesRemaining: this.enemies.filter((e) => !e.dead).length + (!this.floor?this.pendingForestSpawns.length:0),

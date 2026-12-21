@@ -4,7 +4,7 @@ import * as T from 'three';
 import {buildVillage} from './village';
 import {buildNpc} from './npcModels';
 import {createSightlineOcclusion} from './occlusion';
-import {highRoad,branch,bellPath,terrainSize,village,villageRadius,villageRoads,belfry,templeClearingRadius,camp,forestRadius,residents,trails} from './camp';
+import {highRoad,branch,bellPath,terrainSize,village,villageRadius,villageRoads,belfry,templeClearingRadius,camp,forestRadius,residents,trails,graveyard} from './camp';
 const tau = Math.PI * 2;
 const V = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
 
@@ -176,12 +176,13 @@ export function createForest() {
     if(rand()<.12||Math.hypot(x,z)>forestRadius-1||path(x,z)<1.9+h*.055||
        Math.hypot(x-village.x,z-village.z)<villageRadius||
        Math.hypot(x-belfry.x,z-belfry.z)<templeClearingRadius||
+       Math.hypot(x-graveyard.x,z-graveyard.z)<graveyard.clearing||
        (Math.abs(x)<16&&Math.abs(z)<12)||trails.some(g=>Math.hypot(x-g.x,z-g.z)<9))continue;
     tree(x,z,h,true,size);
   }
   for(let i=0;i<165000;i++){
     const x=range(forestRadius+3),z=range(forestRadius+3);
-    if(Math.hypot(x,z)>forestRadius+3||Math.hypot(x-village.x,z-village.z)<villageRadius-1)continue;
+    if(Math.hypot(x,z)>forestRadius+3||Math.hypot(x-village.x,z-village.z)<villageRadius-1||Math.hypot(x-graveyard.x,z-graveyard.z)<graveyard.clearing-1||Math.hypot(x-belfry.x,z-belfry.z)<templeClearingRadius-1)continue;
     if(trails.some(g=>Math.abs(x-g.x)<5.2&&z>g.z-7.5&&z<g.z+3.8))continue;
     const d=path(x,z);
     if(d<0){

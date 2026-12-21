@@ -1,3 +1,4 @@
+import {sizeHeldParts} from './weaponProportions';
 import * as THREE from 'three';
 import {
   ArticulatedActor,
@@ -1760,6 +1761,11 @@ export function buildDetailedMonsterModel(
   };
 
   const built = builders[kind](ctx);
+  const heldLimits:Partial<Record<RegularMonsterKind,readonly [number,number]>>={
+    skeleton:[1.85,.29],knight:[1.03,.32],brute:[.96,.36],goblin:[.62,.26],
+    ratman:[.33,.23],kobold:[1.40,.32],ogre:[1.10,.42],sentinel:[1.80,.43],cultist:[.39,.25],
+  };
+  if(heldLimits[kind])sizeHeldParts(built.weaponPivot,heldLimits[kind]!);
   if(built.leftElbow&&built.rightElbow){
     bodyGroup.updateMatrixWorld(true);
     for(const [arm,elbow] of [[built.leftArm,built.leftElbow],[built.rightArm,built.rightElbow]] as const){

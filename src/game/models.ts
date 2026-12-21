@@ -1,3 +1,4 @@
+import {sizeHeldParts} from './weaponProportions';
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {
@@ -1628,6 +1629,7 @@ export function buildEnemyModel(
     pommel.position.set(0, 0, -0.1);
     weaponPivot.add(blade, axeHead, pommel);
   }
+  sizeHeldParts(weaponPivot,bossVariant==='bone_reaper'?[1.64,.78]:bossVariant==='ash_inquisitor'?[1.75,.48]:bossVariant==='plague_colossus'?[1.25,.48]:[1.20,.44]);
   const torsoPivot=new THREE.Group();torsoPivot.position.y=.66;
   const upperParts=bodyGroup.children.filter(o=>o!==leftLeg&&o!==rightLeg);bodyGroup.add(torsoPivot);
   bodyGroup.updateMatrixWorld(true);for(const part of upperParts)torsoPivot.attach(part);
@@ -1778,6 +1780,7 @@ export function buildAlliedSkeletonModel(textures: DungeonTextureSet): Articulat
     const geometry=mergeGeometries(geos);geos.forEach(g=>g.dispose());
     const m=new THREE.Mesh(geometry,material);m.castShadow=material!==glow;m.receiveShadow=true;parent.add(m);hitMeshes.push(m);
   }
+  sizeHeldParts(weaponPivot,[1.55,.29]);
   const hpGroup=new THREE.Group();hpGroup.position.y=2.1;hpGroup.visible=false;
   const hpBg=new THREE.Mesh(new THREE.PlaneGeometry(.92,.13),new THREE.MeshBasicMaterial({color:0x061314,side:THREE.DoubleSide}));
   const hpFill=new THREE.Mesh(new THREE.PlaneGeometry(.84,.08),new THREE.MeshBasicMaterial({color:0x14b8a6,side:THREE.DoubleSide}));

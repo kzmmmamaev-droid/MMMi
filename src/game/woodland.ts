@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {camp,trails,village,villageRadius,belfry,templeClearingRadius,terrainSize} from './camp';
+import {camp,trails,village,villageRadius,belfry,templeClearingRadius,terrainSize,graveyard} from './camp';
 
 const tau=Math.PI*2;
 const v=(x:number,y:number,z:number)=>new T.Vector3(x,y,z);
@@ -10,12 +10,12 @@ export function forestTerrain(){
   const geometry=new T.PlaneGeometry(size,size,n,n).rotateX(-Math.PI/2);
   const pos=geometry.attributes.position;
   const heights=new Float32Array(pos.count);
-  const clearings=[camp,...trails,village,belfry];
+  const clearings=[camp,...trails,village,belfry,graveyard];
   for(let i=0;i<pos.count;i++){
     const x=pos.getX(i),z=pos.getZ(i);
     let fade=1;
     for(const c of clearings){
-      const r=c===village?villageRadius+2:c===belfry?templeClearingRadius:c===camp?8:9;
+      const r=c===village?villageRadius+2:c===belfry?templeClearingRadius:c===graveyard?graveyard.clearing:c===camp?8:9;
       fade=Math.min(fade,T.MathUtils.smoothstep(Math.hypot(x-c.x,z-c.z),r,r+7));
     }
     const y=fade*(1.12*Math.sin(.165*x+.06*z)*Math.cos(.153*z)

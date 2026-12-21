@@ -380,7 +380,10 @@ export function mountHeroAvatar(actor:ArticulatedActor,kind:HeroClassId,onReady:
       offhand.add(part);
       part.position.sub(kind==='rogue'?v(0,-.52,.04):v(-.04,-.5,.1));
     }
-    if(offhand.children.length)model.add(offhand);
+    if(offhand.children.length){
+      // Offhand dagger/focus should be smaller than the main weapon.
+      offhand.scale.setScalar(kind==='rogue'?.74:.80);model.add(offhand);
+    }
     // Keep only the class's standard weapon; armor, helmet and other equipped
     // gear never replace any part of the uploaded appearance.
     for(const part of [...actor.weaponPivot.children])weapon.add(part);

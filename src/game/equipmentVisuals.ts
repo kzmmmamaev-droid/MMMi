@@ -1,3 +1,4 @@
+import {sizeWeapon,weaponLimits} from './weaponProportions';
 import * as THREE from 'three';
 import { MATERIAL_META } from './loot';
 import { DungeonTextureSet } from './textures';
@@ -1918,6 +1919,9 @@ export function buildEquippedWeaponGroup(
     }
   }
 
+  sizeWeapon(group,weaponLimits[iconId]??[1.1,.35],
+    new THREE.Vector3().fromArray(group.userData.gripCenter??[0,.02,-.06]),
+    new THREE.Vector3().fromArray(group.userData.gripAxis??[0,0,1]));
   return { group, baseMats, accentMats };
 }
 
