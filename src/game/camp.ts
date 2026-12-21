@@ -1,4 +1,6 @@
 export const camp = {x:0,z:2};
+// Sanctuary includes a quiet buffer well beyond the visible fire.
+export const campSafeRadius=18;
 export const residents = [
   {id:'merchant',name:'Мира',role:'Торговка',x:82,z:-88.6,cloth:0x328c84},
   {id:'smith',name:'Бран',role:'Кузнец',x:106,z:-90.6,cloth:0xa04429},

@@ -6,87 +6,61 @@ import { belfry, templeScale, templeHalfWidth, templeHalfDepth } from './camp';
 // exporter transforms, so adjacent faces share the same masonry courses.
 export const templeFootprint = { minX: belfry.x-templeHalfWidth, maxX: belfry.x+templeHalfWidth, minZ: belfry.z-templeHalfDepth, maxZ: belfry.z+templeHalfDepth };
 
-function surfaceTiles(roof: boolean) {
-  const size=256, color=new Uint8Array(size*size*4), relief=new Uint8Array(color.length);
-  const cols=roof?6:3, rows=roof?6:4;
-  const hash=(x:number,y:number)=>{
-    const v=Math.sin(x*127.1+y*311.7+17.9)*43758.5453;
-    return v-Math.floor(v);
-  };
+// A large, periodic atlas of individual masonry courses, not a crop of
+// the same three stones. Dark sandstone has fine sediment, granular pits,
+// staggered chipped edges and subtly different mineral pigment per block.
+function surfaceTiles(roof:boolean) {
+  const size=1024, color=new Uint8Array(size*size*4),relief=new Uint8Array(color.length);
+  const cols=roof?23:17,rows=roof?24:26;
   const wrap=(v:number,n:number)=>((v%n)+n)%n;
+  const hash=(x:number,y:number)=>{
+    let n=(Math.imul(x,374761393)+Math.imul(y,668265263)+1442695041)|0;
+    n=Math.imul(n^(n>>>13),1274126177);return ((n^(n>>>16))>>>0)/4294967296;
+  };
+  const fract=(n:number)=>n-Math.floor(n);
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-    const v=y/size*rows, row=Math.floor(v), fy=v-row;
-    const u=x/size*cols+(row%2)*.5, col=Math.floor(u), fx=u-col;
-    const seed=hash(wrap(col,cols),row), noise=hash(x,y)-.5;
-    const edge=Math.min(fx,1-fx,fy,1-fy);
-    const seam=roof ? Math.min(fx,1-fx)<.026 : edge<.035+.012*noise;
-    const bevel=T.MathUtils.smoothstep(edge,.03,.105);
-    const grain=10*noise+4*Math.sin(x*.31)*Math.cos(y*.28)+3*Math.sin(x*.071+y*.085);
-    // Slate/clay shingles have overlap shadows and gently raised centres.
-    const lap=roof ? 1-T.MathUtils.smoothstep(fy,.025,.19) : 0;
-    const ridge=roof ? Math.sin(Math.PI*fx)*9 : 0;
-    const light=seam?25+grain*.4:(roof?67:82)+(seed-.5)*(roof?24:29)+grain+bevel*12-lap*32+ridge;
-    const moss=roof?0:Math.max(0,Math.sin(x*.078+y*.034)-.67)*12;
-    const tint=roof?[light+9,light-5,light-9]:[light-5,light+moss,light+3];
-    const h=seam?30:82+bevel*65+(roof?ridge*3-lap*34:0)+noise*12;
+    const v=y/size*rows,row=Math.floor(v),fy=fract(v);
+    const shift=roof?(row%2)*.5:row%2*.5+(hash(0,row)-.5)*.24;
+    const u=x/size*cols+shift,col=Math.floor(u),fx=fract(u);
+    const seed=hash(wrap(col,cols),row),accent=hash(wrap(col+41,cols),row+13);
+    const n=hash(x,y)-.5,coarse=hash(x>>2,y>>2)-.5;
+    const chipped=(hash(x>>3,y>>3)-.5)*.038;
+    const edge=Math.min(fx,1-fx,fy,1-fy),joint=roof?Math.min(fx,1-fx)<.018:edge<.027+chipped;
+    const bevel=T.MathUtils.smoothstep(edge,.024,.098);
+    const layers=Math.sin(y*.57+3*Math.sin(x*.024+y*.018))*2.2;
+    const grit=n*12+coarse*7+layers+2.6*Math.sin(x*.23+y*.09);
+    const lap=roof?1-T.MathUtils.smoothstep(fy,.025,.21):0;
+    const ridge=roof?Math.sin(Math.PI*fx)*7:0;
+    const stone=joint?22+grit*.38:(roof?63:51)+(seed-.5)*(roof?21:24)+grit+bevel*13-lap*24+ridge;
+    const mineral=(accent-.5)*8;
+    const tint=roof?[stone+3,stone+1,stone-2]:[stone+mineral+2,stone+mineral*.42,stone-2-mineral*.55];
+    const h=joint?35:95+bevel*55+grit*.65+(roof?ridge*3-lap*24:0);
     const i=(y*size+x)*4;
-    color.set([...tint.map(n=>T.MathUtils.clamp(n,0,255)),255],i);
-    relief.set([h,h,h,255],i);
+    color[i]=tint[0];color[i+1]=tint[1];color[i+2]=tint[2];color[i+3]=255;
+    relief[i]=relief[i+1]=relief[i+2]=h;relief[i+3]=255;
   }
-  function texture(pixels:Uint8Array,srgb=false){
-    const t=new T.DataTexture(pixels,size,size);
-    t.wrapS=t.wrapT=T.RepeatWrapping;
-    t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;
-    t.anisotropy=8;
-    if(srgb)t.colorSpace=T.SRGBColorSpace;
-    t.needsUpdate=true;
-    return t;
-  }
-  return {map:texture(color,true),bumpMap:texture(relief)};
+  return {map:surfaceTexture(color,size,true),bumpMap:surfaceTexture(relief,size)};
 }
-
-// Crop the actual surface pixels from the supplied three-view render. The
-// orthographic tower roof has straight courses; the larger tower wall gives
-// a more detailed sample of the weathered stone.
-function referenceSurface(image:HTMLImageElement, crop:[number,number,number,number]){
-  const size=256,canvas=document.createElement('canvas');
-  canvas.width=canvas.height=size;
-  const ctx=canvas.getContext('2d',{willReadFrequently:true})!;
-  ctx.drawImage(image,...crop,0,0,size,size);
-  const pixels=ctx.getImageData(0,0,size,size), original=new Uint8ClampedArray(pixels.data);
-  const margin=9;
-  // Blend opposing edges so the repeated image does not show hard joins.
+function surfaceTexture(pixels:Uint8Array,size:number,srgb=false){
+  const t=new T.DataTexture(pixels,size,size);
+  t.wrapS=t.wrapT=T.RepeatWrapping;
+  t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;
+  t.anisotropy=8;if(srgb)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;
+  return t;
+}
+function timberSurface(){
+  const size=256,color=new Uint8Array(size*size*4),relief=new Uint8Array(color.length);
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-    const i=(y*size+x)*4;
-    const tx=Math.max(0,1-Math.min(x,size-1-x)/margin)*.5;
-    const ty=Math.max(0,1-Math.min(y,size-1-y)/margin)*.5;
-    const oppositeX=(y*size+size-1-x)*4,oppositeY=((size-1-y)*size+x)*4;
-    const oppositeBoth=((size-1-y)*size+size-1-x)*4;
-    for(let k=0;k<3;k++)pixels.data[i+k]=original[i+k]*(1-tx)*(1-ty)+original[oppositeX+k]*tx*(1-ty)+original[oppositeY+k]*(1-tx)*ty+original[oppositeBoth+k]*tx*ty;
+    const u=x/size*Math.PI*2,t=y/size*Math.PI*2;
+    const knot=.12*Math.sin(t*2+u*3)+.032*Math.sin(t*6-u*5);
+    const vein=Math.pow(.5+.5*Math.cos((u+knot)*19),6);
+    const split=Math.pow(.5+.5*Math.cos((u+knot*.45)*5),22);
+    const grain=8*Math.sin(u*48+t*2)+5*Math.sin(u*74-t*7);
+    const light=75-27*vein-14*split+grain+7*Math.sin(t+u*2);
+    const i=(y*size+x)*4;color[i]=light*1.14;color[i+1]=light*.83;color[i+2]=light*.62;color[i+3]=255;
+    relief[i]=relief[i+1]=relief[i+2]=110-38*vein-22*split+grain;relief[i+3]=255;
   }
-  ctx.putImageData(pixels,0,0);
-  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
-  const bumpCanvas=document.createElement('canvas');bumpCanvas.width=bumpCanvas.height=size;
-  const bumpCtx=bumpCanvas.getContext('2d')!;
-  const bump=bumpCtx.createImageData(size,size);
-  for(let i=0;i<pixels.data.length;i+=4){
-    const l=pixels.data[i]*.299+pixels.data[i+1]*.587+pixels.data[i+2]*.114;
-    const h=T.MathUtils.clamp((l-65)*1.45+128,0,255);
-    bump.data.set([h,h,h,255],i);
-  }
-  bumpCtx.putImageData(bump,0,0);
-  const bumpMap=new T.CanvasTexture(bumpCanvas);
-  for(const t of [map,bumpMap]){
-    t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;
-    t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.generateMipmaps=true;
-  }
-  // Compute a linear-light mean for the distance-dependent contrast reduction.
-  const mean=new T.Color(0,0,0),sample=new T.Color();
-  for(let i=0;i<pixels.data.length;i+=16){
-    sample.setRGB(pixels.data[i]/255,pixels.data[i+1]/255,pixels.data[i+2]/255,T.SRGBColorSpace);mean.add(sample);
-  }
-  mean.multiplyScalar(16/pixels.data.length);
-  return {map,bumpMap,mean};
+  return {map:surfaceTexture(color,size,true),bumpMap:surfaceTexture(relief,size)};
 }
 
 function archTexture(image:HTMLImageElement,crop:[number,number,number,number],door=false){
@@ -128,13 +102,15 @@ function decorateTemple(root:T.Group,image:HTMLImageElement){
 // contrast and bump derivatives while breaking up the repeat with spatially
 // stable, low-frequency colour variation rather than screen-space noise.
 function stabilizeSurface(material:T.MeshStandardMaterial,roof:boolean){
-  const mean={value:new T.Color(roof?0x514b45:0x64615a)};
+  const mean={value:new T.Color(roof?0x413f3c:0x393834)};
   material.onBeforeCompile=shader=>{
     shader.uniforms.templeMean=mean;
+    shader.uniforms.templeStone={value:roof?0:1};
     shader.vertexShader='varying vec3 vTemplePosition;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>','#include <begin_vertex>\nvTemplePosition = position;');
     shader.fragmentShader=`varying vec3 vTemplePosition;
       uniform vec3 templeMean;
+      uniform float templeStone;
       float templeHash(vec3 p){
         return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);
       }
@@ -149,27 +125,37 @@ function stabilizeSurface(material:T.MeshStandardMaterial,roof:boolean){
         #include <map_fragment>
         float templeDistance=length(vViewPosition);
         float templeFar=smoothstep(18.0,65.0,templeDistance);
-        float weather=templeNoise(vTemplePosition*1.35);
-        float broadWeather=templeNoise(vTemplePosition*.52+vec3(7.0));
-        diffuseColor.rgb=mix(diffuseColor.rgb,templeMean*diffuse,templeFar*.48);
-        diffuseColor.rgb*=.87+.19*weather+.12*broadWeather;
+        float weather=templeNoise(vTemplePosition*2.35);
+        float broadWeather=templeNoise(vTemplePosition*.48+vec3(7.0));
+        // Rain streaks are narrow in the facade plane and long vertically.
+        // Object-coordinate noise never restarts at a UV tile boundary.
+        vec3 streakPos=vTemplePosition*vec3(13.0,.62,13.0);
+        float runs=templeNoise(streakPos+vec3(4.0,12.0,5.0));
+        float patch=templeNoise(vTemplePosition*vec3(.75,.35,.75)+vec3(21.0));
+        float damp=smoothstep(.57,.84,runs)*smoothstep(.34,.68,patch);
+        float mineral=smoothstep(.78,.93,runs)*smoothstep(.60,.83,patch);
+        diffuseColor.rgb=mix(diffuseColor.rgb,templeMean*diffuse,templeFar*.30);
+        diffuseColor.rgb*=.80+.19*weather+.30*broadWeather;
+        diffuseColor.rgb*=1.0-templeStone*damp*.42;
+        diffuseColor.rgb+=templeStone*mineral*vec3(.022,.019,.014);
       `).replace('#include <normal_fragment_maps>',
         T.ShaderChunk.normal_fragment_maps.replace('dHdxy_fwd(), faceDirection',
           'dHdxy_fwd() * (1.0 - smoothstep(13.0, 48.0, length(vViewPosition))), faceDirection'));
   };
-  material.customProgramCacheKey=()=> 'temple-stable-v1';
+  material.customProgramCacheKey=()=> 'temple-weathered-v2-'+(roof?'roof':'stone');
   return mean;
 }
 
 export function textureTemple(model:T.Object3D) {
   const root=new T.Group();
-  const stone=surfaceTiles(false), tiles=surfaceTiles(true);
+  const stone=surfaceTiles(false), tiles=surfaceTiles(true), timber=timberSurface();
   const materials=[
     new T.MeshStandardMaterial({...stone,roughness:.96,bumpScale:.025}),
     new T.MeshStandardMaterial({...tiles,roughness:.87,bumpScale:.018}),
     new T.MeshStandardMaterial({color:0x89613a,metalness:.65,roughness:.52}),
+    new T.MeshStandardMaterial({...timber,roughness:.96,bumpScale:.035}),
   ];
-  const surfaceMeans=[stabilizeSurface(materials[0],false),stabilizeSurface(materials[1],true)];
+  stabilizeSurface(materials[0],false);stabilizeSurface(materials[1],true);
   model.updateMatrixWorld(true);
   const bounds=new T.Box3().setFromObject(model), center=bounds.getCenter(new T.Vector3());
   model.traverse(o=>{
@@ -188,7 +174,12 @@ export function textureTemple(model:T.Object3D) {
       n.crossVectors(b.sub(a),c.sub(a)).normalize();
       const slope=Math.abs(n.y)>.15&&Math.abs(n.y)<.96;
       const isRoof=o.name==='Rectangle004'||((o.name==='Line001'||o.name==='Object001')&&slope);
-      const mat=o.name==='Line002'?2:isRoof?1:0;
+      // Box001 includes the masonry tower and the four open-belfry
+      // supports. Only the vertical faces beside the bell become timber.
+      const minY=Math.min(p.getY(i),p.getY(i+1),p.getY(i+2));
+      const maxY=Math.max(p.getY(i),p.getY(i+1),p.getY(i+2));
+      const isPost=o.name==='Box001'&&Math.abs(n.y)<.2&&minY>9.25&&maxY<10.75&&maxY-minY>1.3;
+      const mat=o.name==='Line002'?2:isRoof?1:isPost?3:0;
       if(mat!==last){
         if(last>=0)geo.addGroup(start,i-start,last);
         start=i;last=mat;
@@ -204,8 +195,8 @@ export function textureTemple(model:T.Object3D) {
       }
       for(let j=i;j<i+3;j++){
         q.fromBufferAttribute(p,j);
-        uv[j*2]=q.dot(u)*templeScale/(isRoof?1.8:2.4);
-        uv[j*2+1]=q.dot(v)*templeScale/(isRoof?2.16:1.6);
+        uv[j*2]=q.dot(u)*templeScale/(isPost?.86:isRoof?7.2:10.7);
+        uv[j*2+1]=q.dot(v)*templeScale/(isPost?4.1:isRoof?6.7:10.4);
       }
     }
     if(last>=0)geo.addGroup(start,p.count-start,last);
@@ -213,23 +204,16 @@ export function textureTemple(model:T.Object3D) {
     const mesh=new T.Mesh(geo,materials);
     mesh.name=o.name;mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
   });
-  let referenceMaps:ReturnType<typeof referenceSurface>[]=[];
   let disposeDecoration:(()=>void)|undefined;
   return {root,applyReference(image:HTMLImageElement){
-    if(referenceMaps.length)return;
-    referenceMaps=[referenceSurface(image,[290,401,112,137]),referenceSurface(image,[1050,17,84,96])];
-    for(let i=0;i<2;i++){
-      materials[i].map=referenceMaps[i].map;materials[i].bumpMap=referenceMaps[i].bumpMap;
-      surfaceMeans[i].value.copy(referenceMaps[i].mean);
-      materials[i].bumpScale=i===0?.024:.016;materials[i].needsUpdate=true;
-    }
-    disposeDecoration=decorateTemple(root,image);
+    // Retain original stained glass and doors, but never replace the large
+    // weathered atlases with the tiny repetitive image crops.
+    if(!disposeDecoration)disposeDecoration=decorateTemple(root,image);
   },dispose(){
     disposeDecoration?.();
-    referenceMaps.forEach(t=>{t.map.dispose();t.bumpMap.dispose();});
     root.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});
     materials.forEach(m=>m.dispose());
-    [stone.map,stone.bumpMap,tiles.map,tiles.bumpMap].forEach(t=>t.dispose());
+    [stone.map,stone.bumpMap,tiles.map,tiles.bumpMap,timber.map,timber.bumpMap].forEach(t=>t.dispose());
   }};
 }
 

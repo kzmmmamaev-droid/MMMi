@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import {createCompanionSurfaces,type CompanionSurfaceMaps} from './companionTextures';
 
+// World-space repeat of each material-matched floor tile. The atlas cells
+// contain different numbers and shapes of individual stones; scale each
+// theme separately rather than stretching one cell across an entire room.
+const FLOOR_TILE_METERS=[2.5,2.8,3.0,2.5,2.25,3.2,2.8,2.2,2.6,2.7] as const;
+export function dungeonFloorTileMeters(plan:number){
+  return FLOOR_TILE_METERS[((plan-1)%10+10)%10];
+}
+
 export interface DungeonTextureSet {
   floorColor: THREE.CanvasTexture;
   floorRoughness: THREE.CanvasTexture;

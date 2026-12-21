@@ -1,8 +1,8 @@
 /** Deterministic map, quest and locomotion regression test. */
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {camp,village,trails,forestRadius,terrainSize,cellar,cellarRoute,cellarExit,storyCompleteStage} from '../src/game/camp';
-import {forestDanger,forestEncounters,forestSpawnAllowed} from '../src/game/forestEncounters';
+import {camp,campSafeRadius,village,trails,forestRadius,terrainSize,cellar,cellarRoute,cellarExit,storyCompleteStage} from '../src/game/camp';
+import {forestDanger,forestEncounters,forestSpawnAllowed,forestSheltered} from '../src/game/forestEncounters';
 import {getFloorBlueprint} from '../src/game/dungeonLayouts';
 import {DungeonEngine} from '../src/game/DungeonEngine';
 import {HERO_CLASSES} from '../src/game/types';
@@ -17,6 +17,15 @@ assert.ok(Math.hypot(trails[2].x,trails[2].z)>300);
 const spawns=forestEncounters();
 assert.ok(spawns.length>1000);
 assert.ok(spawns.every(m=>forestSpawnAllowed(m.x,m.z)));
+assert.ok(campSafeRadius>=18);
+assert.ok(spawns.every(m=>Math.hypot(m.x-camp.x,m.z-camp.z)>=campSafeRadius+1.5));
+for(let angle=0;angle<Math.PI*2;angle+=Math.PI/8){
+  for(const distance of [0,10,17.9]){
+    const x=camp.x+Math.cos(angle)*distance,z=camp.z+Math.sin(angle)*distance;
+    assert.ok(forestSheltered(x,z));assert.ok(!forestSpawnAllowed(x,z,.9));
+  }
+}
+console.log('Nearest encounter to camp:',Math.min(...spawns.map(m=>Math.hypot(m.x-camp.x,m.z-camp.z))).toFixed(2));
 assert.ok(spawns.some(m=>Math.hypot(m.x,m.z)>350));
 assert.ok(forestDanger(-300,-100)>forestDanger(-80,-30));
 console.log('Crypt distances from camp:',trails.map(g=>Math.round(Math.hypot(g.x-camp.x,g.z-camp.z))),'forest encounters:',spawns.length);
@@ -50,7 +59,7 @@ const mock=()=>Object.assign(Object.create(proto),{
   heroClass:'mage',isDead:false,isPaused:false,attackCooldown:0,attackSwingTimer:0,
   skillSwing:false,strikePending:false,dashTimer:0,attackHeld:false,cursorAimActive:false,
   playerX:0,playerZ:0,playerYaw:0,moveInputX:1,moveInputY:0,
-  attackCombo:0,level:1,stealth:0,hitFlashTimer:0,attributes:{wisdom:10},
+  attackCombo:0,slashDirection:1,level:1,stealth:0,hitFlashTimer:0,attributes:{wisdom:10},
   mana:170,cooldowns:{skill1:0,skill2:0,skill3:0,skill4:0,dash:0},
   skillLevels:{skill1:1,skill2:1,skill3:1,skill4:1},heroActor:{root:new T.Group()},
   playerLight:{position:new T.Vector3()},keyLight:{position:new T.Vector3(),target:{position:new T.Vector3()}},

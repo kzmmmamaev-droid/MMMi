@@ -1,3 +1,4 @@
+import {nextSlashDirection,type SlashDirection} from './heroCombatPose';
 import {damageGrowth,damageRankMultiplier} from './damageGrowth';
 import {mountHeroAvatar} from './heroAvatar';
 import {animateEnemyPose} from './enemyMotion';
@@ -58,7 +59,7 @@ import {
   sampleLoadedMapHeight,
 } from './mapLoader';
 import { soundEngine } from './sound';
-import { createDungeonTextures, DungeonTextureSet } from './textures';
+import { createDungeonTextures,dungeonFloorTileMeters, DungeonTextureSet } from './textures';
 import {
   CameraMode,
   CustomMapConfig,
@@ -439,6 +440,7 @@ export class DungeonEngine {
   private strikePending = false;
   private skillSwing = false;
   private attackCombo = 0;
+  private slashDirection:SlashDirection=1;
   private attackSwingTimer = 0;
   private attackCooldown = 0;
   private dashTimer = 0;
@@ -953,14 +955,14 @@ export class DungeonEngine {
       map: this.textures.floorColor,
       roughnessMap: this.textures.floorRoughness,
       bumpMap: this.textures.floorBump,
-      bumpScale: 0.14,
+      bumpScale: 0.045,
       roughness: 0.85,
       metalness: 0.05,
     });
 
+    const tileMeters=dungeonFloorTileMeters(plan);
     if (bp.walkableRects.length > 0) {
       // Exact segmented room-and-corridor floor meshes with seamless world-space UVs
-      const tileMeters = 15.0;
       for (const rect of bp.walkableRects) {
         const w = rect.x2 - rect.x1;
         const d = rect.z2 - rect.z1;
@@ -996,7 +998,7 @@ export class DungeonEngine {
       const floorUv = floorGeo.attributes.uv;
       if (floorUv) {
         for (let i = 0; i < floorUv.count; i++) {
-          floorUv.setXY(i, floorUv.getX(i) * 5, floorUv.getY(i) * 5);
+          floorUv.setXY(i, (floorUv.getX(i)-.5)*(DUNGEON_HALF*2+16)/tileMeters, (floorUv.getY(i)-.5)*(DUNGEON_HALF*2+16)/tileMeters);
         }
         floorUv.needsUpdate = true;
       }
@@ -2295,6 +2297,7 @@ export class DungeonEngine {
     this.strikePending=true;
     this.skillSwing=false;
     this.attackCombo = (this.attackCombo + 1) % 3;
+    if(this.heroClass==='warrior')this.slashDirection=nextSlashDirection(this.slashDirection);
 
     if (this.cursorAimActive) {
       this.aimTowardCursor();
@@ -2346,7 +2349,7 @@ export class DungeonEngine {
         this.playerZ + dirZ * 1.1,
         this.playerYaw,
         cls.attackRange * 0.85,
-        slashColor
+        slashColor,this.heroClass==='warrior'?this.slashDirection:1
       );
 
       const dmgMult = this.attackCombo === 2 ? 1.35 : 1.0;
@@ -3174,9 +3177,13 @@ export class DungeonEngine {
       const dz = e.z - this.playerZ;
       const len = Math.max(0.01, Math.hypot(dx, dz));
       const kbFactor = e.isBoss && !e.isMiniBoss ? 0.22 : e.isMiniBoss || e.kind === 'brute' ? 0.32 : 0.65;
+      const oldX=e.x,oldZ=e.z;
       e.x += (dx / len) * knockback * kbFactor;
       e.z += (dz / len) * knockback * kbFactor;
       this.constrainToArena(e);
+      if(!this.floor&&!e.isBoss&&!forestSpawnAllowed(e.x,e.z,e.radius+.4)){
+        e.x=oldX;e.z=oldZ;
+      }
     }
 
     const ey = this.getGroundY(e.x, e.z);
@@ -3518,7 +3525,7 @@ export class DungeonEngine {
     z: number,
     yaw: number,
     radius: number,
-    colorHex: number
+    colorHex: number,direction:SlashDirection=1
   ): void {
     const geo = new THREE.RingGeometry(
       radius * 0.45,
@@ -3538,9 +3545,9 @@ export class DungeonEngine {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(x, y, z);
     mesh.rotation.x = -Math.PI / 2;
-    mesh.rotation.z = yaw - Math.PI / 2;
+    mesh.rotation.z = yaw - Math.PI / 2 + direction*.38;
     this.vfxGroup.add(mesh);
-    this.slashes.push({ mesh, life: 0.16, maxLife: 0.16, expandSpeed: 1.8, spinSpeed: 0 });
+    this.slashes.push({ mesh, life: 0.16, maxLife: 0.16, expandSpeed: 1.8, spinSpeed: -direction*4.8 });
   }
 
   private spawnRingWave(x: number, y: number, z: number, maxRadius: number, colorHex: number): void {
@@ -3993,8 +4000,8 @@ export class DungeonEngine {
 
     this.attackSwingTimer=Math.max(0,this.attackSwingTimer-dt);
     const progress=1-this.attackSwingTimer/this.swingDuration;
-    if(this.heroAvatar?.ready)this.heroAvatar.update(dt,elapsed,this.playerX-oldX,this.playerZ-oldZ,this.playerYaw,progress,this.attackCombo,this.skillSwing,THREE.MathUtils.clamp(this.hitFlashTimer/.16,0,1),this.dashTimer>0);
-    else this.motion.update(dt,elapsed,this.playerX-oldX,this.playerZ-oldZ,this.playerYaw,progress,this.attackCombo,this.skillSwing);
+    if(this.heroAvatar?.ready)this.heroAvatar.update(dt,elapsed,this.playerX-oldX,this.playerZ-oldZ,this.playerYaw,progress,this.attackCombo,this.skillSwing,THREE.MathUtils.clamp(this.hitFlashTimer/.16,0,1),this.dashTimer>0,false,this.slashDirection);
+    else this.motion.update(dt,elapsed,this.playerX-oldX,this.playerZ-oldZ,this.playerYaw,progress,this.attackCombo,this.skillSwing,this.slashDirection);
     if(this.strikePending && progress>=.43)this.resolveBasicStrike();
 
     this.playerLight.position.set(this.playerX, playerY + 3.4, this.playerZ);
@@ -4283,7 +4290,7 @@ export class DungeonEngine {
     e.x+=Math.sin(e.yaw)*step;
     e.z+=Math.cos(e.yaw)*step;
     const blocked=this.constrainToArena(e) ||
-      (!this.floor && !forestSpawnAllowed(e.x,e.z,0)) ||
+      (!this.floor && !forestSpawnAllowed(e.x,e.z,e.radius+.4)) ||
       this.enemies.some(o=>o!==e&&!o.dead&&(o.x-e.x)**2+(o.z-e.z)**2<(o.radius+e.radius)**2);
     if(blocked){
       e.x=x;e.z=z;p.timer=0;
@@ -4551,7 +4558,7 @@ export class DungeonEngine {
             e.z = bestZ;
           }
         }
-        if(!this.floor&&!e.isBoss&&!forestSpawnAllowed(e.x,e.z,0)){
+        if(!this.floor&&!e.isBoss&&!forestSpawnAllowed(e.x,e.z,e.radius+.4)){
           e.x=prevX;e.z=prevZ;isChasingMove=false;
         }
       } else if (!e.isRanged && canAggro && dist <= e.attackRange + 0.5 && e.attackTimer <= 0) {
@@ -4664,6 +4671,7 @@ export class DungeonEngine {
       const arenaHalf = this.getArenaHalf();
       let remove =
         p.life <= 0 ||
+        (!this.floor&&!p.fromPlayer&&forestSheltered(p.x,p.z)) ||
         Math.abs(p.x) > arenaHalf ||
         Math.abs(p.z) > arenaHalf ||
         this.isPointInsideWall(p.x, p.z, p.radius * 0.6);

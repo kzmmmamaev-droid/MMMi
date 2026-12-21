@@ -3,13 +3,14 @@
  * Run with: node --import tsx scripts/check-hero-run.ts
  */
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {HeroAvatarPose} from '../src/game/heroAvatar';
 import {fittedHandAxis} from '../src/game/handPose';
 import {HERO_MODEL_SCALE,type HeroClassId} from '../src/game/types';
+import {nextSlashDirection,swordArc,type SlashDirection} from '../src/game/heroCombatPose';
 
 function geometryOnly(kind:HeroClassId):ArrayBuffer {
   const packed=Buffer.concat([0,1,2].map(i=>readFileSync(new URL('../public/assets/heroes/'+kind+'-'+i+'.bin',import.meta.url))));
@@ -59,6 +60,7 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
     const kneeBins=Array.from({length:10},()=>[] as number[]);
     let clear=0,opposite=0,maxArmSpeed=0,maxFootSpread=0,minGround=Infinity,maxLaneWidth=0,minLaneWidth=Infinity,minPushOff=Infinity,maxWristError=0,minThumbDot=1;
     let lastArm:T.Quaternion|undefined,lastHip:number|undefined,maxHipStep=0;
+    let minLean=Infinity,maxLean=-Infinity,hipMin=Infinity,hipMax=-Infinity,ankleMin=Infinity,ankleMax=-Infinity;
     const pos=(n:string)=>pose.bone(n).getWorldPosition(new T.Vector3()).z/HERO_MODEL_SCALE;
     for(let i=0;i<480;i++){
       pose.update(1/120,i/120,0,rate/120,0,1,1,false);
@@ -77,6 +79,16 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
       // Sample actual joint angles over one stride, not just the input targets.
       kneeBins[Math.floor((pose as unknown as {phase:number}).phase*10)].push(flexion);
       const phase=(pose as unknown as {phase:number}).phase;
+      const neck=pose.bone('Neck').getWorldPosition(new T.Vector3()),pelvis=pose.bone('Hips').getWorldPosition(new T.Vector3());
+      const axis=neck.sub(pelvis);
+      const lean=T.MathUtils.radToDeg(Math.atan2(axis.z,axis.y));
+      minLean=Math.min(minLean,lean);maxLean=Math.max(maxLean,lean);
+      const segment=pose.bone('ShinL').getWorldPosition(new T.Vector3()).sub(pose.bone('ThighL').getWorldPosition(new T.Vector3()));
+      const hipAngle=T.MathUtils.radToDeg(Math.atan2(segment.z,-segment.y));
+      hipMin=Math.min(hipMin,hipAngle);hipMax=Math.max(hipMax,hipAngle);
+      const footAxis=new T.Vector3(0,0,1).applyQuaternion(pose.bone('FootL').getWorldQuaternion(new T.Quaternion()));
+      const footPitch=T.MathUtils.radToDeg(Math.atan2(-footAxis.y,footAxis.z));
+      ankleMin=Math.min(ankleMin,footPitch);ankleMax=Math.max(ankleMax,footPitch);
       const stance=rate===speed?stanceAtFull:T.MathUtils.lerp(.38,stanceAtFull,T.MathUtils.smoothstep(rate,0,6.4));
       if(phase>stance-.04&&phase<stance)minPushOff=Math.min(minPushOff,flexion);
       const left=pose.bone('FootL').getWorldPosition(new T.Vector3()),right=pose.bone('FootR').getWorldPosition(new T.Vector3());
@@ -105,11 +117,15 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
       if(Math.abs(kneeDifference)>.08){clear++;if(kneeDifference*handDifference<0)opposite++;}
     }
     const flexion=kneeBins.map(bin=>bin.reduce((sum,n)=>sum+n,0)/bin.length);
-    assert.ok(kneeBins.flat().every(n=>n>4&&n<100),kind+' hyperextended or overflexed knee');
-    assert.ok(minPushOff<(rate===speed?11:17),kind+' rear leg stays bent at push-off '+minPushOff);
-    assert.ok(Math.max(flexion[1],flexion[2])>flexion[0]&&Math.max(flexion[1],flexion[2])>28,kind+' missing stance compression');
-    assert.ok(flexion[5]>60&&flexion[6]>80,kind+' missing heel recovery');
-    assert.ok(flexion[9]<32,kind+' terminal swing does not extend naturally');
+    console.log(kind,rate,'trunk lean',minLean.toFixed(1),maxLean.toFixed(1),'hip swing',hipMin.toFixed(1),hipMax.toFixed(1),'foot roll',ankleMin.toFixed(1),ankleMax.toFixed(1));
+    assert.ok(minLean>8&&maxLean<23,kind+' unnatural trunk lean');
+    assert.ok(hipMin<-13&&hipMax>20,kind+' restricted hip movement');
+    assert.ok(ankleMin<-7&&ankleMax>27,kind+' no foot rollover');
+    assert.ok(kneeBins.flat().every(n=>n>15&&n<111),kind+' hyperextended or overflexed knee');
+    assert.ok(minPushOff>=16&&minPushOff<30,kind+' rear leg stays bent at push-off '+minPushOff);
+    assert.ok(Math.max(flexion[1],flexion[2])>flexion[0]&&Math.max(flexion[1],flexion[2])>37,kind+' missing stance compression');
+    assert.ok(flexion[5]>65&&flexion[6]>90,kind+' missing heel recovery');
+    assert.ok(flexion[9]>=19&&flexion[9]<38,kind+' terminal swing does not extend naturally');
     assert.ok(maxLaneWidth<.28&&minLaneWidth>.17,kind+' wide or crossing feet '+minLaneWidth+' '+maxLaneWidth);
     assert.ok(maxWristError<1&&minThumbDot>.97,kind+' twisted wrist '+maxWristError+' '+minThumbDot);
     console.log(kind,'knee flexion by stride decile',flexion.map(Math.round),'minimum',Math.min(...kneeBins.flat()).toFixed(1),'push-off',minPushOff.toFixed(1),'foot lanes',minLaneWidth.toFixed(3),maxLaneWidth.toFixed(3),'wrist error',maxWristError.toFixed(2));
@@ -123,4 +139,59 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
     else assert.ok(fullSpeedSpread>maxFootSpread*1.15,kind+' running stride not longer than slow stride');
     console.log(kind,rate.toFixed(2),'knee/hand',score.toFixed(3),'foot/hand',footScore.toFixed(3),'opposite lead',opposite+'/'+clear,'max foot spread',maxFootSpread.toFixed(3),'arm range',(Math.max(...arm)-Math.min(...arm)).toFixed(3),'peak arm speed',maxArmSpeed.toFixed(2),'min ground',minGround.toFixed(3),'max hip jump',maxHipStep.toFixed(4));
   }
+  if(kind==='warrior'&&process.env.HERO_RUN_PREVIEW){
+    // Inspect the actual skinned silhouette from the side in six gait phases.
+    const frames:unknown[]=[],phases=[.015,.15,.33,.48,.66,.92];
+    const indexes=skin.geometry.index?Array.from(skin.geometry.index.array):Array.from({length:vertexCount},(_,i)=>i);
+    for(const phase of phases){
+      (pose as unknown as {phase:number}).phase=phase;
+      // Refine pelvic inertia at a frozen cycle phase for a stable snapshot.
+      for(let i=0;i<30;i++){
+        (pose as unknown as {phase:number}).phase=phase;
+        pose.update(1/120,i/120,0,speed/120,0,1,1,false);
+      }
+      skin.skeleton.update();
+      const p:number[]=[];
+      for(let i=0;i<vertexCount;i++){
+        skin.getVertexPosition(i,vertex);p.push(...skin.localToWorld(vertex).toArray());
+      }
+      const joints=Object.fromEntries(['Hips','Spine','Chest','Neck','Head','UpperArmL','ForearmL','HandL','UpperArmR','ForearmR','HandR','ThighL','ShinL','FootL','ThighR','ShinR','FootR'].map(name=>[name,pose.bone(name).getWorldPosition(new T.Vector3()).toArray()]));
+      frames.push({phase,p,joints});
+    }
+    writeFileSync('/tmp/hero-gait-preview.json',JSON.stringify({indexes,frames}));
+  }
+  if(kind==='warrior'){
+    // Same weapon-to-hand orientation as mountHeroAvatar. Test both arcs on
+    // the real bones, independently of the damage combo.
+    for(let i=0;i<60;i++)pose.update(1/60,i/60,0,0,0,1,1,false);
+    const hand=pose.bone('HandR');
+    const grip=hand.getWorldQuaternion(new T.Quaternion()).invert().multiply(scene.getWorldQuaternion(new T.Quaternion()));
+    pose.setSwordGripOffset(grip);
+    const tip=(p:number,dir:SlashDirection)=>{
+      pose.update(1/120,0,0,0,0,p,1,false,0,false,false,dir);
+      return hand.getWorldPosition(new T.Vector3()).add(new T.Vector3(0,0,1.32*HERO_MODEL_SCALE).applyQuaternion(hand.getWorldQuaternion(new T.Quaternion()).multiply(grip)));
+    };
+    for(const dir of [-1,1] as const){
+      for(let i=0;i<36;i++)pose.update(1/120,i/120,0,0,0,1,1,false);
+      const samples:T.Vector3[]=[];
+      let last=tip(0,dir),maxJump=0,maxAt=0;
+      for(let i=1;i<=44;i++){
+        const point=tip(i/44,dir);
+        if([9,13,19,24,32].includes(i))samples.push(point.clone());
+        if(last.distanceTo(point)>maxJump){maxJump=last.distanceTo(point);maxAt=i/44;}last=point;
+        assert.ok(point.y>.12,'blade hits the ground');
+      }
+      console.log('sword direction',dir,'tip samples',samples.map(v=>v.toArray().map(n=>Number(n.toFixed(2)))));
+      assert.ok(dir*(samples[0].x-samples[4].x)>1.4,'blade did not travel across body');
+      assert.ok(samples[2].z>0.6,'blade does not pass in front of warrior at hit');
+      assert.ok(samples.every(v=>Number.isFinite(v.length())), 'invalid sword pose');
+      console.log('sword peak 120Hz tip step',maxJump.toFixed(3),'at',maxAt.toFixed(2));
+      assert.ok(maxJump<.86,'blade path snaps '+maxJump);
+    }
+    assert.equal(nextSlashDirection(1,.2),-1);
+    assert.equal(nextSlashDirection(-1,.2),1);
+    assert.equal(nextSlashDirection(1,.9),1);
+    assert.equal(swordArc(0,1).weight,0);assert.equal(swordArc(1,1).weight,0);
+  }
+
 }

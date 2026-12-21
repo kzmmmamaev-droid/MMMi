@@ -1,4 +1,4 @@
-import { camp, village, villageRadius, belfry, templeClearingRadius, templeEntrance, trails, forestRadius } from './camp';
+import { camp, campSafeRadius, village, villageRadius, belfry, templeClearingRadius, templeEntrance, trails, forestRadius } from './camp';
 import type { EnemySpawnSpec } from './dungeonLayouts';
 import type { EnemyKind } from './models';
 
@@ -7,7 +7,7 @@ import type { EnemyKind } from './models';
 const templeCourt=(x:number,z:number,padding=0)=>Math.hypot(x-templeEntrance.x,z-(templeEntrance.z+2.5))<12+padding;
 // Peaceful zones and dungeon entrances remain navigable even with dense encounters.
 export function forestSheltered(x:number,z:number,padding=0):boolean {
-  return Math.hypot(x-camp.x,z-camp.z)<7+padding ||
+  return Math.hypot(x-camp.x,z-camp.z)<campSafeRadius+padding ||
     (Math.hypot(x-village.x,z-village.z)<villageRadius+padding && !templeCourt(x,z)) ||
     trails.some(g=>Math.hypot(x-g.x,z-g.z)<9+padding);
 }
@@ -19,7 +19,7 @@ export function forestSpawnAllowed(x:number,z:number,padding=0):boolean {
 
 // Distance to the nearest sanctuary, measured from its protected boundary.
 export function forestDanger(x:number,z:number):number {
-  const d=Math.min(Math.hypot(x-camp.x,z-camp.z)-7,Math.hypot(x-village.x,z-village.z)-villageRadius);
+  const d=Math.min(Math.hypot(x-camp.x,z-camp.z)-campSafeRadius,Math.hypot(x-village.x,z-village.z)-villageRadius);
   const depth=Math.max(0,d-5);
   return Math.min(1,depth<115 ? depth/155 : 115/155+(depth-115)/510);
 }

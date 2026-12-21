@@ -4,6 +4,7 @@ import type {ArticulatedActor} from './models';
 import type {HeroClassId} from './types';
 import {npcBones} from './npcMotion';
 import {alignRelaxedHand,fittedHandAxis} from './handPose';
+import {swordArc,type SlashDirection} from './heroCombatPose';
 
 const M=T.MathUtils;
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -26,16 +27,16 @@ function curve(keys:readonly (readonly [number,number])[],t:number,startTangent?
 const recoveryZ=[[0,-1],[.12,-1.08],[.38,-.49],[.63,.61],[.88,1.08],[1,1]] as const;
 // Knee flexion is measured from a straight leg (0 degrees). Absorb impact,
 // extend through push-off, recover the heel, and then extend into landing.
-const stanceKnee=[[0,17],[.32,31],[.55,30],[.83,12],[1,7]] as const;
-const swingKnee=[[0,7],[.18,43],[.40,88],[.54,85],[.73,58],[.90,21],[1,17]] as const;
-const recoveryPitch=[[0,.69],[.20,.85],[.43,.34],[.65,-.10],[.85,-.21],[1,-.18]] as const;
-const stancePitch=[[0,-.18],[.17,0],[.52,.04],[.76,.26],[1,.69]] as const;
+const stanceKnee=[[0,24],[.24,39],[.45,46],[.66,35],[.85,23],[1,21]] as const;
+const swingKnee=[[0,21],[.16,60],[.38,99],[.53,95],[.72,65],[.90,29],[1,24]] as const;
+const recoveryPitch=[[0,.63],[.18,.76],[.43,.30],[.66,-.02],[.87,-.20],[1,-.16]] as const;
+const stancePitch=[[0,-.16],[.24,-.02],[.48,.02],[.76,.25],[1,.63]] as const;
 const kindOfSole={warrior:{toe:.265,heel:.12},rogue:{toe:.235,heel:.095},mage:{toe:.253,heel:.08},necromancer:{toe:.205,heel:.11}};
 const runStyles={
-  warrior:{stride:2.46,stance:.35,lean:.17,arm:.38,elbow:1.03,fastStride:.13},
-  rogue:{stride:2.63,stance:.34,lean:.22,arm:.36,elbow:1.09,fastStride:.16},
-  mage:{stride:2.39,stance:.35,lean:.16,arm:.36,elbow:1.02,fastStride:.12},
-  necromancer:{stride:2.42,stance:.35,lean:.18,arm:.37,elbow:1.04,fastStride:.13},
+  warrior:{stride:2.46,stance:.35,lean:.24,arm:.38,elbow:1.03,fastStride:.13},
+  rogue:{stride:2.63,stance:.34,lean:.28,arm:.36,elbow:1.09,fastStride:.16},
+  mage:{stride:2.39,stance:.35,lean:.23,arm:.36,elbow:1.02,fastStride:.12},
+  necromancer:{stride:2.42,stance:.35,lean:.24,arm:.37,elbow:1.04,fastStride:.13},
 };
 
 // All characters use the original authored mesh/material, with independent
@@ -52,6 +53,10 @@ export class HeroAvatarPose {
   private forward=1;
   private side=0;
   private death=0;
+  private swordGripOffset:T.Quaternion|undefined;
+  private swordJoints=new Map<string,T.Quaternion>();
+  private swordRecovery=0;
+  setSwordGripOffset(q:T.Quaternion){this.swordGripOffset=q.clone();}
   constructor(private model:T.Group,private kind:HeroClassId){
     this.bones=npcBones(model);
     for(const [name,bone] of this.bones)this.rest.set(name,bone.position.clone());
@@ -70,7 +75,7 @@ export class HeroAvatarPose {
     bone.quaternion.copy(bone.parent!.getWorldQuaternion(quat()).invert().multiply(world));
     bone.updateWorldMatrix(true,true);
   }
-  update(dt:number,time:number,dx:number,dz:number,yaw:number,progress:number,combo:number,skill:boolean,hurt=0,dash=false,dead=false){
+  update(dt:number,time:number,dx:number,dz:number,yaw:number,progress:number,combo:number,skill:boolean,hurt=0,dash=false,dead=false,slashDirection:SlashDirection=1){
     const caster=isCaster(this.kind),rogue=this.kind==='rogue';
     const speed=Math.hypot(dx,dz)/Math.max(dt,.001);
     const style=runStyles[this.kind];
@@ -91,7 +96,7 @@ export class HeroAvatarPose {
     const contact=M.smoothstep(p,.19,.43)*(1-M.smoothstep(p,.44,.94));
     const follow=M.smoothstep(p,.42,.64)*(1-M.smoothstep(p,.65,1));
     const power=skill?1.13:1;
-    const sweep=(prep-follow*.9)*(combo===0?-1:1)*power;
+    const sweep=(prep-follow*.9)*(this.kind==='warrior'&&!skill?slashDirection:combo===0?-1:1)*power;
     this.reset();
     this.model.rotation.x=0;this.model.position.y=0;
     // Two flight arcs per stride: body compresses under the support leg,
@@ -107,11 +112,11 @@ export class HeroAvatarPose {
     // Shift the pelvis towards the loaded leg, with a small opposing ribcage
     // tilt and axial rotation. In particular, do not jump at phase wrap.
     hips.position.x-=.010*support;
-    this.rotate('Hips',.035*w,.042*counter,-.018*support);
+    this.rotate('Hips',.055*w,.042*counter,-.018*support);
     this.rotate('Spine',style.lean*.58*w+.018*breath+.10*contact-.06*prep-.10*hurt,-.045*counter-.10*sweep,.012*support);
     this.rotate('Chest',style.lean*.42*w+.13*contact-.07*prep,-.09*counter+(caster?.23:.65)*sweep-.11*contact,.018*support-.07*sweep);
-    this.rotate('Neck',-.09*w-.1*contact);
-    this.rotate('Head',-.07*w+.015*breath+.08*hurt,.04*Math.sin(time*.82)*(1-contact)*(1-w)+.06*counter);
+    this.rotate('Neck',-.12*w-.1*contact);
+    this.rotate('Head',-.105*w+.015*breath+.08*hurt,.04*Math.sin(time*.82)*(1-contact)*(1-w)+.06*counter);
     this.model.updateWorldMatrix(true,true);
     const rootQ=this.model.getWorldQuaternion(quat());
     // First establish both ankle goals and support constraints. A planted
@@ -148,7 +153,7 @@ export class HeroAvatarPose {
       const length=Math.sqrt(a*a+b*b+2*a*b*Math.cos(flex));
       const target=this.model.localToWorld(restAnkle.clone());
       const horizontal=Math.hypot(target.x-hip.x,target.z-hip.z);
-      const supportFlex=swing?M.degToRad(M.lerp(10,u<.5?7:17,w)):flex;
+      const supportFlex=swing?M.degToRad(M.lerp(10,u<.5?21:24,w)):flex;
       const supportLength=Math.sqrt(a*a+b*b+2*a*b*Math.cos(supportFlex));
       const vertical=Math.sqrt(Math.max(0,supportLength*supportLength-horizontal*horizontal));
       const planted=swing?1-M.smoothstep(u,0,.25)+M.smoothstep(u,.75,1):1;
@@ -161,7 +166,7 @@ export class HeroAvatarPose {
     }
     const desiredHipY=hips.position.y+hipCorrection/Math.max(1,supportWeight)/scale;
     // The pelvis has inertia; smooth the lift immediately after push-off.
-    this.smoothHipY=M.damp(this.smoothHipY??desiredHipY,desiredHipY,55,dt);
+    this.smoothHipY=M.damp(this.smoothHipY??desiredHipY,desiredHipY,72,dt);
     hips.position.y=this.smoothHipY;
     this.model.updateWorldMatrix(true,true);
     for(const {sign,thigh,shin,foot,a,b,swing,restAnkle,pitch,length} of goals){
@@ -175,11 +180,11 @@ export class HeroAvatarPose {
         const vertical=Math.sqrt(Math.max(0,length*length-horizontal*horizontal));
         target.y=Math.max(target.y,hip.y-vertical);
       }
-      const maxFlex=M.degToRad(96);
+      const maxFlex=M.degToRad(110);
       const minLength=Math.sqrt(a*a+b*b+2*a*b*Math.cos(maxFlex));
-      // Let the back leg extend almost fully at push-off. Retain a small
-      // safety bend so IK never hyperextends the joint.
-      const minFlex=M.degToRad(M.lerp(4,swing?6:5,w));
+      // Keep a visible bend even during push-off and terminal swing.
+      // This also prevents IK from locking the knee if pelvis inertia lags.
+      const minFlex=M.degToRad(M.lerp(5,18,w));
       const maxLength=Math.min(a+b-.002*scale,Math.sqrt(a*a+b*b+2*a*b*Math.cos(minFlex)));
       if(!swing&&target.distanceTo(hip)>maxLength){
         const h=Math.hypot(target.x-hip.x,target.z-hip.z);
@@ -225,7 +230,7 @@ export class HeroAvatarPose {
       if(caster){
         armPitch-= (attackArm?.95:.65)*contact+.48*prep;
         flex+=.62*prep-.12*contact;spread-=.18*prep+.12*contact;twist=sign*.12*prep;
-      }else if(attackArm){
+      }else if(attackArm&&(this.kind!=='warrior'||skill)){
         armPitch+=.64*prep-1.42*contact-.24*follow;
         flex+=.78*prep-.16*contact;spread-=.35*prep+.23*contact;
         twist=-sign*(.6*prep-.55*contact);
@@ -240,6 +245,64 @@ export class HeroAvatarPose {
       alignRelaxedHand(this.bone('Hand'+label),this.bone('Forearm'+label),rootQ,
         this.palmAxes.get(label)!,this.kind==='rogue'?v(0,0,1):v(0,1,0),sign,
         caster?.23*contact:.12*contact);
+    }
+    if(this.kind==='warrior'&&!skill&&this.swordGripOffset&&p<1){
+      // Guide the right hand along an arc in front of the chest, with an
+      // anatomical elbow pole. The sword stays attached to the same grip.
+      const arc=swordArc(p,slashDirection);
+      const upper=this.bone('UpperArmR'),elbow=this.bone('ForearmR'),hand=this.bone('HandR');
+      const baseUpper=upper.quaternion.clone(),baseElbow=elbow.quaternion.clone();
+      const shoulder=upper.getWorldPosition(v());
+      const a=shoulder.distanceTo(elbow.getWorldPosition(v())),b=elbow.getWorldPosition(v()).distanceTo(hand.getWorldPosition(v()));
+      const reach=(a+b)*.70;
+      const goal=shoulder.clone().add(v(Math.sin(arc.handAngle)*reach,arc.handHeight*scale,Math.cos(arc.handAngle)*reach).applyQuaternion(rootQ));
+      const target=goal;
+      const dir=target.clone().sub(shoulder),len=M.clamp(dir.length(),Math.abs(a-b)+.02*scale,a+b-.022*scale);
+      dir.normalize();target.copy(shoulder).addScaledVector(dir,len);
+      const pole=v(.85,-.56,-.16).applyQuaternion(rootQ);pole.addScaledVector(dir,-pole.dot(dir)).normalize();
+      const along=(a*a+len*len-b*b)/(2*len);
+      const mid=shoulder.clone().addScaledVector(dir,along).addScaledVector(pole,Math.sqrt(Math.max(0,a*a-along*along)));
+      this.aim(upper,elbow,mid);this.aim(elbow,hand,target);
+      upper.quaternion.copy(baseUpper.slerp(upper.quaternion,arc.weight));
+      elbow.quaternion.copy(baseElbow.slerp(elbow.quaternion,arc.weight));
+      upper.updateWorldMatrix(true,true);
+      alignRelaxedHand(hand,elbow,rootQ,this.palmAxes.get('R')!,v(0,1,0),1);
+      const swordWorld=rootQ.clone().multiply(quat().setFromEuler(new T.Euler(arc.bladePitch,arc.bladeAngle,0,'YXZ')));
+      const bladeAxis=v(0,0,1).applyQuaternion(swordWorld);
+      const desired=swordWorld.multiply(this.swordGripOffset.clone().invert());
+      const fore=hand.getWorldPosition(v()).sub(elbow.getWorldPosition(v())).normalize();
+      // Choose the roll of the hilt around the blade axis that best aligns
+      // the palm with the forearm. This preserves a horizontal/diagonal cut
+      // instead of flipping the sword vertically to accommodate the wrist.
+      const finger=this.palmAxes.get('R')!.clone().applyQuaternion(desired);
+      const fa=finger.clone().addScaledVector(bladeAxis,-finger.dot(bladeAxis)).normalize();
+      const fb=fore.clone().addScaledVector(bladeAxis,-fore.dot(bladeAxis)).normalize();
+      if(fa.lengthSq()>.01&&fb.lengthSq()>.01){
+        desired.premultiply(quat().setFromAxisAngle(bladeAxis,Math.atan2(bladeAxis.dot(fa.clone().cross(fb)),fa.dot(fb))));
+      }
+      finger.copy(this.palmAxes.get('R')!).applyQuaternion(desired);
+      const angle=finger.angleTo(fore);
+      if(angle>.56){
+        const axis=finger.clone().cross(fore).normalize();
+        if(axis.lengthSq()>.01)desired.premultiply(quat().setFromAxisAngle(axis,angle-.56));
+      }
+      const local=hand.parent!.getWorldQuaternion(quat()).invert().multiply(desired);
+      hand.quaternion.slerp(local,arc.weight);
+    }
+    if(this.kind==='warrior'){
+      const active=!skill&&p<1&&!!this.swordGripOffset;
+      this.swordRecovery=active?.13:Math.max(0,this.swordRecovery-dt);
+      // The shortest quaternion interpolation can change hemisphere near a
+      // fully pronated wrist. Cap angular change between actual rendered
+      // frames so the sword never teleports during the diagonal arc.
+      for(const name of ['UpperArmR','ForearmR','HandR']){
+        const bone=this.bone(name),prev=this.swordJoints.get(name);
+        if(prev&&(active||this.swordRecovery>0)){
+          const rate=name==='HandR'?20:17;
+          bone.quaternion.copy(prev.clone().rotateTowards(bone.quaternion,rate*dt));
+        }
+        this.swordJoints.set(name,bone.quaternion.clone());
+      }
     }
     this.death=M.damp(this.death,dead?1:0,dead?6:20,dt);
     this.model.rotation.x=this.death*1.52;
@@ -288,6 +351,7 @@ export function mountHeroAvatar(actor:ArticulatedActor,kind:HeroClassId,onReady:
     pose.update(1/60,0,0,0,0,1,1,false);
     hand=pose.bone('HandR');
     gripOffset=hand.getWorldQuaternion(quat()).invert().multiply(model.getWorldQuaternion(quat()));
+    if(kind==='warrior')pose.setSwordGripOffset(gripOffset);
     // Keep only the class's standard weapon; armor, helmet and other equipped
     // gear never replace any part of the uploaded appearance.
     for(const part of [...actor.weaponPivot.children])weapon.add(part);
@@ -296,8 +360,8 @@ export function mountHeroAvatar(actor:ArticulatedActor,kind:HeroClassId,onReady:
   })().catch(error=>{if(!disposed)console.warn('Hero avatar unavailable; using built-in model',error);});
   return {
     get ready(){return !!pose&&!!model?.visible;},
-    update(dt:number,time:number,dx:number,dz:number,yaw:number,progress:number,combo:number,skill:boolean,hurt=0,dash=false,dead=false){
-      pose?.update(dt,time,dx,dz,yaw,progress,combo,skill,hurt,dash,dead);positionWeapon();
+    update(dt:number,time:number,dx:number,dz:number,yaw:number,progress:number,combo:number,skill:boolean,hurt=0,dash=false,dead=false,slashDirection:SlashDirection=1){
+      pose?.update(dt,time,dx,dz,yaw,progress,combo,skill,hurt,dash,dead,slashDirection);positionWeapon();
     },
     dispose(){
       disposed=true;

@@ -1,14 +1,15 @@
-import { Group, MathUtils, Object3D } from 'three';
+import { Group, MathUtils, Object3D,Quaternion,Euler } from 'three';
 import type { ArticulatedActor } from './models';
 import type { HeroClassId } from './types';
+import {swordArc,type SlashDirection} from './heroCombatPose';
 
 const TAU = 2 * Math.PI;
 const { damp, clamp, lerp, smoothstep } = MathUtils;
 const gaits = {
-  warrior: { stride: 3.34, lean: 0.16, swing: 0.51, flex: 0.81, lift: 0.22 },
-  rogue: { stride: 3.45, lean: 0.26, swing: 0.7, flex: 1.04, lift: 0.28 },
-  mage: { stride: 3.17, lean: 0.09, swing: 0.43, flex: 0.68, lift: 0.19 },
-  necromancer: { stride: 3.26, lean: 0.18, swing: 0.48, flex: 0.8, lift: 0.21 },
+  warrior: { stride: 3.34, lean: 0.24, swing: 0.51, flex: 0.81, lift: 0.22 },
+  rogue: { stride: 3.45, lean: 0.29, swing: 0.7, flex: 1.04, lift: 0.28 },
+  mage: { stride: 3.17, lean: 0.22, swing: 0.43, flex: 0.68, lift: 0.19 },
+  necromancer: { stride: 3.26, lean: 0.24, swing: 0.48, flex: 0.8, lift: 0.21 },
 };
 
 // Subdivide the existing model without replacing gear or moving it in the bind pose.
@@ -34,6 +35,7 @@ export class HeroMotion {
   private forward = 1;
   private side = 0;
   private thrust = 0;
+  private pelvisY = 0;
   private channel = 0;
   private readonly dagger?: Object3D;
   private readonly gait: typeof gaits.warrior;
@@ -61,6 +63,7 @@ export class HeroMotion {
     progress: number,
     combo: number,
     skill: boolean,
+    slashDirection:SlashDirection=1,
   ) {
     const a = this.actor,
       gait = this.gait;
@@ -86,7 +89,7 @@ export class HeroMotion {
     const hit = smoothstep(progress, 0.22, 0.46) * (1 - smoothstep(progress, 0.5, 0.96));
     const follow = smoothstep(progress, 0.39, 0.66) * (1 - smoothstep(progress, 0.66, 1));
     const sweep = wind - 0.92 * follow;
-    const reverse = combo === 0;
+    const reverse = warrior&&!skill?slashDirection<0:combo===0;
     const offhand = rogue && reverse && !skill && !a.shieldPivot?.visible;
     const strength = skill ? 1.12 : combo === 2 ? 1 : 0.87;
     // A rapid series of spells holds the staff up between pulses.
@@ -104,6 +107,25 @@ export class HeroMotion {
       -0.009 - compression + 0.005 * breath,
       0.092 * weight - 0.033 * wind * pulse,
     );
+    const support=lerp(.38,.34,pace),reach=Math.min(.325,stride*support*.5);
+    // Keep the planted ankle at its nominal ground-relative height as the
+    // support knee compresses. With neither foot planted the pelvis follows
+    // the existing flight arc, blending continuously into the next landing.
+    for(let i=0;i<2;i++){
+      const phase=(this.phase+i*.5)%1,sign=i===0?-1:1;
+      if(phase>=support)continue;
+      const u=phase/support;
+      const travel=run*reach*(1-2*u);
+      const brace=(1-run)*(.085*weight+.048*wind*pulse);
+      const z=travel*this.forward-sign*brace-a.bodyGroup.position.z;
+      const side=travel*this.side+sign*brace*.5-a.bodyGroup.position.x;
+      const knee=MathUtils.degToRad(22+23*Math.sin(Math.PI*u)**1.4);
+      const len2=.34**2+.30**2+2*.34*.30*Math.cos(knee);
+      const down=Math.sqrt(Math.max(0,len2-z*z-side*side));
+      a.bodyGroup.position.y=lerp(a.bodyGroup.position.y,down-.64,run);
+    }
+    this.pelvisY=damp(this.pelvisY,a.bodyGroup.position.y,38,dt);
+    a.bodyGroup.position.y=this.pelvisY;
     this.torso.rotation.set(
       0.018 + gait.lean * run + 0.028 * run * Math.cos(2 * cycle) + 0.18 * weight - 0.105 * wind * pulse,
       -0.16 * swing + 0.53 * twist * pulse - 0.18 * strike * (offhand ? -1 : 1),
@@ -127,9 +149,7 @@ export class HeroMotion {
       const arm = i === 0 ? a.leftArm : a.rightArm;
       const phase = (this.phase + i * 0.5) % 1;
       // Stance tracks world travel. During recovery the heel lifts before the knee extends.
-      const support = lerp(0.36, 0.205, pace);
       const flight = clamp((phase - support) / (1 - support), 0, 1);
-      const reach = Math.min(0.325, stride * support * 0.5);
       const track =
         phase < support
           ? 1 - (2 * phase) / support
@@ -139,11 +159,17 @@ export class HeroMotion {
       const brace = (1 - run) * (0.085 * weight + 0.048 * wind * pulse);
       const z = travel * this.forward - sign * brace - a.bodyGroup.position.z;
       const side = travel * this.side + sign * brace * 0.5 - a.bodyGroup.position.x;
-      const down = 0.64 + a.bodyGroup.position.y - lift * run * lerp(0.07, gait.lift, pace);
+      let down = 0.64 + a.bodyGroup.position.y - lift * run * lerp(0.07, gait.lift, pace);
       // Solve hip and knee against a fixed ankle target (thigh .34, shin .30).
+      const u=phase<support?phase/support:flight;
+      const desired=phase<support?18:
+        22+76*Math.sin(Math.PI*u)**1.2;
+      const desiredRad=MathUtils.degToRad(desired)*run;
+      const maxLen2=.34**2+.30**2+2*.34*.30*Math.cos(desiredRad);
+      down=Math.min(down,Math.sqrt(Math.max(.01,maxLen2-z*z-side*side)));
       const vertical = Math.hypot(down, side);
-      const len = clamp(Math.hypot(vertical, z), 0.14, 0.63995);
-      const bend = Math.acos(clamp((len * len - 0.34 ** 2 - 0.3 ** 2) / (0.68 * 0.3), -1, 1));
+      const len=clamp(Math.hypot(vertical,z),.14,.63995);
+      const bend=Math.acos(clamp((len*len-.34**2-.30**2)/(.68*.30),-1,1));
       const pitch = -Math.atan2(z, vertical) - Math.atan2(0.3 * Math.sin(bend), 0.34 + 0.3 * Math.cos(bend));
       const roll = Math.atan2(side, down);
       hip.rotation.set(pitch, 0, roll, 'ZXY');
@@ -174,6 +200,11 @@ export class HeroMotion {
         sign * (0.15 + 0.075 * run + 0.19 * wind * pulse + 0.12 * hit * pulse),
         'YXZ',
       );
+      if(warrior&&!skill&&i===1){
+        const arc=swordArc(progress,slashDirection);
+        arm.rotation.y=lerp(arm.rotation.y,arc.handAngle,arc.weight);
+        arm.rotation.x=lerp(arm.rotation.x,-1.02+arc.handHeight,arc.weight);
+      }
       this.elbows[i].rotation.x = elbow;
       if (i === 0 && this.dagger) {
         this.dagger.rotation.x = Math.PI / 2 - (shoulder + elbow) * 0.88 - 0.16;
@@ -186,6 +217,13 @@ export class HeroMotion {
           -0.13 - 0.18 * follow * pulse,
           'YXZ',
         );
+        if(warrior&&!skill&&progress<1){
+          const arc=swordArc(progress,slashDirection);
+          a.weaponPivot.parent!.updateWorldMatrix(true,false);
+          const world=a.root.getWorldQuaternion(new Quaternion()).multiply(new Quaternion().setFromEuler(new Euler(arc.bladePitch,arc.bladeAngle,.10*slashDirection,'YXZ')));
+          const local=a.weaponPivot.parent!.getWorldQuaternion(new Quaternion()).invert().multiply(world);
+          a.weaponPivot.quaternion.slerp(local,arc.weight);
+        }
       }
     }
   }
