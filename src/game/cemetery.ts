@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {graveyard} from './camp';
-import {createMasonrySurface} from './masonryTextures';
+import {createMasonrySurface,masonryWorldMeters,STONE_DETAIL_METERS} from './masonryTextures';
 
 type Kind='stone'|'masonry'|'paving'|'moss'|'iron'|'earth';
 type Wall=(x:number,z:number,w:number,d:number)=>void;
@@ -30,7 +30,7 @@ export function buildCemetery(parent:T.Group,height:(x:number,z:number)=>number,
     const col=new Float32Array(p.count*3),c=new T.Color(color);
     const textured=kind==='stone'||kind==='masonry'||kind==='paving';
     if(textured)c.lerp(new T.Color(0xffffff),.63);
-    const scale=kind==='masonry'?1.9:kind==='paving'?2.0:.87;
+    const scale=kind==='masonry'?masonryWorldMeters('mossWall'):kind==='paving'?masonryWorldMeters('mossPaving'):STONE_DETAIL_METERS;
     for(let i=0;i<p.count;i++){
       const wx=p.getX(i),wy=p.getY(i),wz=p.getZ(i);
       if(Math.abs(n.getY(i))>.65)uv.setXY(i,wx/scale,wz/scale);
@@ -54,7 +54,7 @@ export function buildCemetery(parent:T.Group,height:(x:number,z:number)=>number,
     for(const [kind,list] of batches){
       const geo=mergeGeometries(list);list.forEach(g=>g.dispose());
       const photo=kind==='stone'||kind==='masonry'||kind==='paving'?photos[kind]:null;
-      const material=new T.MeshStandardMaterial({map:photo?.map??null,bumpMap:photo?.bumpMap??null,bumpScale:.025,vertexColors:true,roughness:kind==='iron'?.78:.97,metalness:kind==='iron'?.38:0});
+      const material=new T.MeshStandardMaterial({map:photo?.map??null,bumpMap:photo?.bumpMap??null,bumpScale:kind==='stone'?.012:.018,vertexColors:true,roughness:kind==='iron'?.78:.97,metalness:kind==='iron'?.38:0});
       materials.push(material);
       const mesh=new T.Mesh(geo,material);mesh.castShadow=kind!=='earth'&&kind!=='moss'&&kind!=='paving';mesh.receiveShadow=true;root.add(mesh);meshes.push(mesh);
     }

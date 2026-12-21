@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {createCompanionSurfaces,type CompanionSurfaceMaps} from './companionTextures';
-import {dungeonMasonryTheme,loadMasonry,readyMasonry,writeMasonry,type MasonryPixels} from './masonryTextures';
+import {dungeonMasonryTheme,loadMasonry,readyMasonry,writeMasonry,createMasonrySurface,masonryWorldMeters,DUNGEON_WALL_TILE_METERS,MASONRY_TILE_SIZE,type MasonryPixels} from './masonryTextures';
 
 // World-space repeat of each material-matched floor tile. The atlas cells
 // contain different numbers and shapes of individual stones; scale each
@@ -15,6 +15,8 @@ export interface DungeonTextureSet {
   floorBump: THREE.CanvasTexture;
   wallColor: THREE.CanvasTexture;
   wallBump: THREE.CanvasTexture;
+  stoneDetailColor: THREE.Texture;
+  stoneDetailBump: THREE.Texture;
   woodColor: THREE.CanvasTexture;
   woodBump: THREE.CanvasTexture;
   clothColor: THREE.CanvasTexture;
@@ -122,7 +124,7 @@ function tracePoly(ctx: CanvasRenderingContext2D, pts: CobblePoint[], ox: number
 
 export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet {
   // 1. Large Dark Basalt Cobblestone Floor with Deep Mortar Joints
-  const size = 512;
+  const size = MASONRY_TILE_SIZE;
   const floorCanvas = document.createElement('canvas');
   floorCanvas.width = size;
   floorCanvas.height = size;
@@ -379,13 +381,13 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
 
   // 2. High-Contrast Chiseled Gothic Ashlar Wall Texture + Bump
   const wallCanvas = document.createElement('canvas');
-  wallCanvas.width = 512;
-  wallCanvas.height = 512;
+  wallCanvas.width = MASONRY_TILE_SIZE;
+  wallCanvas.height = MASONRY_TILE_SIZE;
   const wctx = wallCanvas.getContext('2d')!;
 
   const wallBumpCanvas = document.createElement('canvas');
-  wallBumpCanvas.width = 512;
-  wallBumpCanvas.height = 512;
+  wallBumpCanvas.width = MASONRY_TILE_SIZE;
+  wallBumpCanvas.height = MASONRY_TILE_SIZE;
   const wbctx = wallBumpCanvas.getContext('2d')!;
 
   wctx.fillStyle = '#120f16';
@@ -1927,10 +1929,14 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
 
   // Common photo masonry library: existing canvas textures stay bound to
   // materials while new themes load. Guard against rapid level changes.
+  const stoneDetail=createMasonrySurface('carvedStone');
+  stoneDetail.map.userData.sharedDungeonTexture=true;stoneDetail.bumpMap.userData.sharedDungeonTexture=true;
   let disposed=false,themeVersion=0;
   const applyFloorTheme=(floorNum:number)=>{
     const version=++themeVersion;
     const [wallId,floorId]=dungeonMasonryTheme(floorNum);
+    const repeat=DUNGEON_WALL_TILE_METERS/masonryWorldMeters(wallId);
+    wallColor.repeat.set(repeat,repeat);wallBump.repeat.set(repeat,repeat);
     const applyWall=(tile:MasonryPixels|undefined)=>{
       if(disposed||version!==themeVersion||!tile)return;
       writeMasonry(wallColor,tile,'color');writeMasonry(wallBump,tile,'bump');
@@ -2184,6 +2190,7 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
     floorBump,
     wallColor,
     wallBump,
+    stoneDetailColor:stoneDetail.map,stoneDetailBump:stoneDetail.bumpMap,
     woodColor,
     woodBump,
     clothColor,
@@ -2233,7 +2240,7 @@ export function createDungeonTextures(maxAnisotropy: number): DungeonTextureSet 
     tongueFleshColor,
     applyFloorTheme,
     dispose: () => {
-      disposed=true;
+      disposed=true;stoneDetail.dispose();
       for (const t of shared) {
         t.dispose();
       }

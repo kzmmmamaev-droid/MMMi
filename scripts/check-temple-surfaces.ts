@@ -16,7 +16,7 @@ const materials=tower.material as T.MeshStandardMaterial[];
 const [stone,roof,bell,wood]=materials;
 assert.ok(stone.map instanceof T.DataTexture&&stone.bumpMap instanceof T.DataTexture);
 assert.ok(roof.map instanceof T.DataTexture);
-assert.equal(stone.map.image.width,1024);assert.equal(roof.map.image.width,1024);
+assert.equal(stone.map.image.width,1024);assert.equal(roof.map.image.width,512);
 assert.ok(stone.map.generateMipmaps&&roof.map!.generateMipmaps);
 let numPosts=0,stoneTriangles=0;
 for(const mesh of meshes){

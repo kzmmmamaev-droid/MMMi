@@ -1,13 +1,14 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {storySites,villageName,belfry,templeHalfWidth,templeScale,storyCompleteStage,graveyard,village,villageRadius} from './camp';
-import {buildTemple,templeFootprint} from './temple';
+import {buildTemple} from './temple';
+import {templeCollisionBoxes} from './templeCollision';
 import {buildPeasant} from './peasant';
 import {buildNpc} from './npcModels';
 import {makeHouseKit} from './houses';
 import {buildCemetery} from './cemetery';
 import {createSightlineOcclusion} from './occlusion';
-import {createMasonrySurface} from './masonryTextures';
+import {createMasonrySurface,masonryWorldMeters} from './masonryTextures';
 
 export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,shade:(x:number,z:number,r:number)=>void,vendors:T.Group){
   const walls:{minX:number,maxX:number,minZ:number,maxZ:number}[]=[];
@@ -38,7 +39,7 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
     const pos=g.attributes.position,uv=g.attributes.uv,n=g.attributes.normal;
     for(let i=0;i<pos.count;i++){
       if(photo){const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
-        uv.setXY(i,(Math.abs(n.getX(i))>.5?z:x)/1.9,(Math.abs(n.getY(i))>.5?z:y)/1.9);
+        uv.setXY(i,(Math.abs(n.getX(i))>.5?z:x)/masonryWorldMeters('roughGray'),(Math.abs(n.getY(i))>.5?z:y)/masonryWorldMeters('roughGray'));
       }else uv.setXY(i,(pos.getX(i)+pos.getZ(i)*.78)*.24,(pos.getY(i)+pos.getZ(i)*.44)*.48);
     }
     g.setAttribute('color',new T.BufferAttribute(colors,3));
@@ -53,7 +54,7 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   function join(list:T.BufferGeometry[],parent:T.Group,photo?:ReturnType<typeof createMasonrySurface>){
     const geometry=mergeGeometries(list);
     list.forEach(g=>g.dispose());
-    const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({vertexColors:true,map:photo?.map??grainMap,bumpMap:photo?.bumpMap??null,bumpScale:.035,roughness:.86}));
+    const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({vertexColors:true,map:photo?.map??grainMap,bumpMap:photo?.bumpMap??null,bumpScale:.018,roughness:.86}));
     mesh.receiveShadow=true;parent.add(mesh);return mesh;
   }
   function wall(x:number,z:number,w:number,d:number){
@@ -193,7 +194,7 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
 
   // The user's temple replaces the ruined outdoor bell tower.
   const temple=buildTemple(district,height);
-  walls.push(templeFootprint);
+  walls.push(...templeCollisionBoxes);
   for(const z of [-3,0,3])shade(belfry.x,belfry.z+z*templeScale,5*templeScale);
   // Distinct enclosed churchyard behind the cathedral, not markers along the nave.
   const cemetery=buildCemetery(district,height,wall,shade,occlusion.add);

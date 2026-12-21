@@ -1,10 +1,11 @@
 import {forestTerrain,woodland} from './woodland';
 import * as T from 'three';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 import {buildVillage} from './village';
 import {buildNpc} from './npcModels';
 import {createSightlineOcclusion} from './occlusion';
-import {createMasonrySurface,DUNGEON_WALL_TILE_METERS} from './masonryTextures';
+import {createMasonrySurface,STONE_DETAIL_METERS} from './masonryTextures';
 import {highRoad,branch,bellPath,terrainSize,village,villageRadius,villageRoads,belfry,templeClearingRadius,camp,forestRadius,residents,trails,graveyard} from './camp';
 const tau = Math.PI * 2;
 const V = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
@@ -90,7 +91,7 @@ export function createForest() {
   let seedStone=831;
   const noise=()=> (seedStone=(Math.imul(seedStone,1664525)+1013904223)>>>0)/4294967296;
   const mineral=createMasonrySurface('carvedStone');
-  const granite=new T.MeshStandardMaterial({map:mineral.map,bumpMap:mineral.bumpMap,bumpScale:.035,roughness:.92});
+  const granite=new T.MeshStandardMaterial({map:mineral.map,bumpMap:mineral.bumpMap,bumpScale:.014,roughness:.92});
   let gate:{x:number,z:number,scale:number}|null=null;
   const gableProfile=new T.Shape();
   gableProfile.moveTo(-.5,0);gableProfile.lineTo(.5,0);gableProfile.lineTo(0,1);gableProfile.closePath();
@@ -107,8 +108,11 @@ export function createForest() {
   archProfile.lineTo(-1.39,1.53);archProfile.closePath();
   const spandrel=new T.ExtrudeGeometry(archProfile,{depth:1,bevelEnabled:false}).translate(0,0,-.5);
   const masonry=new T.BoxGeometry();
+  // Small chamfers catch light on actual stone courses without adding
+  // individual materials or draw calls for every block.
+  const ashlarBlock=new RoundedBoxGeometry(1,1,1,1,.045);
   const shapes={
-    stone,boulder,masonry,gable,doorway,spandrel,
+    stone,boulder,masonry,ashlarBlock,gable,doorway,spandrel,
     log:new T.CylinderGeometry(.34,.55,1,7),
     rock:new T.DodecahedronGeometry(.5),
     box:new T.BoxGeometry(),
@@ -216,7 +220,7 @@ export function createForest() {
     // A real mausoleum/tunnel house, not a freestanding portal. The front
     // faces the trail (+Z); the recessed doorway remains at the old waypoint.
     const block=(c:number,xx:number,yy:number,zz:number,w:number,h:number,d:number,tilt=0)=>
-      add('masonry',c,x+xx,yy,z+zz,w,h,d,0,tilt);
+      add(w<1.4&&d<1.4&&h>=.2&&h<.9?'ashlarBlock':'masonry',c,x+xx,yy,z+zz,w,h,d,0,tilt);
     shade(x,z-1.6*f,5.5*f);
     block(trim,0,.14,-1.7,5.35,.32,4.7);
     block(wall,0,.39,-1.65,5.05,.23,4.45);
@@ -362,11 +366,11 @@ export function createForest() {
   const patches:T.InstancedMesh[]=[];
   const gateGroups=new Map<string,T.Mesh[]>();
   for(const {geo,light,vendor,gateKey,items} of batches.values()){
-    const mesh=new T.InstancedMesh(geo,(geo===stone||geo===boulder||geo===masonry||geo===gable||geo===spandrel)?(gateKey?granite.clone():granite):light?new T.MeshBasicMaterial():new T.MeshStandardMaterial({roughness:1}),items.length);
+    const mesh=new T.InstancedMesh(geo,(geo===stone||geo===boulder||geo===masonry||geo===ashlarBlock||geo===gable||geo===spandrel)?(gateKey?granite.clone():granite):light?new T.MeshBasicMaterial():new T.MeshStandardMaterial({roughness:1}),items.length);
     items.forEach(([mat,c],i)=>{
 
       mesh.setMatrixAt(i,mat);
-      const photoStone=geo===stone||geo===boulder||geo===masonry||geo===gable||geo===spandrel;
+      const photoStone=geo===stone||geo===boulder||geo===masonry||geo===ashlarBlock||geo===gable||geo===spandrel;
       mesh.setColorAt(i,photoStone?c.clone().lerp(new T.Color(0xffffff),.56):c);
     });
     mesh.castShadow=geo!==shapes.grass&&!light;mesh.receiveShadow=true;mesh.computeBoundingSphere();patches.push(mesh);(vendor?vendors:root).add(mesh);
@@ -437,17 +441,17 @@ export function createForest() {
 }
 
 // Steps rise toward the rear wall, terminating in a dark stairwell or a daylight exit.
-export function makeStairs(final:boolean, map:T.Texture) {
+export function makeStairs(final:boolean, map:T.Texture,bumpMap?:T.Texture) {
   const group=new T.Group();
-  const stone=new T.MeshStandardMaterial({color:0xf2e5d6,roughness:.96,map});
-  const edge=new T.MeshStandardMaterial({color:0x998e81,map});
+  const stone=new T.MeshStandardMaterial({color:0xf2e5d6,roughness:.96,map,bumpMap,bumpScale:.015});
+  const edge=new T.MeshStandardMaterial({color:0xbdb6a9,map,bumpMap,bumpScale:.012,roughness:.96});
   const lamp=new T.MeshBasicMaterial({color:0x776259});
   const gate=new T.Group();
   function block(x:number,y:number,z:number,w:number,h:number,d:number,material:T.Material,parent=group){
     const geo=new T.BoxGeometry(w,h,d),uv=geo.attributes.uv,n=geo.attributes.normal;
     for(let i=0;i<uv.count;i++){
       const nx=Math.abs(n.getX(i)),ny=Math.abs(n.getY(i));
-      uv.setXY(i,uv.getX(i)*(nx>.5?d:w)/DUNGEON_WALL_TILE_METERS,uv.getY(i)*(ny>.5?d:h)/DUNGEON_WALL_TILE_METERS);
+      uv.setXY(i,uv.getX(i)*(nx>.5?d:w)/STONE_DETAIL_METERS,uv.getY(i)*(ny>.5?d:h)/STONE_DETAIL_METERS);
     }
     const part=new T.Mesh(geo,material);part.position.set(x,y,z);
     part.receiveShadow=true;parent.add(part);

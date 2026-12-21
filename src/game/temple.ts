@@ -1,18 +1,17 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { belfry, templeScale, templeHalfWidth, templeHalfDepth } from './camp';
-import {createMasonrySurface,TEMPLE_STONE_TILE_METERS} from './masonryTextures';
+import { belfry, templeScale } from './camp';
+import {createMasonrySurface,TEMPLE_STONE_TILE_METERS,MASONRY_TILE_SIZE} from './masonryTextures';
 
 // The imported model has no UVs. Project in model metres after applying the
 // exporter transforms, so adjacent faces share the same masonry courses.
-export const templeFootprint = { minX: belfry.x-templeHalfWidth, maxX: belfry.x+templeHalfWidth, minZ: belfry.z-templeHalfDepth, maxZ: belfry.z+templeHalfDepth };
 
 // A large, periodic atlas of individual masonry courses, not a crop of
 // the same three stones. Dark sandstone has fine sediment, granular pits,
 // staggered chipped edges and subtly different mineral pigment per block.
 function surfaceTiles(roof:boolean) {
-  const size=1024, color=new Uint8Array(size*size*4),relief=new Uint8Array(color.length);
-  const cols=roof?23:17,rows=roof?24:26;
+  const size=roof?MASONRY_TILE_SIZE:1024, color=new Uint8Array(size*size*4),relief=new Uint8Array(color.length);
+  const cols=roof?6:5,rows=roof?13:8;
   const wrap=(v:number,n:number)=>((v%n)+n)%n;
   const hash=(x:number,y:number)=>{
     let n=(Math.imul(x,374761393)+Math.imul(y,668265263)+1442695041)|0;
@@ -106,17 +105,18 @@ function decorateTemple(root:T.Group,image:HTMLImageElement){
 // Paint weathering into the ordinary texture/vertex attributes. No custom
 // shader compilation: the cathedral must remain visible on mobile WebGL.
 function facadeWeather(x:number,y:number,z:number){
-  const broad=.5+.5*Math.sin(x*.71+z*.43+Math.cos(y*.51));
-  const minor=Math.sin(x*1.17-z*.82+y*.31)*Math.cos(z*.59+y*.39);
-  return T.MathUtils.clamp(.89+.18*broad+.055*minor,.79,1.10);
+  const broad=.5+.5*Math.sin(x*.67+z*.41+Math.cos(y*.38));
+  const minor=Math.sin(x*.94-z*.72+y*.22)*Math.cos(z*.48+y*.27);
+  const damp=.11*Math.exp(-y*.63);
+  return T.MathUtils.clamp(.94+.09*broad+.045*minor-damp,.82,1.07);
 }
 
 export function textureTemple(model:T.Object3D) {
   const root=new T.Group();
-  const stoneSurface=createMasonrySurface('darkAshlar',surfaceTiles(false)), stone={map:stoneSurface.map,bumpMap:stoneSurface.bumpMap}, tiles=surfaceTiles(true), timber=timberSurface();
+  const stoneSurface=createMasonrySurface('templeAshlar',surfaceTiles(false)), stone={map:stoneSurface.map,bumpMap:stoneSurface.bumpMap}, roofSurface=createMasonrySurface('templeRoof',surfaceTiles(true)), tiles={map:roofSurface.map,bumpMap:roofSurface.bumpMap}, timber=timberSurface();
   const materials=[
-    new T.MeshStandardMaterial({...stone,roughness:.96,bumpScale:.028,vertexColors:true,side:T.DoubleSide}),
-    new T.MeshStandardMaterial({...tiles,roughness:.87,bumpScale:.013,vertexColors:true,side:T.DoubleSide}),
+    new T.MeshStandardMaterial({...stone,color:0xd9d6d1,roughness:.97,bumpScale:.018,vertexColors:true,side:T.DoubleSide}),
+    new T.MeshStandardMaterial({...tiles,roughness:.94,bumpScale:.012,vertexColors:true,side:T.DoubleSide}),
     new T.MeshStandardMaterial({color:0x89613a,metalness:.65,roughness:.52}),
     new T.MeshStandardMaterial({...timber,roughness:.96,bumpScale:.035}),
   ];
@@ -160,8 +160,8 @@ export function textureTemple(model:T.Object3D) {
       }
       for(let j=i;j<i+3;j++){
         q.fromBufferAttribute(p,j);
-        uv[j*2]=q.dot(u)*templeScale/(isPost?.86:isRoof?7.2:TEMPLE_STONE_TILE_METERS);
-        uv[j*2+1]=q.dot(v)*templeScale/(isPost?4.1:isRoof?6.7:TEMPLE_STONE_TILE_METERS);
+        uv[j*2]=q.dot(u)*templeScale/(isPost?.86:isRoof?3.0:TEMPLE_STONE_TILE_METERS);
+        uv[j*2+1]=q.dot(v)*templeScale/(isPost?4.1:isRoof?3.7:TEMPLE_STONE_TILE_METERS);
         const weather=mat<2?facadeWeather(q.x,q.y,q.z):1;
         colors[j*3]=weather;colors[j*3+1]=weather*.99;colors[j*3+2]=weather*.97;
       }
@@ -182,7 +182,8 @@ export function textureTemple(model:T.Object3D) {
     root.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.dispose());}});
     materials.forEach(m=>m.dispose());
     stoneSurface.dispose();
-    [tiles.map,tiles.bumpMap,timber.map,timber.bumpMap].forEach(t=>t.dispose());
+    roofSurface.dispose();
+    [timber.map,timber.bumpMap].forEach(t=>t.dispose());
   }};
 }
 

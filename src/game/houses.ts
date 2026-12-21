@@ -1,8 +1,8 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {createMasonrySurface,type MasonryId} from './masonryTextures';
+import {createMasonrySurface,masonryWorldMeters,type MasonryId} from './masonryTextures';
 
-type Finish='stone'|'rubble'|'ashlar'|'limestone'|'plaster'|'wood'|'roof'|'thatch'|'iron'|'glass'|'soil'|'leaf';
+type Finish='stone'|'cutStone'|'rubble'|'ashlar'|'limestone'|'slate'|'plaster'|'wood'|'roof'|'thatch'|'iron'|'glass'|'soil'|'leaf';
 export type HouseStyle='timber'|'stone'|'thatch'|'hall'|'jetty'|'barn';
 export type HouseSite={x:number,z:number,w:number,d:number,h:number,roof:number,plaster:number,open:boolean,style:HouseStyle,turn?:0|1|2|3,yard?:'left'|'right'|'back',smoke?:boolean};
 const cottage=(x:number,z:number,w:number,d:number,h:number,style:HouseStyle,turn:0|1|2|3=0,yard?:HouseSite['yard'],smoke=false):HouseSite=>{
@@ -100,8 +100,8 @@ function tile(kind:Finish){
 
 export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:number,d:number)=>void,
   shadeWorld:(x:number,z:number,r:number)=>void,occlude:(meshes:T.Mesh[])=>void){
-  const finishes:Finish[]=['stone','rubble','ashlar','limestone','plaster','wood','roof','thatch','iron','glass','soil','leaf'];
-  const photoIds:Partial<Record<Finish,MasonryId>>={stone:'roughGray',rubble:'fieldstone',ashlar:'cobbleWall',limestone:'limestone'};
+  const finishes:Finish[]=['stone','cutStone','rubble','ashlar','limestone','slate','plaster','wood','roof','thatch','iron','glass','soil','leaf'];
+  const photoIds:Partial<Record<Finish,MasonryId>>={stone:'roughGray',cutStone:'carvedStone',rubble:'fieldstone',ashlar:'cobbleWall',limestone:'limestone',slate:'templeRoof'};
   const photos=new Map<Finish,ReturnType<typeof createMasonrySurface>>();
   const textures={} as Record<Finish,T.Texture>;
   for(const k of finishes){
@@ -133,13 +133,13 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
     g.rotateZ(roll).rotateY(yaw);
     const p=g.attributes.position,n=g.attributes.normal,uv=g.attributes.uv;
     const c=new T.Color(color),colors=new Float32Array(p.count*3);
-    if(photos.has(kind))c.lerp(new T.Color(0xffffff),.70);
-    const tileSize=kind==='wood'?1.5:kind==='roof'?2.9:kind==='thatch'?2.1:photos.has(kind)?1.9:2.8;
+    if(photos.has(kind))c.lerp(new T.Color(0xffffff),.82);
+    const tileSize=kind==='wood'?1.5:kind==='roof'?2.9:kind==='thatch'?2.1:photoIds[kind]?masonryWorldMeters(photoIds[kind]!):2.8;
     for(let i=0;i<p.count;i++){
       c.toArray(colors,i*3);
       const a=p.getX(i),b=p.getY(i),d=p.getZ(i);
-      if(kind==='roof'||kind==='thatch'){
-        uv.setXY(i,(d+z)/tileSize,(a*Math.cos(roll)+b*Math.sin(roll))/tileSize);
+      if(kind==='roof'||kind==='thatch'||kind==='slate'){
+        uv.setXY(i,(d+z)/tileSize,(a*Math.cos(roll)+b*Math.sin(roll))/(kind==='slate'?3.7:tileSize));
       }else if(Math.abs(n.getY(i))>.75)uv.setXY(i,(a+x)/tileSize,(d+z)/tileSize);
       else if(Math.abs(n.getX(i))>Math.abs(n.getZ(i)))uv.setXY(i,(d+z)/tileSize,(b+y)/tileSize);
       else uv.setXY(i,(a+x)/tileSize,(b+y)/tileSize);
@@ -160,7 +160,7 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
     const meshes:T.Mesh[]=[];
     for(const [kind,list] of batches){
       const geo=mergeGeometries(list);list.forEach(g=>g.dispose());
-      const mat=new T.MeshStandardMaterial({map:textures[kind],bumpMap:photos.get(kind)?.bumpMap??null,bumpScale:.035,vertexColors:true,roughness:kind==='glass'?.62:.93});
+      const mat=new T.MeshStandardMaterial({map:textures[kind],bumpMap:photos.get(kind)?.bumpMap??null,bumpScale:kind==='cutStone'||kind==='slate'?.013:.018,vertexColors:true,roughness:kind==='glass'?.62:.93});
       materials.push(mat);const mesh=new T.Mesh(geo,mat);mesh.castShadow=kind!=='soil'&&kind!=='leaf';mesh.receiveShadow=true;building.add(mesh);meshes.push(mesh);
     }
     batches=new Map();
@@ -174,7 +174,7 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
     const stoneFinishes:Finish[]=['stone','rubble','ashlar','limestone'];
     const fill:Finish=masonry?stoneFinishes[index%stoneFinishes.length]:barn?'wood':'plaster';
     const ridge=half*(thatch?1.00:hall?.82:barn?.80:masonry?.58:.76)+(index%3)*.10, over=thatch?.64:.42;
-    const roofType:Finish=thatch?'thatch':'roof';
+    const roofType:Finish=thatch?'thatch':masonry?'slate':'roof';
     const eave=h+.25+(jetty?2.05:0);
     const roofHalf=half+(jetty?.40:0),roofDeep=deep+(jetty?.30:0);
     for(const a of [-half*.75,0,half*.75])shade(x+a,z,Math.max(3,deep*.8));
@@ -187,7 +187,7 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
         box('stone',stone,x+q*(half+1.12)/2,.15,front,half-1.12,.30,.38);
       }
     }else box('stone',stone,x,.19,z,w+.32,.38,d+.3);
-    box('stone',stone,x,.12,front+.42,1.9,.24,.8);
+    box('cutStone',stone,x,.12,front+.42,1.9,.24,.8);
     flush(false);
     // Solid collision for most houses; the three quest/shop buildings have an actual doorway.
     if(!open)wall(x,z,w,d);
@@ -217,7 +217,7 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
         }
         box('wood',wood,xx+q*.075,1.9,zz,.12,1.1,.10);
         box('wood',wood,xx+q*.075,1.90,zz,.12,.10,1.1);
-        box('stone',stone,xx+q*.11,1.28,zz,.30,.15,1.38);
+        box('cutStone',stone,xx+q*.11,1.28,zz,.30,.15,1.38);
       }
       const xx=x+q*(half+1.12)/2;
       if(!barn){
@@ -232,14 +232,14 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
       }
       box('wood',wood,xx,1.93,front+.2,.09,1.22,.13);
       box('wood',wood,xx,1.93,front+.2,1.17,.09,.13);
-      box('stone',stone,xx,1.23,front+.25,1.4,.15,.32);
+      box('cutStone',stone,xx,1.23,front+.25,1.4,.15,.32);
       }
       // Half-timber diagonal braces in the lower panels and under the eaves.
       if(!masonry&&!barn){
         beam(x+q*1.23,h+.10,front+.17,x+q*(half-.15),h*.67,.17);
         beam(x+q*1.23,.56,front+.17,x+q*(half-.15),1.18,.16);
       }else if(masonry){
-        for(let j=0;j<4;j++)box('stone',0xada598,x+q*(half-.13),.44+j*.73,front+.15,.52,.33,.32);
+        for(let j=0;j<4;j++)box('cutStone',0xada598,x+q*(half-.13),.44+j*.73,front+.15,.52,.33,.32);
       }
 
     }
@@ -319,7 +319,7 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
       const porchD=1.35,porchW=2.85;
       for(const q of [-1,1]){
         box('wood',wood,x+q*1.21,1.38,front+porchD,.16,2.6,.18);
-        box('stone',stone,x+q*1.21,.17,front+porchD,.36,.33,.36);
+        box('cutStone',stone,x+q*1.21,.17,front+porchD,.36,.33,.36);
       }
       // Shallow lean-to roof, with eave fascia and knee braces.
       add(new T.BoxGeometry(porchW,.19,porchD+1.0).rotateX(.24),roofType,roof,x,2.87,front+porchD*.53);
@@ -331,7 +331,7 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
     if(!barn){
       const ch=thatch?.58:.78;
       box('stone',masonry?0x91867b:0x847465,cx,cy-1.35,cz,ch,2.7,ch+.07);
-      box('stone',0xaaa49a,cx,cy+.05,cz,ch+.22,.21,ch+.24);
+      box('cutStone',0xaaa49a,cx,cy+.05,cz,ch+.22,.21,ch+.24);
       box('iron',0x393631,cx,cy+.17,cz,ch*.69,.06,ch*.69);
     }
     flush();

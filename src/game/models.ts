@@ -1889,10 +1889,10 @@ export function buildGothicPillar(
   const stoneMat = new THREE.MeshStandardMaterial({
     map: wallTexture,
     bumpMap: wallBump ?? null,
-    bumpScale: 0.1,
-    color: 0xeae6e2,
-    roughness: 0.82,
-    metalness: 0.08,
+    bumpScale: 0.018,
+    color: 0xf5f2ee,
+    roughness: 0.96,
+    metalness: 0,
   });
   const ironMat = new THREE.MeshStandardMaterial({
     color: 0x35313c,
@@ -1902,7 +1902,7 @@ export function buildGothicPillar(
   });
 
   const baseGeo = new THREE.BoxGeometry(2.1, 0.65, 2.1);
-  scaleBoxUVs(baseGeo, 2.1, 0.65, 2.1, 2.2);
+  scaleBoxUVs(baseGeo, 2.1, 0.65, 2.1, DUNGEON_WALL_TILE_METERS);
   const base = new THREE.Mesh(baseGeo, stoneMat);
   base.position.y = 0.325;
   base.castShadow = true;
@@ -1912,7 +1912,7 @@ export function buildGothicPillar(
   const shaftUv = shaftGeo.attributes.uv;
   if (shaftUv) {
     for (let i = 0; i < shaftUv.count; i++) {
-      shaftUv.setXY(i, shaftUv.getX(i) * 2.0, shaftUv.getY(i) * 1.8);
+      shaftUv.setXY(i, shaftUv.getX(i) * (Math.PI*1.54/DUNGEON_WALL_TILE_METERS), shaftUv.getY(i) * (5/DUNGEON_WALL_TILE_METERS));
     }
     shaftUv.needsUpdate = true;
   }
@@ -1922,7 +1922,7 @@ export function buildGothicPillar(
   shaft.receiveShadow = true;
 
   const capGeo = new THREE.BoxGeometry(1.95, 0.55, 1.95);
-  scaleBoxUVs(capGeo, 1.95, 0.55, 1.95, 2.2);
+  scaleBoxUVs(capGeo, 1.95, 0.55, 1.95, DUNGEON_WALL_TILE_METERS);
   const capital = new THREE.Mesh(capGeo, stoneMat);
   capital.position.y = 5.75;
   capital.castShadow = true;
@@ -1969,10 +1969,10 @@ export function buildPartitionWall(
   const stoneMat = new THREE.MeshStandardMaterial({
     map: wallTexture,
     bumpMap: wallBump ?? null,
-    bumpScale: 0.045,
+    bumpScale: 0.018,
     color: 0xffffff,
-    roughness: 0.82,
-    metalness: 0.08,
+    roughness: 0.96,
+    metalness: 0,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: 0x38333d,
@@ -2063,10 +2063,10 @@ export function buildArchway(
   const stoneMat = new THREE.MeshStandardMaterial({
     map: wallTexture,
     bumpMap: wallBump ?? null,
-    bumpScale: 0.1,
-    color: 0xeae6e2,
-    roughness: 0.82,
-    metalness: 0.08,
+    bumpScale: 0.018,
+    color: 0xf5f2ee,
+    roughness: 0.96,
+    metalness: 0,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: 0x3b3545,
@@ -2086,21 +2086,21 @@ export function buildArchway(
     const cx = sign * jambCenterX;
 
     const plinthGeo = new THREE.BoxGeometry(jambWidth + 0.24, 0.42, jambDepth + 0.22);
-    scaleBoxUVs(plinthGeo, jambWidth + 0.24, 0.42, jambDepth + 0.22, 2.4);
+    scaleBoxUVs(plinthGeo, jambWidth + 0.24, 0.42, jambDepth + 0.22, DUNGEON_WALL_TILE_METERS);
     const plinth = new THREE.Mesh(plinthGeo, trimMat);
     plinth.position.set(cx, 0.21, 0);
     plinth.castShadow = true;
     plinth.receiveShadow = true;
 
     const jambGeo = new THREE.BoxGeometry(jambWidth, jambHeight, jambDepth);
-    scaleBoxUVs(jambGeo, jambWidth, jambHeight, jambDepth, 2.8);
+    scaleBoxUVs(jambGeo, jambWidth, jambHeight, jambDepth, DUNGEON_WALL_TILE_METERS);
     const jamb = new THREE.Mesh(jambGeo, stoneMat);
     jamb.position.set(cx, jambHeight * 0.5, 0);
     jamb.castShadow = true;
     jamb.receiveShadow = true;
 
     const capGeo = new THREE.BoxGeometry(jambWidth + 0.28, 0.34, jambDepth + 0.24);
-    scaleBoxUVs(capGeo, jambWidth + 0.28, 0.34, jambDepth + 0.24, 2.4);
+    scaleBoxUVs(capGeo, jambWidth + 0.28, 0.34, jambDepth + 0.24, DUNGEON_WALL_TILE_METERS);
     const cap = new THREE.Mesh(capGeo, trimMat);
     cap.position.set(cx, 2.72, 0);
     cap.castShadow = true;
@@ -2142,7 +2142,7 @@ export function buildArchway(
       isKeystone ? 0.78 : 0.62,
       thickness + (isKeystone ? 0.34 : 0.16)
     );
-    scaleBoxUVs(vGeo, segArc + 0.24, 0.68, thickness + 0.2, 2.4);
+    scaleBoxUVs(vGeo, segArc + 0.24, 0.68, thickness + 0.2, DUNGEON_WALL_TILE_METERS);
     const voussoir = new THREE.Mesh(vGeo, isKeystone ? trimMat : stoneMat);
     voussoir.position.set(vx, vy, 0);
     voussoir.rotation.z = -angle * 0.65;
@@ -2154,7 +2154,7 @@ export function buildArchway(
   // Top stone lintel & coping crowning the archway
   const totalSpan = openingWidth + jambWidth * 2 + 0.2;
   const headerGeo = new THREE.BoxGeometry(totalSpan, 0.48, thickness + 0.18);
-  scaleBoxUVs(headerGeo, totalSpan, 0.48, thickness + 0.18, 3.0);
+  scaleBoxUVs(headerGeo, totalSpan, 0.48, thickness + 0.18, DUNGEON_WALL_TILE_METERS);
   const header = new THREE.Mesh(headerGeo, stoneMat);
   header.position.set(0, 4.02, 0);
   header.castShadow = true;
@@ -2219,26 +2219,26 @@ export function buildPortalGate(
   const stoneMat = new THREE.MeshStandardMaterial({
     map: wallTexture,
     bumpMap: wallBump ?? null,
-    bumpScale: 0.09,
-    color: 0xeae6e2,
-    roughness: 0.78,
-    metalness: 0.12,
+    bumpScale: 0.018,
+    color: 0xf5f2ee,
+    roughness: 0.96,
+    metalness: 0,
   });
 
   const leftGeo = new THREE.BoxGeometry(0.75, 4.2, 0.75);
-  scaleBoxUVs(leftGeo, 0.75, 4.2, 0.75, 2.2);
+  scaleBoxUVs(leftGeo, 0.75, 4.2, 0.75, DUNGEON_WALL_TILE_METERS);
   const leftPost = new THREE.Mesh(leftGeo, stoneMat);
   leftPost.position.set(-1.6, 2.1, 0);
   leftPost.castShadow = true;
 
   const rightGeo = new THREE.BoxGeometry(0.75, 4.2, 0.75);
-  scaleBoxUVs(rightGeo, 0.75, 4.2, 0.75, 2.2);
+  scaleBoxUVs(rightGeo, 0.75, 4.2, 0.75, DUNGEON_WALL_TILE_METERS);
   const rightPost = new THREE.Mesh(rightGeo, stoneMat);
   rightPost.position.set(1.6, 2.1, 0);
   rightPost.castShadow = true;
 
   const archGeo = new THREE.BoxGeometry(4.2, 0.8, 0.9);
-  scaleBoxUVs(archGeo, 4.2, 0.8, 0.9, 2.4);
+  scaleBoxUVs(archGeo, 4.2, 0.8, 0.9, DUNGEON_WALL_TILE_METERS);
   const arch = new THREE.Mesh(archGeo, stoneMat);
   arch.position.set(0, 4.4, 0);
   arch.castShadow = true;

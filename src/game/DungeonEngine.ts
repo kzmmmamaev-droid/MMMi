@@ -1006,9 +1006,9 @@ export class DungeonEngine {
       map: this.textures.floorColor,
       roughnessMap: this.textures.floorRoughness,
       bumpMap: this.textures.floorBump,
-      bumpScale: 0.045,
-      roughness: 0.85,
-      metalness: 0.05,
+      bumpScale: 0.018,
+      roughness: 0.96,
+      metalness: 0,
     });
 
     const tileMeters=dungeonFloorTileMeters(plan);
@@ -1061,10 +1061,10 @@ export class DungeonEngine {
       const wallMat = new THREE.MeshStandardMaterial({
         map: this.textures.wallColor,
         bumpMap: this.textures.wallBump,
-        bumpScale: 0.045,
+        bumpScale: 0.018,
         color: 0xffffff,
-        roughness: 0.82,
-        metalness: 0.08,
+        roughness: 0.96,
+        metalness: 0,
       });
       const wallLen = DUNGEON_HALF * 2 + 4;
       const outerSpecs: [number, number, number, number, number][] = [
@@ -1303,7 +1303,7 @@ export class DungeonEngine {
       this.portalOpen=this.cellarWallRevealed;
       if(this.cellarWallRevealed)this.addCellarRubble();
     }else{
-      this.stairs = makeStairs(floorNum === this.route.plans.length,this.textures.wallColor);
+      this.stairs = makeStairs(floorNum === this.route.plans.length,this.textures.stoneDetailColor,this.textures.stoneDetailBump);
       this.stairs.group.position.copy(this.portalPos);
       this.levelGroup.add(this.stairs.group);
       this.registerSolidPropOcclusion(this.stairs.group);
@@ -1313,7 +1313,7 @@ export class DungeonEngine {
     // An unlocked ascending staircase in the entrance room, never tied to a boss.
     const entry=this.inCellar?cellarExit:this.chooseEntryStairs(bp,coordScale);
     this.entryPos=new THREE.Vector3(entry.x,this.getGroundY(entry.x,entry.z),entry.z);
-    const exit=makeStairs(true,this.textures.wallColor);
+    const exit=makeStairs(true,this.textures.stoneDetailColor,this.textures.stoneDetailBump);
     exit.open();exit.group.position.copy(this.entryPos);
     exit.group.rotation.y='yaw' in entry?Number(entry.yaw):Math.PI;
     exit.group.scale.setScalar(.68);this.levelGroup.add(exit.group);
