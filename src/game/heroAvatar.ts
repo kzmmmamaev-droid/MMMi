@@ -5,6 +5,7 @@ import type {HeroClassId} from './types';
 import {npcBones} from './npcMotion';
 import {alignRelaxedHand,fittedHandAxis,curveHand,type HandGrip} from './handPose';
 import {swordArc,type SlashDirection} from './heroCombatPose';
+import {bindHeroLegs,aimLegJoint,type HeroLegBinding} from './heroLegRig';
 
 const M=T.MathUtils;
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -31,7 +32,6 @@ const stanceKnee=[[0,24],[.24,39],[.45,46],[.66,35],[.85,23],[1,21]] as const;
 const swingKnee=[[0,21],[.16,60],[.38,99],[.53,95],[.72,65],[.90,29],[1,24]] as const;
 const recoveryPitch=[[0,.63],[.18,.76],[.43,.30],[.66,-.02],[.87,-.20],[1,-.16]] as const;
 const stancePitch=[[0,-.16],[.24,-.02],[.48,.02],[.76,.25],[1,.63]] as const;
-const kindOfSole={warrior:{toe:.265,heel:.12},rogue:{toe:.235,heel:.095},mage:{toe:.253,heel:.08},necromancer:{toe:.205,heel:.11}};
 const runStyles={
   warrior:{stride:2.46,stance:.35,lean:.24,arm:.38,elbow:1.03,fastStride:.13},
   rogue:{stride:2.63,stance:.34,lean:.28,arm:.36,elbow:1.09,fastStride:.16},
@@ -43,6 +43,7 @@ const runStyles={
 // skin weights and a shared 17-joint naming convention.
 export class HeroAvatarPose {
   private bones:Map<string,T.Bone>;
+  private legBinding:HeroLegBinding;
   private rest=new Map<string,T.Vector3>();
   private palmAxes=new Map<string,T.Vector3>();
   private grips=new Map<string,HandGrip>();
@@ -61,8 +62,9 @@ export class HeroAvatarPose {
   setSwordGripOffset(q:T.Quaternion){this.swordGripOffset=q.clone();}
   constructor(private model:T.Group,private kind:HeroClassId){
     this.bones=npcBones(model);
-    for(const [name,bone] of this.bones)this.rest.set(name,bone.position.clone());
     if(this.bones.size!==17)throw new Error('Hero rig is incomplete');
+    this.legBinding=bindHeroLegs(model,this.bones,kind);
+    for(const [name,bone] of this.bones)this.rest.set(name,bone.position.clone());
     for(const [label,sign] of [['L',-1],['R',1]] as const){
       const hand=this.bone('Hand'+label),axis=fittedHandAxis(model,hand,v(sign,0,0),.55);
       this.palmAxes.set(label,axis);
@@ -146,16 +148,20 @@ export class HeroAvatarPose {
       const pitch=w*curve(swing?recoveryPitch:stancePitch,u,0,0);
       const restAnkle=this.rest.get('Hips')!.clone().add(this.rest.get('Thigh'+label)!).add(this.rest.get('Shin'+label)!).add(this.rest.get('Foot'+label)!);
       // Roll from heel to toe, with ankle height compensated for the boot sole.
-      const toe=kindOfSole[this.kind].toe,heel=kindOfSole[this.kind].heel;
+      const {toe,heel,lane}=this.legBinding.sole;
       const soleOffset=restAnkle.y*(Math.cos(pitch)-1)+(pitch>=0?toe*Math.sin(pitch):-heel*Math.sin(pitch));
       // Feet travel in two narrow, parallel lanes. No forced outward
       // knee/ankle swing when a character is turning into the movement.
-      restAnkle.x=M.lerp(restAnkle.x,sign*.115,w)+track*M.clamp(this.side,-.10,.10)+sign*.025*contact;
+      restAnkle.x=M.lerp(restAnkle.x,sign*lane,w)+track*M.clamp(this.side,-.10,.10)+sign*.025*contact;
       restAnkle.z+=track*this.forward+sign*(.035*prep-.04*contact)*(1-w);
       restAnkle.y+=soleOffset;
       // Use the real limb lengths of this model, and choose a continuous
       // flexion angle instead of allowing an almost straight IK triangle.
-      const flex=M.degToRad(M.lerp(10,curve(swing?swingKnee:stanceKnee,u,0,0),w));
+      const cycleFlex=curve(swing?swingKnee:stanceKnee,u,0,0);
+      // The heel folds further only at a genuine fast run. At low speed
+      // the leg recovers in a smaller arc rather than kicking up to 100°.
+      const bendScale=M.lerp(.67,caster?.87:.96,pace);
+      const flex=M.degToRad(M.lerp(10,swing?22+(cycleFlex-22)*bendScale:cycleFlex,w));
       const length=Math.sqrt(a*a+b*b+2*a*b*Math.cos(flex));
       const target=this.model.localToWorld(restAnkle.clone());
       const horizontal=Math.hypot(target.x-hip.x,target.z-hip.z);
@@ -205,11 +211,13 @@ export class HeroAvatarPose {
       const bend=v(0,0,1).applyQuaternion(rootQ);bend.addScaledVector(dir,-bend.dot(dir)).normalize();
       const along=(a*a+len*len-b*b)/(2*len);
       const mid=hip.clone().addScaledVector(dir,along).addScaledVector(bend,Math.sqrt(Math.max(0,a*a-along*along)));
-      this.aim(thigh,shin,mid);this.aim(shin,foot,target);
+      const hinge=bend.clone().cross(dir).normalize();
+      aimLegJoint(thigh,shin,mid,hinge);aimLegJoint(shin,foot,target,hinge);
       const footTurn=quat().setFromAxisAngle(v(0,1,0),this.side*w*.05+sign*.025);
       const q=rootQ.clone().multiply(footTurn).multiply(quat().setFromAxisAngle(v(1,0,0),pitch));
       foot.quaternion.copy(foot.parent!.getWorldQuaternion(quat()).invert().multiply(q));
     }
+    this.legBinding.update();
     // Read the solved thigh positions, not the clock: heel recovery, knee
     // drive and stance use different timing, so a separate sinusoidal arm
     // cycle cannot reliably stay in anatomical opposition.

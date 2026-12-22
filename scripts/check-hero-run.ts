@@ -51,7 +51,38 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
   scene.traverse(o=>{if(o instanceof T.SkinnedMesh)skin=o;});
   assert.ok(skin,kind+' missing skinned mesh');
   const before=skin.geometry.getAttribute('position').clone();
+  root.position.set(8,0,-13);root.rotation.y=.72;root.updateMatrixWorld(true);
   const pose=new HeroAvatarPose(scene,kind);
+  assert.equal(skin.skeleton.bones.length,21,kind+' knee/ankle blend joints missing');
+  root.updateMatrixWorld(true);skin.skeleton.update();
+  let bindError=0;
+  const bindVertex=new T.Vector3();
+  const skinWeights=skin.geometry.getAttribute('skinWeight');
+  for(let i=0;i<before.count;i++){
+    let sum=0;for(let j=0;j<4;j++)sum+=skinWeights.getComponent(i,j);
+    assert.ok(Math.abs(sum-1)<.00001,kind+' unnormalized skin weight');
+    if(before.getY(i)>.85)continue; // hand curling is deliberate, legs are not morphed
+    skin.getVertexPosition(i,bindVertex);
+    bindError=Math.max(bindError,bindVertex.distanceTo(new T.Vector3().fromBufferAttribute(before,i)));
+  }
+  assert.ok(bindError<.0001,kind+' bind pose mesh shifted '+bindError);
+  console.log(kind,'bind pose preserved, max vertex displacement',bindError.toFixed(7));
+  root.position.set(0,0,0);root.rotation.y=0;root.updateMatrixWorld(true);
+  const fittedLane=pose.bone('FootR').getWorldPosition(new T.Vector3()).x/HERO_MODEL_SCALE*.89*2;
+  // Check real mesh edges near the knee and the ankle, rather than only
+  // joint angles. A valid skeleton can still produce collapsed skin.
+  const legEdges:{a:number,b:number,length:number}[]=[];
+  const seenEdges=new Set<string>(),index=skin.geometry.index;
+  const get=(i:number)=>index?index.getX(i):i;
+  for(let i=0;i<(index?.count??before.count);i+=3)for(const [a0,b0] of [[get(i),get(i+1)],[get(i+1),get(i+2)],[get(i+2),get(i)]]){
+    const a=Math.min(a0,b0),b=Math.max(a0,b0),key=a+':'+b;
+    if(seenEdges.has(key))continue;seenEdges.add(key);
+    const y=(before.getY(a)+before.getY(b))*.5,x=(before.getX(a)+before.getX(b))*.5;
+    if(y<.08||y>.84||Math.abs(x)<.035)continue;
+    const length=new T.Vector3().fromBufferAttribute(before,a).distanceTo(new T.Vector3().fromBufferAttribute(before,b));
+    if(length>.008)legEdges.push({a,b,length});
+  }
+  const posedPositions=new Float32Array(before.count*3);
   for(const side of ['L','R']){
     const hand=pose.bone('Hand'+side),joint=skin.skeleton.bones.indexOf(hand),frame=pose.grip(side);
     const pos=skin.geometry.getAttribute('position'),ix=skin.geometry.getAttribute('skinIndex'),weights=skin.geometry.getAttribute('skinWeight');
@@ -75,6 +106,7 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
   for(const rate of [speed,speed*.5]){
     const leg:number[]=[],arm:number[]=[],foot:number[]=[];
     const kneeBins=Array.from({length:10},()=>[] as number[]);
+    const deformation:number[]=[];
     let clear=0,opposite=0,maxArmSpeed=0,maxFootSpread=0,minGround=Infinity,maxLaneWidth=0,minLaneWidth=Infinity,minPushOff=Infinity,maxWristError=0,minThumbDot=1;
     let lastArm:T.Quaternion|undefined,lastHip:number|undefined,maxHipStep=0;
     let minLean=Infinity,maxLean=-Infinity,hipMin=Infinity,hipMax=-Infinity,ankleMin=Infinity,ankleMax=-Infinity;
@@ -87,6 +119,14 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
         for(let n=0;n<vertexCount;n+=5){
           skin.getVertexPosition(n,vertex);
           minGround=Math.min(minGround,skin.localToWorld(vertex).y/HERO_MODEL_SCALE);
+        }
+      }
+      if(rate===speed&&i%24===0){
+        skin.skeleton.update();
+        for(let n=0;n<vertexCount;n++){skin.getVertexPosition(n,vertex);vertex.toArray(posedPositions,n*3);}
+        for(const e of legEdges){
+          const a=e.a*3,b=e.b*3;
+          deformation.push(Math.hypot(posedPositions[a]-posedPositions[b],posedPositions[a+1]-posedPositions[b+1],posedPositions[a+2]-posedPositions[b+2])/e.length);
         }
       }
       const thigh=pose.bone('ThighL').getWorldPosition(new T.Vector3());
@@ -133,6 +173,13 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
       leg.push(kneeDifference);arm.push(handDifference);foot.push(footDifference);
       if(Math.abs(kneeDifference)>.08){clear++;if(kneeDifference*handDifference<0)opposite++;}
     }
+    if(deformation.length){
+      deformation.sort((a,b)=>a-b);
+      const lo=deformation[Math.floor(deformation.length*.01)],hi=deformation[Math.floor(deformation.length*.99)],max=deformation.at(-1)!;
+      const robes=kind==='mage'||kind==='necromancer';
+      assert.ok(lo>.46&&hi<(robes?2.75:1.75)&&max<(robes?4.6:2.5),kind+' stretched/collapsed leg mesh '+[lo,hi,max]);
+      console.log(kind,'skin edge length ratios p01/p99/max',lo.toFixed(3),hi.toFixed(3),max.toFixed(3));
+    }
     const flexion=kneeBins.map(bin=>bin.reduce((sum,n)=>sum+n,0)/bin.length);
     console.log(kind,rate,'trunk lean',minLean.toFixed(1),maxLean.toFixed(1),'hip swing',hipMin.toFixed(1),hipMax.toFixed(1),'foot roll',ankleMin.toFixed(1),ankleMax.toFixed(1));
     assert.ok(minLean>8&&maxLean<23,kind+' unnatural trunk lean');
@@ -141,9 +188,9 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
     assert.ok(kneeBins.flat().every(n=>n>15&&n<111),kind+' hyperextended or overflexed knee');
     assert.ok(minPushOff>=16&&minPushOff<30,kind+' rear leg stays bent at push-off '+minPushOff);
     assert.ok(Math.max(flexion[1],flexion[2])>flexion[0]&&Math.max(flexion[1],flexion[2])>37,kind+' missing stance compression');
-    assert.ok(flexion[5]>65&&flexion[6]>90,kind+' missing heel recovery');
+    assert.ok(flexion[5]>53&&flexion[6]>(rate===speed?83:69),kind+' missing heel recovery');
     assert.ok(flexion[9]>=19&&flexion[9]<38,kind+' terminal swing does not extend naturally');
-    assert.ok(maxLaneWidth<.28&&minLaneWidth>.17,kind+' wide or crossing feet '+minLaneWidth+' '+maxLaneWidth);
+    assert.ok(maxLaneWidth<fittedLane+.035&&minLaneWidth>fittedLane-.035,kind+' wide or crossing feet '+minLaneWidth+' '+maxLaneWidth);
     assert.ok(maxWristError<1&&minThumbDot>.97,kind+' twisted wrist '+maxWristError+' '+minThumbDot);
     console.log(kind,'knee flexion by stride decile',flexion.map(Math.round),'minimum',Math.min(...kneeBins.flat()).toFixed(1),'push-off',minPushOff.toFixed(1),'foot lanes',minLaneWidth.toFixed(3),maxLaneWidth.toFixed(3),'wrist error',maxWristError.toFixed(2));
     const score=correlation(leg,arm),footScore=correlation(foot,arm);
@@ -156,6 +203,22 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
     else assert.ok(fullSpeedSpread>maxFootSpread*1.15,kind+' running stride not longer than slow stride');
     console.log(kind,rate.toFixed(2),'knee/hand',score.toFixed(3),'foot/hand',footScore.toFixed(3),'opposite lead',opposite+'/'+clear,'max foot spread',maxFootSpread.toFixed(3),'arm range',(Math.max(...arm)-Math.min(...arm)).toFixed(3),'peak arm speed',maxArmSpeed.toFixed(2),'min ground',minGround.toFixed(3),'max hip jump',maxHipStep.toFixed(4));
   }
+  for(let i=0;i<120;i++){
+    const yaw=i*.031,dt=.05;root.rotation.y=yaw;root.updateMatrixWorld(true);
+    pose.update(dt,i*dt,Math.sin(yaw)*speed*dt,Math.cos(yaw)*speed*dt,yaw,1,1,false);
+    const front=new T.Vector3(Math.sin(yaw),0,Math.cos(yaw));
+    for(const side of ['L','R']){
+      const hip=pose.bone('Thigh'+side).getWorldPosition(new T.Vector3()),
+        knee=pose.bone('Shin'+side).getWorldPosition(new T.Vector3()),
+        ankle=pose.bone('Foot'+side).getWorldPosition(new T.Vector3());
+      const axis=ankle.clone().sub(hip).normalize();
+      const pole=knee.clone().sub(hip);pole.addScaledVector(axis,-pole.dot(axis));
+      assert.ok(pole.dot(front)>0,kind+' knee inverted while turning at 20fps');
+      const footForward=new T.Vector3(0,0,1).applyQuaternion(pose.bone('Foot'+side).getWorldQuaternion(new T.Quaternion()));
+      assert.ok(footForward.dot(front)>.65,kind+' boot twisted while turning');
+    }
+  }
+  root.rotation.y=0;root.updateMatrixWorld(true);
   if(kind==='warrior'&&process.env.HERO_RUN_PREVIEW){
     // Inspect the actual skinned silhouette from the side in six gait phases.
     const frames:unknown[]=[],phases=[.015,.15,.33,.48,.66,.92];

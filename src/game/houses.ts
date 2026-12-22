@@ -100,8 +100,8 @@ function tile(kind:Finish){
 
 export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:number,d:number)=>void,
   shadeWorld:(x:number,z:number,r:number)=>void,occlude:(meshes:T.Mesh[])=>void){
-  const finishes:Finish[]=['cutStone','plaster','wood','iron','soil','leaf'];
-  const photoIds:Partial<Record<Finish,MasonryId>>={cutStone:'carvedStone'};
+  const finishes:Finish[]=['cutStone','stone','plaster','wood','iron','soil','leaf'];
+  const photoIds:Partial<Record<Finish,MasonryId>>={cutStone:'carvedStone',stone:'roughGray'};
   const photos=new Map<Finish,ReturnType<typeof createMasonrySurface>>();
   const textures={} as Record<Finish,T.Texture>;
   for(const k of finishes){
@@ -306,12 +306,20 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
         facade(l,c-door,0,hh,f,slot,0,uL,topV,bottomV);
         facade(c+door,r,0,hh,f,slot,uR,1,topV,bottomV);
         facade(c-door,c+door,lintel,hh,f,slot,uL,uR,topV,topV+(bottomV-topV)*(1-lintel/hh));
-        box('plaster',plaster,c,hh/2,b+.15,w,hh,.30);
+        // Interior plaster used to share the exact outer facade plane.
+        // Leave a real, 4cm inset from every reference-textured outer face,
+        // including the perpendicular faces at the corners. No z-fighting.
+        const inset=.045,thickness=.25,offset=inset+thickness/2;
+        const inner:Finish=style==='stone'||style==='jetty'?'stone':'plaster';
+        const innerColor=inner==='stone'?stone:plaster;
+        box(inner,innerColor,c,hh/2,b+offset,w-inset*2,hh,thickness);
+        box(inner,innerColor,c,(hh+lintel)/2,f-offset,2*door,hh-lintel,thickness);
         wall(c,b,w,.28);
         for(const q of [-1,1]){
           const xx=c+q*(w/2-.14);
-          box('plaster',plaster,xx,hh/2,(b+f)/2,.28,hh,f-b);
-          box('plaster',plaster,c+q*(w/2+door)/2,hh/2,f-.15,w/2-door,hh,.30);
+          box(inner,innerColor,c+q*(w/2-offset),hh/2,(b+f)/2,thickness,hh,f-b-2*(inset+thickness));
+          const span=w/2-door-inset;
+          box(inner,innerColor,c+q*(door+span/2),hh/2,f-offset,span,hh,thickness);
           wall(xx,(b+f)/2,.28,f-b);
           wall(c+q*(w/2+door)/2,f,w/2-door,.28);
           detailBox('wood',c+q*door,lintel/2,f+.05,.15,lintel,.22);

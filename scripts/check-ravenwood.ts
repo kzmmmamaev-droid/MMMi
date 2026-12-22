@@ -107,6 +107,28 @@ for(const [i,s] of houseSites.entries()){
     assert.ok(blocked(s.x+s.w*.3,s.z+d*.40),'L-shaped wing not solid '+i);
   }
 }
+// The three enterable homes must expose the artist facade from every
+// exterior direction, NOT a coplanar plaster/stone interior surface.
+root.updateMatrixWorld(true);
+for(const [i,s] of houseSites.entries())if(s.open){
+  const g=root.children[i];
+  const atlas=`house-concept/${s.style}`;
+  for(const [side,x,z,dx,dz] of [
+    ['front',s.x-2.85,s.z+s.d/2+1,0,-1],
+    ['back',s.x,s.z-s.d/2-1,0,1],
+    ['left',s.x-s.w/2-1,s.z,-1,0],
+    ['right',s.x+s.w/2+1,s.z,1,0],
+  ] as const){
+    const dir=new T.Vector3(side==='left'?1:side==='right'?-1:dx,0,dz);
+    const ray=new T.Raycaster(new T.Vector3(x,1.35,z),dir,0,2);
+    const hits=ray.intersectObjects(g.children.filter(o=>o instanceof T.Mesh),false);
+    assert.ok(hits.length,`no ${side} wall ${s.style}`);
+    const first=hits[0].object as T.Mesh;
+    assert.equal((first.material as T.MeshStandardMaterial).map?.name,atlas,`wrong outer wall ${s.style}/${side}`);
+    assert.ok(hits.every(hit=>(hit.object as T.Mesh).material===first.material||Math.abs(hit.distance-hits[0].distance)>.02),`coplanar wall ${s.style}/${side}`);
+  }
+}
+console.log('All 12 exterior walls of the three enterable homes use their reference atlas.');
 let vertices=0,meshes=0;
 root.traverse(o=>{
   if(!(o instanceof T.Mesh))return;
