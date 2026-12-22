@@ -37,7 +37,7 @@ export const houseSites:HouseSite[]=[
   cottage(124,-40,7.3,8.1,2.8,'barn',0,undefined,true),
   cottage(139,-39,5.8,6.6,2.8,'thatch',3),
   cottage(146,-83,7.6,10.5,3.05,'hall',3,'back'),
-  cottage(139,-100,5.5,7.0,2.75,'thatch',3),
+  cottage(173,-90,5.5,7.0,2.75,'thatch',0),
   cottage(57,-120,6.8,7.3,3.0,'stone',1,'back',true),
   cottage(70,-129,8.7,12.8,3.5,'hall',0),
   cottage(87,-132,6.5,7.5,3.15,'jetty',0,'left'),
@@ -109,16 +109,43 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
     if(id){const surface=createMasonrySurface(id);photos.set(k,surface);textures[k]=surface.map;}
     else textures[k]=tile(k);
   }
-  // Six artist-owned photo atlases. Allocate fixed-size canvases before WebGL
-  // uploads, so asynchronous loading never changes texture storage dimensions.
+  // Six artist-owned photo atlases. Fixed-size canvases keep GPU storage
+  // stable; a content-hashed embedded backup survives stale Pages caches.
+  let disposed=false;
+  const atlasTimers=new Set<ReturnType<typeof setTimeout>>();
+  let fallback:Promise<Record<string,string>>|undefined;
+  const backup=():Promise<Record<string,string>>=>fallback??=import('./houseAtlasFallback').then(m=>m.houseAtlasFallback).catch(():Record<string,string>=>({}));
   for(const style of ['timber','stone','hall','barn','jetty','thatch'] as const){
     const c=document.createElement('canvas');c.width=c.height=1024;
     const ctx=c.getContext('2d')!;ctx.fillStyle='#847763';ctx.fillRect(0,0,1024,1024);
     const tex=new T.CanvasTexture(c);tex.name='house-concept/'+style;
     tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;
     textures[`concept-${style}`]=tex;
-    const img=new Image();img.onload=()=>{ctx.drawImage(img,0,0,1024,1024);tex.needsUpdate=true;};
-    img.src='./assets/house-concepts/'+style+'.webp';
+    const url='./assets/house-concepts/'+style+'.webp';
+    let ready=false,backupStarted=false;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    function clearTimer(){if(timer!==undefined){clearTimeout(timer);atlasTimers.delete(timer);timer=undefined;}}
+    function load(src:string,onError:()=>void){
+      const img=new Image();
+      img.onload=()=>{
+        if(disposed||ready)return;
+        try{
+          if(!img.naturalWidth||!img.naturalHeight)throw Error('empty image');
+          ctx.drawImage(img,0,0,1024,1024);
+          tex.needsUpdate=true;ready=true;clearTimer();
+        }catch{onError();}
+      };
+      img.onerror=()=>{if(!ready&&!disposed)onError();};img.src=src;
+    }
+    function recover(){
+      if(ready||disposed||backupStarted)return;
+      backupStarted=true;clearTimer();
+      const retry=()=>{if(!ready&&!disposed)load(url+'?retry='+Date.now(),()=>console.warn('House atlas unavailable:',style));};
+      void backup().then(images=>{if(ready||disposed)return;const data=images[style];if(data)load(data,retry);else retry();});
+    }
+    // A cold or partially cached deployment should never leave a facade blank.
+    if(typeof window!=='undefined'){timer=setTimeout(recover,3200);atlasTimers.add(timer);}
+    load(url+'?v=ravenwood2',recover);
   }
   const materials:T.Material[]=[];
   const smokeTexture=(()=>{
@@ -456,5 +483,5 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
       p.visible=active&&Math.hypot(c.x-px,c.z-pz)<62;p.position.set(c.x+f*2.7+Math.sin(f*6+i)*.3,c.y+f*4.6,c.z+f*.9);
       p.scale.setScalar(.7+f*2.3);p.material.opacity=.19*Math.sin(Math.PI*f)*(1-f*.48);
     }
-  },dispose(){for(const [kind,texture] of Object.entries(textures))if(!photos.has(kind as Finish))texture.dispose();for(const photo of photos.values())photo.dispose();smokeTexture.dispose();materials.forEach(m=>m.dispose());smoke.forEach(c=>c.sprites.forEach(s=>s.material.dispose()));}};
+  },dispose(){disposed=true;for(const timer of atlasTimers)clearTimeout(timer);atlasTimers.clear();for(const [kind,texture] of Object.entries(textures))if(!photos.has(kind as Finish))texture.dispose();for(const photo of photos.values())photo.dispose();smokeTexture.dispose();materials.forEach(m=>m.dispose());smoke.forEach(c=>c.sprites.forEach(s=>s.material.dispose()));}};
 }

@@ -1,10 +1,16 @@
 import * as T from 'three';
-import {camp,trails,village,villageRadius,belfry,templeClearingRadius,terrainSize,graveyard} from './camp';
+import {camp,trails,village,villageRadius,belfry,templeClearingRadius,terrainSize,graveyard,templeHalfWidth,templeHalfDepth,templeHillHeight,templeHillMargin,templeHillSlope} from './camp';
 
 const tau=Math.PI*2;
 const v=(x:number,y:number,z:number)=>new T.Vector3(x,y,z);
 const radial=(a:number,r:number,y:number)=>v(Math.cos(a)*r,y,Math.sin(a)*r);
 
+// Broad, level church foundation with curved footpaths into the low rise.
+export function templeHill(x:number,z:number){
+  const dx=Math.max(0,Math.abs(x-belfry.x)-templeHalfWidth-templeHillMargin);
+  const dz=Math.max(0,Math.abs(z-belfry.z)-templeHalfDepth-templeHillMargin);
+  return templeHillHeight*(1-T.MathUtils.smoothstep(Math.hypot(dx,dz),0,templeHillSlope));
+}
 export function forestTerrain(){
   const size=terrainSize,n=400;
   const geometry=new T.PlaneGeometry(size,size,n,n).rotateX(-Math.PI/2);
@@ -19,7 +25,7 @@ export function forestTerrain(){
       fade=Math.min(fade,T.MathUtils.smoothstep(Math.hypot(x-c.x,z-c.z),r,r+7));
     }
     const y=fade*(1.12*Math.sin(.165*x+.06*z)*Math.cos(.153*z)
-      +.56*Math.cos(.215*z-.14*x)+.24*Math.sin(.31*x+.32*z));
+      +.56*Math.cos(.215*z-.14*x)+.24*Math.sin(.31*x+.32*z))+templeHill(x,z);
     heights[i]=y;pos.setY(i,y);
   }
   geometry.computeVertexNormals();

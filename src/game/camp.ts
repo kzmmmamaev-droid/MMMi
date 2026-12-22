@@ -37,9 +37,9 @@ export const terrainSize=forestRadius*2+30;
 export const highRoad=[[17,382],[-23,342],[-37,291],[9,248],[0,193],[-9,158],[4,124],[1,87],[-6,63],[2,43],[-2,27],[0,2],[12,-7],[23,-21],[29,-40],[26,-57],[13,-80],[20,-110],[8,-140],[14,-164],[4,-193],[-17,-242],[12,-282],[39,-325],[15,-380]];
 export const branch=[[29,-40],[47,-48],[63,-66],[76,-73],[77,-83],[91,-85]];
 export const village={x:94,z:-85};
-export const villageRadius=73;
+export const villageRadius=87;
 // Separate churchyard behind the north side of the cathedral.
-export const graveyard={x:124,z:-145,halfWidth:15,halfDepth:12,clearing:23};
+export const graveyard={x:151,z:-158,halfWidth:15,halfDepth:12,clearing:23};
 export const villageRoads=[
   [[68,-83],[77,-83],[94,-85],[111,-86]],
   [[75,-99],[75,-88],[77,-83],[77,-68],[81,-65],[94,-65],[114,-69],[123,-72]],
@@ -48,19 +48,23 @@ export const villageRoads=[
   [[94,-85],[94,-76],[94,-65],[94,-48],[94,-36]],
   [[48,-75],[62,-75],[77,-68],[81,-65]],
   [[53,-108],[67,-108],[75,-104],[86,-103]],
-  [[72,-122],[92,-122],[106,-129],[110,-130],[124,-130],[124,-133]],
+  [[72,-122],[92,-122],[106,-129],[110,-130],[122,-137],[133,-142],[151,-143],[151,-146]],
   [[123,-72],[135,-72],[143,-63],[146,-55],[147,-45]],
   [[50,-52],[72,-52],[94,-48],[113,-51],[132,-53],[147,-45]],
-  [[120,-90],[113,-91],[113,-110],[113,-126],[117,-130],[124,-130]],
+  [[120,-90],[113,-91],[113,-110],[113,-126],[122,-137]],
+  [[147,-45],[159,-60],[164,-70],[166,-86],[171,-86]],
 ];
-export const belfry={x:124,z:-110};
+export const belfry={x:151,z:-119};
 // The interaction is in the open courtyard, outside the temple footprint.
 export const templeScale=2.55;
 export const templeHalfWidth=3.60*templeScale;
 export const templeHalfDepth=5.50*templeScale;
-export const templeClearingRadius=23;
+export const templeClearingRadius=29;
+export const templeHillHeight=1.85;
+export const templeHillMargin=3.0;
+export const templeHillSlope=9.0;
 export const templeEntrance={x:belfry.x,z:belfry.z+templeHalfDepth+2};
-export const bellPath=[[94,-85],[111,-86],[120,-90],[templeEntrance.x,templeEntrance.z]];
+export const bellPath=[[94,-85],[111,-86],[120,-90],[134,-91],[145,-96],[templeEntrance.x,templeEntrance.z]];
 export const villageName='Рейвенвуд';
 export const storyTitle='Спасти жителей Рейвенвуда';
 export const storyBossName='Монстр';

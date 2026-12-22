@@ -6,6 +6,8 @@ import {houseSites,housePoint,houseYard,makeHouseKit} from '../src/game/houses';
 import {buildCemetery,graves,graveyardGateWidth} from '../src/game/cemetery';
 import {villageRoads,bellPath,branch,belfry,templeHalfWidth,templeHalfDepth,graveyard,village,villageRadius,storySites,residents} from '../src/game/camp';
 import {forestSpawnAllowed,forestSheltered} from '../src/game/forestEncounters';
+import {forestTerrain,templeHill} from '../src/game/woodland';
+import {templeHillHeight,templeEntrance} from '../src/game/camp';
 import {weaponLimits,weaponDimensions,sizeHeldParts} from '../src/game/weaponProportions';
 import {buildEquippedWeaponGroup} from '../src/game/equipmentVisuals';
 import {createStarterWeapon} from '../src/game/loot';
@@ -42,6 +44,26 @@ for(const [i,a] of footprints.entries()){
     }
   }
 }
+// The raised temple is fully supported by the same rendered terrain mesh,
+ // every building plot remains flat, and the approach only climbs a gentle slope.
+const terrain=forestTerrain();
+assert.ok(Math.abs(terrain.height(belfry.x,belfry.z)-templeHillHeight)<.001);
+for(const dx of [-templeHalfWidth,0,templeHalfWidth])for(const dz of [-templeHalfDepth,0,templeHalfDepth]){
+  assert.ok(Math.abs(terrain.height(belfry.x+dx,belfry.z+dz)-templeHillHeight)<.005,'temple foundation unsupported');
+}
+for(const a of footprints){
+  assert.ok(!overlaps(a,church,7),'house too near temple '+a.id);
+  for(const dx of [-a.w/2,0,a.w/2])for(const dz of [-a.d/2,0,a.d/2]){
+    assert.ok(terrain.height(a.x+dx,a.z+dz)<.03,'house/yard on hill '+a.id);
+  }
+}
+assert.ok(Math.abs(terrain.height(templeEntrance.x,templeEntrance.z)-templeHillHeight)<.02);
+let maxGrade=0;
+for(let d=0;d<32;d+=.25)maxGrade=Math.max(maxGrade,Math.abs(terrain.height(belfry.x,belfry.z+d+.25)-terrain.height(belfry.x,belfry.z+d))/.25);
+assert.ok(maxGrade<.36,'hill approach too steep '+maxGrade);
+assert.ok(templeHill(graveyard.x,graveyard.z+graveyard.halfDepth)===0);
+terrain.geometry.dispose();
+console.log('Temple hill',templeHillHeight,'m; approach max grade',maxGrade.toFixed(2));
 assert.ok(graves.length>=25&&new Set(graves.map(g=>g.style)).size>=6);
 for(const g of graves)assert.ok(!forestSpawnAllowed(g.x,g.z)&&forestSheltered(g.x,g.z));
 

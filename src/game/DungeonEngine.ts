@@ -6,6 +6,7 @@ import {mountSummonedSkeleton} from './summonedSkeleton';
 import {storySites,bellReward,village,belfry,templeEntrance,templeClearingRadius,villageName,storyBossName,storyCombatStage,storyCompleteStage,graveyard,villageRadius} from './camp';
 import type {PassiveKey} from './types';
 import {type Companion,buildCompanion,familiars} from './companions';
+import {companionLeash,findCompanionLanding,shouldReturnToHero} from './companionFollow';
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
 import {camp,forestRadius,trails,cellar,cellarExit,cellarRoute,residents,hunt,expeditionReward,offers,type Offer,type Resident} from './camp';
@@ -299,6 +300,9 @@ interface AllyEntity {
   animate?:ReturnType<typeof buildCompanion>['animate'];
   visualDispose?:()=>void;
   stride?:number;
+  returning?:boolean;
+  followStall?:number;
+  recallRetry?:number;
   id: number;
   actor: ArticulatedActor;
   x: number;
@@ -2299,10 +2303,7 @@ export class DungeonEngine {
     for (let i = 0; i < this.allies.length; i++) {
       const a = this.allies[i];
       if (a.dead) continue;
-      a.x = this.playerX + Math.cos(a.orbitAngle) * 2.1;
-      a.z = this.playerZ + Math.sin(a.orbitAngle) * 2.1;
-      this.constrainToArena(a);
-      a.actor.root.position.set(a.x, this.getGroundY(a.x, a.z), a.z);
+      this.placeAlly(a);
     }
     this.updateCamera(1.0);
     this.updateOcclusionTransparency(1.0);
@@ -2510,12 +2511,49 @@ export class DungeonEngine {
     }
   }
 
-  private placeAlly(a:AllyEntity){
-    a.x=this.playerX+Math.cos(a.orbitAngle)*2;
-    a.z=this.playerZ+Math.sin(a.orbitAngle)*2;
-    this.constrainToArena(a);
+  private allyFormationAngle(a:AllyEntity){
+    return a.kind?-Math.PI/2-this.playerYaw:a.orbitAngle;
+  }
+
+  private findAllyLanding(a:AllyEntity){
+    const hero={x:this.playerX,z:this.playerZ},ground=this.getGroundY(hero.x,hero.z);
+    const half=this.getArenaHalf(),pad=a.radius+.06;
+    return findCompanionLanding(hero,this.allyFormationAngle(a),(x,z)=>{
+      if(Math.abs(x)>half-pad||Math.abs(z)>half-pad||(!this.floor&&Math.hypot(x,z)>forestRadius-pad))return false;
+      if(this.isPointInsideWall(x,z,pad)||Math.abs(this.getGroundY(x,z)-ground)>1.5)return false;
+      if(!this.hasLineOfSight(hero.x,hero.z,x,z))return false;
+      const props=!this.floor&&this.forest?this.forest.nearby(x,z):this.obstacles;
+      if(props.some(o=>Math.hypot(x-o.x,z-o.z)<o.radius+pad))return false;
+      if(this.barrels.some(o=>!o.destroyed&&Math.hypot(x-o.x,z-o.z)<o.radius+pad))return false;
+      if(this.enemies.some(o=>!o.dead&&Math.hypot(x-o.x,z-o.z)<o.radius+pad))return false;
+      if(this.allies.some(o=>o!==a&&!o.dead&&o.actor.root.parent===this.levelGroup&&Math.hypot(x-o.x,z-o.z)<o.radius+pad))return false;
+      return true;
+    });
+  }
+
+  private placeAlly(a:AllyEntity,allowFallback=true){
+    const spot=this.findAllyLanding(a);
+    if(!spot&&!allowFallback)return false;
+    if(spot){a.x=spot.x;a.z=spot.z;}
+    else{
+      // Only a new summon / level transition may use the constrained
+      // owner position when the room has no free formation slot.
+      a.x=this.playerX;a.z=this.playerZ;this.constrainToArena(a);
+    }
+    a.returning=false;a.followStall=0;a.recallRetry=0;a.stride=0;
+    a.attackTimer=Math.max(a.attackTimer,.22);
     a.actor.root.position.set(a.x,this.getGroundY(a.x,a.z),a.z);
+    a.actor.root.rotation.y=a.yaw=this.playerYaw;
     if(!a.actor.root.parent)this.levelGroup.add(a.actor.root);
+    return true;
+  }
+
+  private recallAlly(a:AllyEntity){
+    if((a.recallRetry??0)>0)return false;
+    if(!this.placeAlly(a,false)){a.recallRetry=.45;return false;}
+    const color=a.kind?familiars[a.kind].color:0x5eead4;
+    this.spawnParticles(a.x,this.getGroundY(a.x,a.z)+.6,a.z,color,5,2.4);
+    return true;
   }
 
   private summon(kind:Companion,rank:number){
@@ -2578,8 +2616,11 @@ export class DungeonEngine {
       dead: false,
       deathTimer: 0,
     });
-    this.spawnRingWave(body.x, gy + 0.16, body.z, 1.9, 0x2dd4bf);
-    this.spawnParticles(body.x, gy + 0.9, body.z, 0x5eead4, 14, 4.5);
+    const ally=this.allies[this.allies.length-1];
+    this.placeAlly(ally);
+    const landingY=this.getGroundY(ally.x,ally.z);
+    this.spawnRingWave(ally.x, landingY + 0.16, ally.z, 1.9, 0x2dd4bf);
+    this.spawnParticles(ally.x, landingY + 0.9, ally.z, 0x5eead4, 14, 4.5);
   }
 
   public triggerSkill(slot: SkillKey): void {
@@ -4277,23 +4318,29 @@ export class DungeonEngine {
 
       a.attackTimer = Math.max(0, a.attackTimer - dt);
 
-      // Find nearest alive enemy in sight (or nearby)
+      // Owner takes priority over combat for every ally, including skeletons.
+      const distanceFromHero=Math.hypot(a.x-this.playerX,a.z-this.playerZ);
+      a.recallRetry=Math.max(0,(a.recallRetry??0)-dt);
+      if(distanceFromHero>=companionLeash.recallAt&&this.recallAlly(a))continue;
+      const connected=distanceFromHero<=companionLeash.settledAt||
+        this.hasLineOfSight(a.x,a.z,this.playerX,this.playerZ);
+      a.returning=shouldReturnToHero(distanceFromHero,!!a.returning,connected);
+
       let target: EnemyEntity | null = null;
       const phase=a.walkPhase;
-      if(a.kind&&Math.hypot(a.x-this.playerX,a.z-this.playerZ)>19)this.placeAlly(a);
-      let bestDist = a.kind?10:15.5;
-      for (let k = 0; k < this.enemies.length; k++) {
+      let bestDist = a.kind?10:11.5;
+      if(!a.returning)for (let k = 0; k < this.enemies.length; k++) {
         const e = this.enemies[k];
-        if (e.dead) continue;
+        if (e.dead||Math.hypot(e.x-this.playerX,e.z-this.playerZ)>companionLeash.enemyAt) continue;
         const d = Math.hypot(e.x - a.x, e.z - a.z);
-        if(a.kind&&Math.hypot(e.x-this.playerX,e.z-this.playerZ)>14)continue;
-        if (d < bestDist && ((!a.kind&&d < 6.5) || this.hasLineOfSight(a.x, a.z, e.x, e.z))) {
+        if (d < bestDist && this.hasLineOfSight(a.x, a.z, e.x, e.z)) {
           bestDist = d;
           target = e;
         }
       }
 
       if (target) {
+        a.followStall=0;
         const dx = target.x - a.x;
         const dz = target.z - a.z;
         const dist = Math.max(0.01, Math.hypot(dx, dz));
@@ -4360,27 +4407,45 @@ export class DungeonEngine {
           this.applyDamageToEnemy(target,a.damage*power,a.kind==='spirit'?0:.75,0,0,false);
         }
       } else {
-        // Follow in formation around hero
-        const ang = a.kind?0:a.orbitAngle + elapsed * 0.45;
-        const goalX = this.playerX + Math.cos(ang) * 2.6;
-        const goalZ = this.playerZ + Math.sin(ang) * 2.6;
+        // Stable formation; speed scales with the owner's equipment so the
+        // slowest bear or skeleton can keep up with a fast-running character.
+        const ang = this.allyFormationAngle(a);
+        let goalX = this.playerX + Math.cos(ang) * 2.65;
+        let goalZ = this.playerZ + Math.sin(ang) * 2.65;
+        if(distanceFromHero>companionLeash.settledAt&&this.isPointInsideWall(goalX,goalZ,a.radius)){
+          goalX=this.playerX;goalZ=this.playerZ;
+        }
         const dx = goalX - a.x;
         const dz = goalZ - a.z;
         const dist = Math.hypot(dx, dz);
         if (dist > 0.55) {
-          const moveSpd = Math.min(a.speed * 1.15, dist * 4.5);
+          const speed=Math.max(a.speed*1.15,this.getMoveSpeed()*(a.returning?1.40:1.12));
+          const moveSpd = Math.min(speed, dist * 4.5);
+          const oldX=a.x,oldZ=a.z;
           a.yaw = Math.atan2(dx, dz);
           a.actor.root.rotation.y = a.yaw;
           a.x += (dx / dist) * moveSpd * dt;
           a.z += (dz / dist) * moveSpd * dt;
-          this.constrainToArena(a);
-          a.walkPhase += dt * moveSpd * 2.4;
+          const hitWall=this.constrainToArena(a);
+          if(hitWall&&Math.hypot(a.x-oldX,a.z-oldZ)<moveSpd*dt*.30){
+            const q=a.id%2===0?1:-1;
+            a.x-=dz/dist*moveSpd*dt*.8*q;a.z+=dx/dist*moveSpd*dt*.8*q;
+            this.constrainToArena(a);
+          }
+          const progress=dist-Math.hypot(goalX-a.x,goalZ-a.z);
+          if(distanceFromHero>companionLeash.settledAt&&(!connected||progress<dt*.55)){
+            a.followStall=(a.followStall??0)+dt;
+          }else a.followStall=Math.max(0,(a.followStall??0)-dt*2);
+          if((a.followStall??0)>=companionLeash.stallSeconds&&this.recallAlly(a))continue;
+          const actualMove=Math.hypot(a.x-oldX,a.z-oldZ);
+          a.walkPhase += actualMove * 2.4;
           const sw = Math.sin(a.walkPhase) * 0.58;
           a.actor.leftLeg.rotation.x = sw;
           a.actor.rightLeg.rotation.x = -sw;
           a.actor.leftArm.rotation.x = -sw * 0.45;
           a.actor.rightArm.rotation.x = sw * 0.45;
         } else {
+          a.followStall=0;
           a.actor.leftLeg.rotation.x = THREE.MathUtils.damp(a.actor.leftLeg.rotation.x, 0, 8, dt);
           a.actor.rightLeg.rotation.x = THREE.MathUtils.damp(a.actor.rightLeg.rotation.x, 0, 8, dt);
           a.actor.leftArm.rotation.x = THREE.MathUtils.damp(a.actor.leftArm.rotation.x, 0, 8, dt);

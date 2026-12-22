@@ -230,7 +230,7 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
       for(const npc of villagers)npc.update(dt,px,pz);
       const site=storySites[stage];
       if(site){
-        mark.position.set(site.x,[2.1,2.05,1.9,1.18][stage]+.12*Math.sin(t*3),site.z);
+        mark.position.set(site.x,height(site.x,site.z)+[2.1,2.05,1.9,1.18][stage]+.12*Math.sin(t*3),site.z);
         mark.rotation.y=t*1.6;
       }
     },dispose(){for(const npc of villagers)npc.dispose();peasant.dispose();homes.dispose();temple.dispose();cemetery.dispose();for(const sign of shopSigns){sign.geometry.dispose();const m=sign.material as T.MeshStandardMaterial;m.map?.dispose();m.dispose();}stonePhoto.dispose();solidStone.dispose();grainMap.dispose();map.dispose();}};

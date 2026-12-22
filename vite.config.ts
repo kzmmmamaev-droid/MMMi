@@ -10,6 +10,21 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      // A lazy, versioned backup of the house images. Only requested when a
+      // public image is slow or missing (e.g. stale Pages/browser cache).
+      {
+        name:'house-atlas-fallback',
+        enforce:'pre',
+        transform(code,id){
+          if(!id.endsWith('/src/game/houseAtlasFallback.ts'))return;
+          const images:Record<string,string>={};
+          for(const style of ['timber','stone','hall','barn','jetty','thatch']){
+            const data=fs.readFileSync(path.resolve(__dirname,'public/assets/house-concepts',style+'.webp'));
+            images[style]='data:image/webp;base64,'+data.toString('base64');
+          }
+          return code.replace('/* house-atlases */ {}',JSON.stringify(images));
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
