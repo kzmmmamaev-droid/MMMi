@@ -1,4 +1,5 @@
 import {forestTerrain,woodland} from './woodland';
+import {texturedTerrain} from './terrainMaterials';
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -57,14 +58,21 @@ export function createForest() {
   }
   const res=3072,scale=res/terrainSize;
   const soil=canvas(res,res), pixels=soil.createImageData(res,res);
+  const controlRes=res/2,control=canvas(controlRes,controlRes),controlPixels=control.createImageData(controlRes,controlRes);
   for(let i=0;i<res*res;i++){
     const x=((i%res)-res/2)/scale,z=(Math.floor(i/res)-res/2)/scale;
     const n=range(16)+7*Math.cos(x*3+z)*Math.sin(z*4)+6*Math.sin(x*13+z*2)*Math.cos(z*9);
     const dirt=T.MathUtils.clamp(0.55-path(x,z)+range(.42),0,1);
     const settled=1-T.MathUtils.smoothstep(Math.hypot(x-village.x,z-village.z),villageRadius-5,villageRadius+3);
     pixels.data.set([39+n+83*dirt+24*settled*(1-dirt),64+n+30*dirt+12*settled*(1-dirt),48+n+26*dirt-8*settled*(1-dirt),255],i*4);
+    const px=i%res,py=Math.floor(i/res);
+    if((px&1)===0&&(py&1)===0){
+      const k=((py>>1)*controlRes+(px>>1))*4;
+      controlPixels.data[k]=Math.round(dirt*255);controlPixels.data[k+1]=Math.round(settled*255);controlPixels.data[k+3]=255;
+    }
   }
   soil.putImageData(pixels,0,0);
+  control.putImageData(controlPixels,0,0);
   soil.translate(res/2,res/2);soil.scale(scale,scale);
   for(let i=0;i<220000;i++){
     soil.fillStyle=['#cf8b484a','#1a181982','#c0ab8155','#452b2099'][i%4];
@@ -378,14 +386,8 @@ export function createForest() {
   }
   for(const group of gateGroups.values())sceneryOcclusion.add(group);
   const hamlet=buildVillage(root,height,shade,vendors);
-  const ground=new T.Mesh(geometry,new T.MeshStandardMaterial({map:texture(soil)}));
-  ground.material.onBeforeCompile=shader=>{
-    shader.uniforms.soilDetail={value:hamlet.grainMap};
-    shader.fragmentShader='uniform sampler2D soilDetail;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
-      #include <map_fragment>
-      diffuseColor.rgb*=.35+.78*texture2D(soilDetail,vMapUv*174.).r;
-    `);
-  };
+  const groundSurface=texturedTerrain(texture(soil),new T.CanvasTexture(control.canvas),hamlet.grainMap);
+  const ground=new T.Mesh(geometry,groundSurface.material);
   ground.receiveShadow=true;root.add(ground);
   const motes=new Float32Array(180*3);
   const attr=new T.BufferAttribute(motes,3);
@@ -437,7 +439,7 @@ export function createForest() {
       return [...local,...vendorSolids.filter(s=>Math.hypot(x-s.x,z-s.z)<s.radius+3)];
     return local;
   }
-  return {root,hamlet,solids,nearby,update,fire,height,dispose(){for(const npc of residentModels)npc.dispose();hamlet.dispose();trees.dispose();mineral.dispose();ground.material.map?.dispose();}};
+  return {root,hamlet,solids,nearby,update,fire,height,dispose(){for(const npc of residentModels)npc.dispose();hamlet.dispose();trees.dispose();mineral.dispose();groundSurface.dispose();}};
 }
 
 // Steps rise toward the rear wall, terminating in a dark stairwell or a daylight exit.

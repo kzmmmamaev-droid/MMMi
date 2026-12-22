@@ -6,6 +6,7 @@ import {npcBones} from './npcMotion';
 import {alignRelaxedHand,fittedHandAxis,curveHand,type HandGrip} from './handPose';
 import {swordArc,type SlashDirection} from './heroCombatPose';
 import {bindHeroLegs,aimLegJoint,type HeroLegBinding} from './heroLegRig';
+import {runSpring} from './runSpring';
 
 const M=T.MathUtils;
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -111,6 +112,7 @@ export class HeroAvatarPose {
     // rises at push-off and falls before the next landing.
     const stance=M.lerp(.38,style.stance,pace);
     const stepPhase=M.euclideanModulo(this.phase*2,1);
+    const spring=runSpring(this.phase,stance,pace,fast)*w*(1-.65*contact)*(dash?.35:1);
     const hips=this.bone('Hips');
     // Baseline flight arc; the planted-leg constraint below refines the pelvis height.
     const landingWeight=(.5+.5*Math.cos(Math.PI*2*(stepPhase-.08)))**2;
@@ -176,7 +178,7 @@ export class HeroAvatarPose {
       supportWeight+=weight;
       goals.push({sign,thigh,shin,foot,a,b,swing,restAnkle,pitch,length});
     }
-    const desiredHipY=hips.position.y+hipCorrection/Math.max(1,supportWeight)/scale;
+    const desiredHipY=hips.position.y+(hipCorrection/Math.max(1,supportWeight)+spring)/scale;
     // The pelvis has inertia; smooth the lift immediately after push-off.
     this.smoothHipY=M.damp(this.smoothHipY??desiredHipY,desiredHipY,72,dt);
     hips.position.y=this.smoothHipY;
@@ -185,6 +187,7 @@ export class HeroAvatarPose {
       const hip=thigh.getWorldPosition(v());
       const target=this.model.localToWorld(restAnkle);
       if(swing){
+        target.y+=spring;
         // Raise the ankle by the amount needed for heel recovery; never
         // lower it below the rolling sole. The knee then naturally extends
         // forward as the swing progresses.
@@ -238,7 +241,7 @@ export class HeroAvatarPose {
       // the leading thigh, and the elbow bends around its anatomical axis.
       const attackArm=rogue&&combo===0?i===0:i===1;
       const armDrive=-sign*legLead;
-      const pump=armDrive*style.arm;
+      const pump=armDrive*style.arm*(1+.14*fast);
       let armPitch=M.lerp(.06,-.12,w)+pump,spread=M.lerp(1.38,1.30,w),flex=M.lerp(.22,style.elbow,w)-.075*armDrive;
       let twist=0;
       if(caster){

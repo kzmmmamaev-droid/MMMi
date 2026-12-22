@@ -1,0 +1,96 @@
+import * as T from 'three';
+import {terrainSize} from './camp';
+
+// One padded atlas shared by every part of the ground, in five rows:
+// grass, moss/grass/stone, forest soil, compacted road, sand/gravel.
+export const TERRAIN_TILE_SIZE=384;
+export const TERRAIN_GUTTER=16;
+export const TERRAIN_VARIANTS=20;
+export const TERRAIN_TILE_METERS=2.2;
+const slot=TERRAIN_TILE_SIZE+2*TERRAIN_GUTTER;
+const atlasWidth=4*slot,atlasHeight=5*slot;
+const fragment=`
+uniform sampler2D terrainAtlas;
+uniform sampler2D terrainControl;
+uniform sampler2D soilDetail;
+uniform float terrainReady;
+float terrainHash(vec2 p){
+  return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);
+}
+float terrainNoise(vec2 p){
+  vec2 i=floor(p),f=fract(p);
+  f=f*f*(3.0-2.0*f);
+  return mix(mix(terrainHash(i),terrainHash(i+vec2(1,0)),f.x),
+             mix(terrainHash(i+vec2(0,1)),terrainHash(i+vec2(1,1)),f.x),f.y);
+}
+// Gradients are taken before fract: wrapping never creates a false coarse
+// mip at a tile edge. Padded neighbouring texels keep small mip levels clean.
+vec3 groundTile(float id,vec2 metres){
+  vec2 st=metres/${TERRAIN_TILE_METERS.toFixed(2)}+vec2(id*.317,id*.571);
+  vec2 texSize=vec2(${atlasWidth.toFixed(1)},${atlasHeight.toFixed(1)});
+  vec2 tile=vec2(mod(id,4.0),4.0-floor(id/4.0));
+  vec2 uv=(tile*${slot.toFixed(1)}+vec2(${TERRAIN_GUTTER.toFixed(1)})+
+    fract(st)*${TERRAIN_TILE_SIZE.toFixed(1)})/texSize;
+  vec2 dx=dFdx(st)*${TERRAIN_TILE_SIZE.toFixed(1)},dy=dFdy(st)*${TERRAIN_TILE_SIZE.toFixed(1)};
+  dx*=min(1.0,12.0/max(length(dx),.001));
+  dy*=min(1.0,12.0/max(length(dy),.001));
+  return textureGrad(terrainAtlas,uv,dx/texSize,dy/texSize).rgb;
+}
+vec3 groundRange(float index,vec2 metres){
+  float a=floor(index),b=min(19.0,a+1.0);
+  return mix(groundTile(a,metres),groundTile(b,metres),smoothstep(.0,1.0,fract(index)));
+}
+`;
+
+export function texturedTerrain(soil:T.Texture,control:T.Texture,detail:T.Texture){
+  const ready={value:0};
+  let disposed=false;
+  const atlas=new T.TextureLoader().load('./assets/terrain/ground-atlas.webp',
+    ()=>{if(disposed)atlas.dispose();else ready.value=1;},
+    undefined,()=>{ready.value=0;});
+  atlas.colorSpace=T.SRGBColorSpace;
+  atlas.minFilter=T.LinearMipmapLinearFilter;atlas.magFilter=T.LinearFilter;
+  atlas.anisotropy=4;
+  control.colorSpace=T.NoColorSpace;control.minFilter=T.LinearMipmapLinearFilter;
+  control.magFilter=T.LinearFilter;
+  const material=new T.MeshStandardMaterial({map:soil,roughness:.96});
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.terrainAtlas={value:atlas};
+    shader.uniforms.terrainControl={value:control};
+    shader.uniforms.soilDetail={value:detail};
+    shader.uniforms.terrainReady=ready;
+    shader.fragmentShader=fragment+shader.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      vec3 baked=diffuseColor.rgb;
+      if(terrainReady>.5){
+        vec2 metres=vMapUv*${terrainSize.toFixed(1)};
+        vec2 controls=texture2D(terrainControl,vMapUv).rg;
+        float road=controls.r,settled=controls.g;
+        // Irregular metre-scale variation, with independent longer-scale
+        // changes around paths and on the shoulders of the village.
+        float n=terrainNoise(metres*.12)+.28*(terrainNoise(metres*.39+17.0)-.5);
+        n=clamp(n*1.25-.125,0.0,1.0);
+        float terrainIndex=clamp(pow(n,1.55)*11.0+settled*1.7,0.0,11.0);
+        float r=terrainNoise(metres*.077+39.0)+.20*(terrainNoise(metres*.22+11.0)-.5);
+        float roadIndex=12.0+7.0*clamp(r*1.5-.25,0.0,1.0);
+        // Keep derivative sampling outside spatially divergent branches.
+        vec3 naturalColor=groundRange(terrainIndex,metres);
+        vec3 roadColor=groundRange(roadIndex,metres);
+        vec3 surface=mix(naturalColor,roadColor,smoothstep(.03,.97,road));
+        // Retain the authored contact shadows and the overall forest palette.
+        vec3 grassBase=mix(vec3(39.,64.,48.),vec3(63.,76.,40.),settled);
+        vec3 reference=pow(mix(grassBase,vec3(122.,94.,74.),road)/255.,vec3(2.2));
+        float shade=clamp(dot(baked,vec3(.2126,.7152,.0722))/max(.015,dot(reference,vec3(.2126,.7152,.0722))),.22,1.42);
+        diffuseColor.rgb=surface*mix(.52,1.0,shade)*.92;
+        // At long range the underlying landscape still carries its low
+        // frequency color and shadows; avoid shimmering across mip levels.
+        float footprint=max(length(dFdx(metres)),length(dFdy(metres)));
+        diffuseColor.rgb=mix(diffuseColor.rgb,baked,smoothstep(.30,1.35,footprint)*.68);
+      }else{
+        diffuseColor.rgb=baked*(.35+.78*texture2D(soilDetail,vMapUv*174.).r);
+      }
+    `);
+  };
+  material.customProgramCacheKey=()=> 'ground-atlas-v1';
+  return {material,dispose(){disposed=true;atlas.dispose();control.dispose();soil.dispose();material.dispose();}};
+}

@@ -1,3 +1,4 @@
+import {runSpring} from './runSpring';
 import { Group, MathUtils, Object3D,Quaternion,Euler } from 'three';
 import type { ArticulatedActor } from './models';
 import type { HeroClassId } from './types';
@@ -108,6 +109,8 @@ export class HeroMotion {
       0.092 * weight - 0.033 * wind * pulse,
     );
     const support=lerp(.38,.34,pace),reach=Math.min(.325,stride*support*.5);
+    const fast=smoothstep(speed,3.8,rogue?7.5:6.4);
+    const spring=runSpring(this.phase,support,pace,fast)*run*(1-.65*hit);
     // Keep the planted ankle at its nominal ground-relative height as the
     // support knee compresses. With neither foot planted the pelvis follows
     // the existing flight arc, blending continuously into the next landing.
@@ -124,7 +127,7 @@ export class HeroMotion {
       const down=Math.sqrt(Math.max(0,len2-z*z-side*side));
       a.bodyGroup.position.y=lerp(a.bodyGroup.position.y,down-.64,run);
     }
-    this.pelvisY=damp(this.pelvisY,a.bodyGroup.position.y,38,dt);
+    this.pelvisY=damp(this.pelvisY,a.bodyGroup.position.y+spring,38,dt);
     a.bodyGroup.position.y=this.pelvisY;
     this.torso.rotation.set(
       0.018 + gait.lean * run + 0.028 * run * Math.cos(2 * cycle) + 0.18 * weight - 0.105 * wind * pulse,
@@ -159,7 +162,7 @@ export class HeroMotion {
       const brace = (1 - run) * (0.085 * weight + 0.048 * wind * pulse);
       const z = travel * this.forward - sign * brace - a.bodyGroup.position.z;
       const side = travel * this.side + sign * brace * 0.5 - a.bodyGroup.position.x;
-      let down = 0.64 + a.bodyGroup.position.y - lift * run * lerp(0.07, gait.lift, pace);
+      let down = 0.64 + a.bodyGroup.position.y - lift * run * lerp(0.07, gait.lift, pace) - spring;
       // Solve hip and knee against a fixed ankle target (thigh .34, shin .30).
       const u=phase<support?phase/support:flight;
       const desired=phase<support?18:
@@ -180,7 +183,7 @@ export class HeroMotion {
       const active = offhand ? i === 0 : i === 1;
       const shield = !!a.shieldPivot?.visible && i === 0;
       const focus = this.kind === 'necromancer' && i === 0;
-      const pump = gait.swing * (shield ? 0.54 : ranged && i === 1 ? 0.68 : 1);
+      const pump = gait.swing * (1+.14*fast) * (shield ? 0.54 : ranged && i === 1 ? 0.68 : 1);
       let shoulder = 0.06 + pump * drive + 0.25 * run + 0.024 * breath;
       if (ranged) shoulder -= this.channel * (i === 1 ? 0.49 : 0.27);
       let elbow = -(shield ? 0.61 : focus ? 0.68 : 0.29) - run * (gait.flex - 0.29) + 0.15 * drive;
