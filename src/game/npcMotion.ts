@@ -25,7 +25,7 @@ export class NpcMotion {
       const hand=this.bones.get('Hand'+side);if(!hand)continue;
       const axis=fittedHandAxis(model,hand,new T.Vector3(0,1,0),.8);
       this.palmAxes.set(side,axis);
-      curveHand(model,hand,axis,new T.Vector3(sign,0,0),sign);
+      curveHand(model,hand,axis,new T.Vector3(sign,0,0),sign,false,true);
     }
   }
   // Three's mixer skips writes for unchanged channels. Restore the last

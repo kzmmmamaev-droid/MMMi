@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import type {ArticulatedActor} from './models';
-import type {HeroClassId} from './types';
+import {HERO_HEIGHT,HERO_MODEL_SCALE,type HeroClassId} from './types';
 import {npcBones} from './npcMotion';
 import {alignRelaxedHand,fittedHandAxis,curveHand,type HandGrip} from './handPose';
 import {swordArc,type SlashDirection} from './heroCombatPose';
@@ -339,6 +339,13 @@ function releaseModel(model:T.Object3D){
   for(const texture of textures)texture.dispose();
 }
 
+/** Calibrate the neutral, boot-to-head height without changing body proportions. */
+export function heroScaleForModel(model:T.Object3D){
+  model.updateWorldMatrix(true,true);
+  const height=new T.Box3().setFromObject(model,true).getSize(v()).y;
+  return height>.5&&Number.isFinite(height)?HERO_HEIGHT/height:HERO_MODEL_SCALE;
+}
+
 export function mountHeroAvatar(actor:ArticulatedActor,kind:HeroClassId,onReady:()=>void){
   let disposed=false,model:T.Group|undefined,pose:HeroAvatarPose|undefined;
   const weapon=new T.Group();
@@ -368,7 +375,9 @@ export function mountHeroAvatar(actor:ArticulatedActor,kind:HeroClassId,onReady:
     if(disposed){releaseModel(gltf.scene);return;}
     model=gltf.scene;model.visible=false;
     model.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=true;o.receiveShadow=true;if(o instanceof T.SkinnedMesh)o.frustumCulled=false;}});
+    actor.root.scale.setScalar(heroScaleForModel(model));
     actor.root.add(model);
+    actor.root.updateWorldMatrix(true,true);
     pose=new HeroAvatarPose(model,kind);
     pose.update(1/60,0,0,0,0,1,1,false);
     hand=pose.bone('HandR');

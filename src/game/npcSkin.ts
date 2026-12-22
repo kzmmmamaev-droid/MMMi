@@ -1,6 +1,6 @@
 import * as T from 'three';
 
-type Shoulder={upper:T.Bone;helper:T.Bone;rest:T.Quaternion;upperIndex:number;helperIndex:number;chestIndex:number;shoulderX:number;shoulderY:number};
+type Shoulder={upper:T.Bone;helper:T.Bone;rest:T.Quaternion;upperIndex:number;helperIndex:number;chestIndex:number;shoulderX:number;shoulderY:number;inset:number;bindPosition:T.Vector3};
 const M=T.MathUtils;
 const clean=(name:string)=>name.replace(/[._]/g,'');
 
@@ -44,8 +44,18 @@ export function stabilizeNpcShoulders(model:T.Group):()=>void{
       bindLocal.decompose(helper.position,helper.quaternion,helper.scale);
       const rest=helper.quaternion.clone();
       const bindPoint=new T.Vector3().setFromMatrixPosition(bindWorld).applyMatrix4(mesh.bindMatrix.clone().invert());
+      // Narrow-waisted meshes have a much smaller ribcage than the common
+      // T-pose shoulder span. Measure it rather than using the same arm gap.
+      const torso:number[]=[];
+      for(let i=0;i<position.count;i++){
+        const x=position.getX(i),y=position.getY(i);
+        if(x*bindPoint.x>0&&Math.abs(x)<Math.abs(bindPoint.x)+.035&&y>bindPoint.y-.205&&y<bindPoint.y-.115)torso.push(Math.abs(x));
+      }
+      torso.sort((a,b)=>a-b);
+      const rib=torso[Math.floor(torso.length*.90)]??Math.abs(bindPoint.x);
+      const inset=M.clamp((Math.abs(bindPoint.x)-rib)*.48,.003,.033);
       chest.add(helper);
-      const data={upper,helper,rest,upperIndex,helperIndex:boneList.length,chestIndex,shoulderX:bindPoint.x,shoulderY:bindPoint.y};
+      const data={upper,helper,rest,upperIndex,helperIndex:boneList.length,chestIndex,shoulderX:bindPoint.x,shoulderY:bindPoint.y,inset,bindPosition:helper.position.clone()};
       boneList.push(helper);inverses.push(inverses[upperIndex].clone());
       shoulders.push(data);drivers.push(data);
     }
@@ -62,13 +72,19 @@ export function stabilizeNpcShoulders(model:T.Group):()=>void{
         if(w>1e-6){const k=indices.getComponent(i,j);map.set(k,(map.get(k)??0)+w);}
       }
       let arm=map.get(s.upperIndex)??0,chest=map.get(s.chestIndex)??0;
-      if(arm<.003||chest<.003)continue;
+      if(arm<.001||chest<.001)continue;
       // Under the shoulder pivot, prevent the arm from pulling the side
       // of the ribcage inwards. Leave the actual upper sleeve free to rotate.
-      const inner=1-M.smoothstep(Math.abs(x),Math.abs(s.shoulderX)-.012,Math.abs(s.shoulderX)+.085);
-      const below=M.smoothstep(s.shoulderY-y,.025,.13);
-      const protect=arm*.72*inner*below;
+      const inner=1-M.smoothstep(Math.abs(x),Math.abs(s.shoulderX)+.012,Math.abs(s.shoulderX)+.090);
+      const below=M.smoothstep(s.shoulderY-y,.008,.075);
+      const protect=arm*.83*inner*below;
       arm-=protect;chest+=protect;
+      // The top/outside of the sleeve follows the deltoid; otherwise the
+      // chest weights leave a rigid horizontal shelf where the arm was.
+      const outer=M.smoothstep(Math.abs(x),Math.abs(s.shoulderX)-.005,Math.abs(s.shoulderX)+.095);
+      const cap=M.smoothstep(y,s.shoulderY-.045,s.shoulderY+.065);
+      const transfer=chest*.58*outer*cap;
+      arm+=transfer;chest-=transfer;
       const middle=2*Math.min(arm,chest)*.95;
       map.set(s.upperIndex,arm-middle*.5);
       map.set(s.chestIndex,chest-middle*.5);
@@ -84,8 +100,17 @@ export function stabilizeNpcShoulders(model:T.Group):()=>void{
     skeleton.dispose();
   });
   const update=()=>{
-    for(const s of drivers)s.helper.quaternion.copy(s.rest).slerp(s.upper.quaternion,.5);
+    for(const s of drivers){
+      const fold=M.smoothstep(s.rest.angleTo(s.upper.quaternion),.20,1.30);
+      const side=Math.sign(s.shoulderX);
+      // Bring the arm in towards the side of the torso while the corrective
+      // joint supports the skin at the axillary crease. The authored bind
+      // pose stays unchanged, and the compensation fades out in a raised pose.
+      s.upper.position.x-=side*s.inset*fold;
+      s.helper.position.copy(s.bindPosition);
+      s.helper.position.x-=side*s.inset*.48*fold;
+      s.helper.quaternion.copy(s.rest).slerp(s.upper.quaternion,.56);
+    }
   };
-  update();
   return update;
 }

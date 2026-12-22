@@ -76,7 +76,7 @@ export function fittedHandAxis(model:T.Object3D,hand:T.Bone,nominal:T.Vector3,am
 /** Curve the original fingers in bind space. These supplied skin rigs have
  * wrist bones but no finger joints. Bend across the palm, preserve wrist
  * weights, UVs and original normals; shared meshes are only changed once. */
-export function curveHand(model:T.Object3D,hand:T.Bone,fingers:T.Vector3,thumb:T.Vector3,side:number,holding=false):HandGrip{
+export function curveHand(model:T.Object3D,hand:T.Bone,fingers:T.Vector3,thumb:T.Vector3,side:number,holding=false,relaxedThumb=false):HandGrip{
   const axis=fingers.clone().normalize();
   const across=thumb.clone().addScaledVector(axis,-thumb.dot(axis)).normalize();
   const inward=axis.clone().cross(across).multiplyScalar(side).normalize();
@@ -101,7 +101,7 @@ export function curveHand(model:T.Object3D,hand:T.Bone,fingers:T.Vector3,thumb:T
     const ends=samples.filter(p=>p.w>.75).map(p=>p.t).sort((a,b)=>a-b);
     const length=ends[Math.floor(ends.length*.98)]??0;
     if(length<.025||samples.length<8)return;
-    const start=length*(holding?.31:.43),bendLength=length-start,angle=holding?1.48:1.04,R=bendLength/angle;
+    const start=length*(holding?.31:relaxedThumb?.36:.43),bendLength=length-start,angle=holding?1.48:relaxedThumb?1.16:1.04,R=bendLength/angle;
     const center=new T.Vector3();let count=0;
     for(const {p,t,w} of samples)if(w>.72&&t>length*.28&&t<length*.56){center.add(p);count++;}
     if(count)center.multiplyScalar(1/count);
@@ -110,21 +110,42 @@ export function curveHand(model:T.Object3D,hand:T.Bone,fingers:T.Vector3,thumb:T
     // Shaft sits in the hollow created by the curled fingers.
     grip={center:center.clone().addScaledVector(axis,length*.08).addScaledVector(inward,R*.72),axis:across.clone(),inward:inward.clone()};
     const originH=center.dot(inward),bendAxis=axis.clone().cross(inward).normalize();
+    // Estimate the thumb's lateral protrusion relative to the mid/distal
+    // fingers. These assets lack individual finger joints, so relax the
+    // thumb with a continuous bind-space deformation, not a wrist twist.
+    // The apron model's wrist axis is strongly off-center. Identify the
+    // thumb in the original +Y / mirrored-X bind frame rather than the
+    // fitted wrist direction, which can misclassify the thumb as a fingertip.
+    const thumbAxis=thumb.clone().normalize();
+    const thumbLengths=relaxedThumb?samples.filter(s=>s.w>.72).map(s=>s.p.y).sort((a,b)=>a-b):[];
+    const thumbLength=thumbLengths[Math.floor(thumbLengths.length*.98)]??length;
+    const palmAcross=relaxedThumb?samples.filter(s=>s.w>.72&&s.p.y>thumbLength*.62&&s.p.y<thumbLength*.91).map(s=>s.p.dot(thumbAxis)).sort((a,b)=>a-b):[];
+    const palmEdge=palmAcross[Math.floor(palmAcross.length*.86)]??center.dot(thumbAxis)+length*.18;
+    const thumbReach=relaxedThumb?Math.max(palmEdge+thumbLength*.10,...samples.filter(s=>s.w>.72&&s.p.y<thumbLength*.76).map(s=>s.p.dot(thumbAxis))):palmEdge;
     const n=new T.Vector3();
     for(const {i,p,w,t} of samples){
-      if(t<=start)continue;
+      const a=p.dot(thumbAxis);
+      const thumbWeight=relaxedThumb?T.MathUtils.smoothstep(a,palmEdge-thumbLength*.06,thumbReach)*T.MathUtils.smoothstep(p.y,thumbLength*.015,thumbLength*.15)*(1-T.MathUtils.smoothstep(p.y,thumbLength*.64,thumbLength*.86)):0;
+      if(t<=start&&thumbWeight<1e-5)continue;
       // Preserve the thumb and palm base; gradually curl the distal fingers.
       const influence=T.MathUtils.smoothstep(w,.42,.90);
-      const theta=Math.min(angle*1.12,(t-start)/R)*influence;
+      const theta=Math.max(0,Math.min(angle*1.12,(t-start)/R))*influence*(1-thumbWeight*.85);
       const h=p.dot(inward)-originH;
       const at=t-start;
       const curveRadius=at/Math.max(theta,1e-6);
-      if(theta<1e-5)continue;
-      p.addScaledVector(axis,(curveRadius-h)*Math.sin(theta)-at);
-      p.addScaledVector(inward,curveRadius*(1-Math.cos(theta))+h*(Math.cos(theta)-1));
+      if(theta>1e-5){
+        p.addScaledVector(axis,(curveRadius-h)*Math.sin(theta)-at);
+        p.addScaledVector(inward,curveRadius*(1-Math.cos(theta))+h*(Math.cos(theta)-1));
+      }
+      const thumbFlex=thumbWeight*influence;
+      if(thumbFlex>1e-5){
+        p.addScaledVector(across,-(Math.max(0,a-palmEdge)*.43+thumbLength*.025)*thumbFlex);
+        p.addScaledVector(inward,length*.13*thumbFlex);
+        p.addScaledVector(axis,length*.055*thumbFlex);
+      }
       p.applyMatrix4(toMesh);pos.setXYZ(i,p.x,p.y,p.z);
       if(normals){
-        n.fromBufferAttribute(normals,i).applyMatrix3(localNormals).normalize().applyAxisAngle(bendAxis,theta).applyMatrix3(meshNormals).normalize();
+        n.fromBufferAttribute(normals,i).applyMatrix3(localNormals).normalize().applyAxisAngle(bendAxis,theta).applyAxisAngle(across.clone().cross(inward).normalize(),thumbFlex*.35).applyMatrix3(meshNormals).normalize();
         normals.setXYZ(i,n.x,n.y,n.z);
       }
     }

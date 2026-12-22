@@ -1,5 +1,7 @@
 /** Visual scale of playable heroes, independent of combat and collision statistics. */
-export const HERO_MODEL_SCALE=1.30;
+export const HERO_HEIGHT=1.80;
+// The unscaled avatar is approximately 1.96 m; actual meshes are fitted on load.
+export const HERO_MODEL_SCALE=HERO_HEIGHT/1.96;
 
 export type HeroClassId = 'warrior' | 'rogue' | 'mage' | 'necromancer';
 

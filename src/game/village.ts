@@ -4,7 +4,8 @@ import {storySites,villageName,belfry,templeHalfWidth,templeScale,storyCompleteS
 import {buildTemple} from './temple';
 import {templeCollisionBoxes} from './templeCollision';
 import {buildPeasant} from './peasant';
-import {buildNpc} from './npcModels';
+import {buildNpc,type NpcModel} from './npcModels';
+import {createVillagePatrols,patrolPosition} from './villagePatrols';
 import {makeHouseKit} from './houses';
 import {buildCemetery} from './cemetery';
 import {createSightlineOcclusion} from './occlusion';
@@ -180,13 +181,9 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
     drum(hair,x,y+1.72*s,z,.21,.28,.22*s);
     box(hair,x,y+1.48*s,z-.19,.52,.52*s,.2);
   }
-  const survivors=new T.Group();survivors.visible=false;district.add(survivors);
-  const villagers=[
-    buildNpc(survivors,height,112.6,-86.7,1,-.4,0x498c82,.87),
-    buildNpc(survivors,height,113.8,-87,4,-.7,0x805242),
-    buildNpc(survivors,height,97,-87,0,.9,0x8d492e),
-    buildNpc(survivors,height,104,-89,3,.35,0x616d40,.91),
-  ];
+  const survivors=new T.Group();survivors.name="Ravenwood walkers";survivors.visible=false;district.add(survivors);
+  // Spawn the roaming population after all house/prop collision shapes are known.
+  const villagers:ReturnType<typeof buildNpc>[]=[];
   // Keep the previously rigged walking peasant next to the well.
   villager(91,-86,0x4a6972,wood);
   const peasantFallback=join(pieces,district);pieces=fixed;
@@ -212,6 +209,14 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   const mark=new T.Mesh(new T.OctahedronGeometry(.26),new T.MeshBasicMaterial({color:0xffd277}));
   district.add(mark);
   let stage=0;
+  const patrols=createVillagePatrols(walls);
+  for(const [i,patrol] of patrols.entries()){
+    const [x,z]=patrolPosition(patrol.points,patrol.start);
+    const [tx,tz]=patrolPosition(patrol.points,patrol.start+patrol.direction*.18);
+    const modelId=(i%5) as NpcModel;
+    const cloth=[0x8d492e,0x498c82,0x805242,0x616d40,0x565e75][modelId];
+    villagers.push(buildNpc(survivors,height,x,z,modelId,Math.atan2(tx-x,tz-z),cloth,.90+(i%7)*.015,patrol));
+  }
   const templeRegistered=new Set<T.Mesh>();
   return {walls,mark,grainMap,setStage(n:number){stage=n;mark.visible=n<storyCompleteStage;
       const complete=n===storyCompleteStage;
