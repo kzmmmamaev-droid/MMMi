@@ -1,6 +1,7 @@
 /** Deterministic geometry, village access and all weapon proportions checks. */
 import * as T from 'three';
 import assert from 'node:assert/strict';
+import {existsSync} from 'node:fs';
 import {houseSites,housePoint,houseYard,makeHouseKit} from '../src/game/houses';
 import {buildCemetery,graves,graveyardGateWidth} from '../src/game/cemetery';
 import {villageRoads,bellPath,branch,belfry,templeHalfWidth,templeHalfDepth,graveyard,village,villageRadius,storySites,residents} from '../src/game/camp';
@@ -59,6 +60,31 @@ const grave=buildCemetery(root,()=>0,wall,()=>{},()=>{});
 assert.ok(!barriers.some(b=>Math.abs(b.x-graveyard.x)<b.w/2+.5&&Math.abs(b.z-(graveyard.z+graveyard.halfDepth))<b.d/2+.5),'gate not traversable');
 assert.ok(graveyardGateWidth>3);
 for(const site of [...storySites,...residents])assert.ok(!barriers.some(b=>Math.abs(b.x-site.x)<b.w/2&&Math.abs(b.z-site.z)<b.d/2),'quest/NPC blocked '+JSON.stringify(site));
+// Each site uses the matching artist atlas, including the three intact quest
+// entrances. The L-cottages have a genuine navigable recess at the front.
+for(const [i,s] of houseSites.entries()){
+  const group=root.children[i];
+  const refs=group.children.filter(o=>o instanceof T.Mesh&&((o.material as T.MeshStandardMaterial).map?.name===`house-concept/${s.style}`));
+  assert.ok(refs.length>0,'missing reference facade '+i);
+  assert.ok(existsSync(new URL(`../public/assets/house-concepts/${s.style}.webp`,import.meta.url)));
+  for(const o of refs as T.Mesh[]){
+    const uv=o.geometry.getAttribute('uv');
+    for(let n=0;n<uv.count;n++)assert.ok(uv.getX(n)>=0&&uv.getX(n)<=1&&uv.getY(n)>=0&&uv.getY(n)<=1,'atlas UV outside image');
+  }
+  const blocked=(x:number,z:number)=>{
+    const p=housePoint(s,x,z);
+    return barriers.some(b=>Math.abs(p.x-b.x)<b.w/2&&Math.abs(p.z-b.z)<b.d/2);
+  };
+  if(s.open){
+    assert.ok(!blocked(s.x,s.z+s.d/2),'quest doorway blocked '+i);
+    assert.ok(!blocked(s.x,s.z),'quest interior blocked '+i);
+  }
+  if(s.style==='hall'&&!s.open){
+    const d=Math.min(s.d,s.w*.64);
+    assert.ok(!blocked(s.x-s.w*.25,s.z+d*.40),'L-shaped recess blocked '+i);
+    assert.ok(blocked(s.x+s.w*.3,s.z+d*.40),'L-shaped wing not solid '+i);
+  }
+}
 let vertices=0,meshes=0;
 root.traverse(o=>{
   if(!(o instanceof T.Mesh))return;

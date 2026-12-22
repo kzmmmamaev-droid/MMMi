@@ -2,7 +2,7 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {createMasonrySurface,masonryWorldMeters,type MasonryId} from './masonryTextures';
 
-type Finish='stone'|'cutStone'|'rubble'|'ashlar'|'limestone'|'slate'|'plaster'|'wood'|'roof'|'thatch'|'iron'|'glass'|'soil'|'leaf';
+type Finish=`concept-${HouseStyle}`|'stone'|'cutStone'|'rubble'|'ashlar'|'limestone'|'slate'|'plaster'|'wood'|'roof'|'thatch'|'iron'|'glass'|'soil'|'leaf';
 export type HouseStyle='timber'|'stone'|'thatch'|'hall'|'jetty'|'barn';
 export type HouseSite={x:number,z:number,w:number,d:number,h:number,roof:number,plaster:number,open:boolean,style:HouseStyle,turn?:0|1|2|3,yard?:'left'|'right'|'back',smoke?:boolean};
 const cottage=(x:number,z:number,w:number,d:number,h:number,style:HouseStyle,turn:0|1|2|3=0,yard?:HouseSite['yard'],smoke=false):HouseSite=>{
@@ -11,11 +11,11 @@ const cottage=(x:number,z:number,w:number,d:number,h:number,style:HouseStyle,tur
 };
 export const houseSites:HouseSite[]=[
   // Existing quest and shop doorways remain at exactly their original positions.
-  {x:94,z:-98,w:8,d:6,h:3.5,roof:0x9a6750,plaster:0xd6c6a9,open:true,style:'hall',smoke:true},
+  {x:94,z:-98,w:8,d:6,h:3.5,roof:0x9a6750,plaster:0xd6c6a9,open:true,style:'timber',smoke:true},
   {x:82,z:-93,w:8,d:6,h:2.87,roof:0x76818a,plaster:0xc9bba1,open:true,style:'jetty',smoke:true},
   {x:106,z:-95,w:8,d:6,h:3.14,roof:0x776a65,plaster:0xccbfaa,open:true,style:'stone',smoke:true},
   cottage(84,-76,7.3,6.4,3.05,'jetty',2),
-  cottage(101,-73,7.2,7.1,3.1,'hall',2),
+  cottage(101,-73,7.2,7.1,3.1,'barn',2),
   cottage(110,-78,5.6,6.0,2.7,'thatch',1),
   cottage(66,-97,7.2,8.6,3.0,'stone',1,'back',true),
   cottage(81,-113,8.8,9.3,3.4,'hall',0,undefined,true),
@@ -23,7 +23,7 @@ export const houseSites:HouseSite[]=[
   cottage(105,-122,5.8,5.5,2.8,'thatch',2),
   cottage(58,-70,5.1,6.2,2.75,'thatch',1),
   cottage(81,-59,7.2,8.2,3.35,'stone',2),
-  cottage(102,-59,6.2,7.4,3.0,'timber',2,undefined,true),
+  cottage(102,-59,6.2,7.4,3.0,'barn',2,undefined,true),
   cottage(115,-62,8.5,6.9,3.15,'jetty',2),
   cottage(129,-78,6.4,6.6,2.9,'stone',3),
   cottage(64,-85,5.8,6.0,2.65,'timber',1),
@@ -34,7 +34,7 @@ export const houseSites:HouseSite[]=[
   cottage(71,-43,6.1,7.0,2.7,'thatch',0,'left'),
   cottage(84,-39,8.1,7.8,3.4,'jetty',0),
   cottage(103,-40,6.4,9.5,3.1,'hall',0,'right',true),
-  cottage(124,-40,7.3,8.1,2.8,'stone',0,undefined,true),
+  cottage(124,-40,7.3,8.1,2.8,'barn',0,undefined,true),
   cottage(139,-39,5.8,6.6,2.8,'thatch',3),
   cottage(146,-83,7.6,10.5,3.05,'hall',3,'back'),
   cottage(139,-100,5.5,7.0,2.75,'thatch',3),
@@ -100,14 +100,25 @@ function tile(kind:Finish){
 
 export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:number,d:number)=>void,
   shadeWorld:(x:number,z:number,r:number)=>void,occlude:(meshes:T.Mesh[])=>void){
-  const finishes:Finish[]=['stone','cutStone','rubble','ashlar','limestone','slate','plaster','wood','roof','thatch','iron','glass','soil','leaf'];
-  const photoIds:Partial<Record<Finish,MasonryId>>={stone:'roughGray',cutStone:'carvedStone',rubble:'fieldstone',ashlar:'cobbleWall',limestone:'limestone',slate:'templeRoof'};
+  const finishes:Finish[]=['cutStone','plaster','wood','iron','soil','leaf'];
+  const photoIds:Partial<Record<Finish,MasonryId>>={cutStone:'carvedStone'};
   const photos=new Map<Finish,ReturnType<typeof createMasonrySurface>>();
   const textures={} as Record<Finish,T.Texture>;
   for(const k of finishes){
     const id=photoIds[k];
     if(id){const surface=createMasonrySurface(id);photos.set(k,surface);textures[k]=surface.map;}
     else textures[k]=tile(k);
+  }
+  // Six artist-owned photo atlases. Allocate fixed-size canvases before WebGL
+  // uploads, so asynchronous loading never changes texture storage dimensions.
+  for(const style of ['timber','stone','hall','barn','jetty','thatch'] as const){
+    const c=document.createElement('canvas');c.width=c.height=1024;
+    const ctx=c.getContext('2d')!;ctx.fillStyle='#847763';ctx.fillRect(0,0,1024,1024);
+    const tex=new T.CanvasTexture(c);tex.name='house-concept/'+style;
+    tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;
+    textures[`concept-${style}`]=tex;
+    const img=new Image();img.onload=()=>{ctx.drawImage(img,0,0,1024,1024);tex.needsUpdate=true;};
+    img.src='./assets/house-concepts/'+style+'.webp';
   }
   const materials:T.Material[]=[];
   const smokeTexture=(()=>{
@@ -127,7 +138,7 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
   }
   function shade(x:number,z:number,r:number){const p=world(x,z);shadeWorld(p.x,p.z,r);}
 
-  function add(g:T.BufferGeometry,kind:Finish,color:number,x:number,y:number,z:number,roll=0,yaw=0){
+  function add(g:T.BufferGeometry,kind:Finish,color:number,x:number,y:number,z:number,roll=0,yaw=0,referenceUV=false){
     // Use metre-based projections on every face, including triangular gables.
     if(g.index){const indexed=g;g=g.toNonIndexed();indexed.dispose();}
     g.rotateZ(roll).rotateY(yaw);
@@ -138,6 +149,7 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
     for(let i=0;i<p.count;i++){
       c.toArray(colors,i*3);
       const a=p.getX(i),b=p.getY(i),d=p.getZ(i);
+      if(referenceUV)continue;
       if(kind==='roof'||kind==='thatch'||kind==='slate'){
         uv.setXY(i,(d+z)/tileSize,(a*Math.cos(roll)+b*Math.sin(roll))/(kind==='slate'?3.7:tileSize));
       }else if(Math.abs(n.getY(i))>.75)uv.setXY(i,(a+x)/tileSize,(d+z)/tileSize);
@@ -153,14 +165,11 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
   function box(k:Finish,c:number,x:number,y:number,z:number,w:number,h:number,d:number,roll=0,yaw=0){
     add(new T.BoxGeometry(w,h,d),k,c,x,y,z,roll,yaw);
   }
-  function beam(x1:number,y1:number,z:number,x2:number,y2:number,width:number,color=0x59402c){
-    box('wood',color,(x1+x2)/2,(y1+y2)/2,z,Math.hypot(x2-x1,y2-y1),width,.18,Math.atan2(y2-y1,x2-x1));
-  }
   function flush(fade=true){
     const meshes:T.Mesh[]=[];
     for(const [kind,list] of batches){
       const geo=mergeGeometries(list);list.forEach(g=>g.dispose());
-      const mat=new T.MeshStandardMaterial({map:textures[kind],bumpMap:photos.get(kind)?.bumpMap??null,bumpScale:kind==='cutStone'||kind==='slate'?.013:.018,vertexColors:true,roughness:kind==='glass'?.62:.93});
+      const mat=new T.MeshStandardMaterial({map:textures[kind],bumpMap:kind.startsWith('concept-')?textures[kind]:photos.get(kind)?.bumpMap??null,bumpScale:kind.startsWith('concept-')?.028:kind==='cutStone'||kind==='slate'?.013:.018,vertexColors:true,roughness:kind==='glass'?.62:.93});
       materials.push(mat);const mesh=new T.Mesh(geo,mat);mesh.castShadow=kind!=='soil'&&kind!=='leaf';mesh.receiveShadow=true;building.add(mesh);meshes.push(mesh);
     }
     batches=new Map();
@@ -168,174 +177,229 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
   }
   function house(s:HouseSite,index:number){
     current=s;building=new T.Group();building.name='Ravenwood '+s.style;parent.add(building);units.push({x:s.x,z:s.z,group:building});
-    const {x,z,w,d,h,open,style}=s,half=w/2,deep=d/2,front=z+deep,back=z-deep;
-    const masonry=style==='stone',thatch=style==='thatch',jetty=style==='jetty',barn=style==='barn',hall=style==='hall';
-    const wood=style==='jetty'?0x5b3827:style==='barn'?0x664a33:0x735239,stone=0x969187,plaster=s.plaster,roof=s.roof;
-    const stoneFinishes:Finish[]=['stone','rubble','ashlar','limestone'];
-    const fill:Finish=masonry?stoneFinishes[index%stoneFinishes.length]:barn?'wood':'plaster';
-    const ridge=half*(thatch?1.00:hall?.82:barn?.80:masonry?.58:.76)+(index%3)*.10, over=thatch?.64:.42;
-    const roofType:Finish=thatch?'thatch':masonry?'slate':'roof';
-    const eave=h+.25+(jetty?2.05:0);
-    const roofHalf=half+(jetty?.40:0),roofDeep=deep+(jetty?.30:0);
+    // Artist sheets are orthographic, not repeating tiling textures. The long
+    // facade faces the road; the gables are on the two short ends.
+    const {x,z,open,style}=s;
+    const wood=0x735b42,stone=0xb3ada1,plaster=0xc9c0ad;
+    const k:Finish=`concept-${style}`,thatch=style==='thatch'||style==='timber',jetty=style==='jetty',hall=style==='hall',shed=style==='barn'||jetty;
+    const half=s.w/2,depth=open?s.d:Math.min(s.d,s.w*.64),deep=depth/2;
+    const front=z+deep,back=z-deep,over=thatch?.43:.34;
+    const h=open?s.h:Math.max(2.37,Math.min(s.h,s.w*(style==='thatch'?.34:.41)));
+    const mainW=s.w*(shed&&!open?.81:1),mainX=x+(shed&&!open?(jetty?-.095:.095)*s.w:0);
+    const upper=jetty?Math.max(1.84,h*.82):0;
+    const eave=h+upper,peak=eave+depth*(thatch?.60:.49);
+    const slots={facade:[0,0,512,256],side:[512,0,512,384],roof:[0,384,512,256],stone:[512,384,256,256],wood:[768,384,256,256],gable:[0,640,512,384],annex:[512,640,512,384]} as const;
+    type Slot=keyof typeof slots;
+    type V=[number,number,number];
+    type U=[number,number];
+    const uvAt=(slot:Slot,u:number,v:number):U=>{
+      const [a,b,w,d]=slots[slot];return [(a+2+u*(w-4))/1024,1-(b+2+v*(d-4))/1024];
+    };
+    function polygon(points:V[],uvs:U[],slot:Slot,color=0xffffff){
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(points.flatMap(p=>[p[0]-x,p[1],p[2]-z]),3));
+      g.setAttribute('uv',new T.Float32BufferAttribute(uvs.flatMap(p=>uvAt(slot,...p)),2));
+      g.setIndex(points.length===3?[0,1,2]:[0,1,2,0,2,3]);g.computeVertexNormals();
+      add(g,k,color,x,0,z,0,0,true);
+    }
+    function facade(l:number,r:number,bot:number,top:number,zz:number,slot:Slot='facade',u0=0,u1=1,v0=0,v1=1,face=1){
+      const p:V[]=[[l,bot,zz],[r,bot,zz],[r,top,zz],[l,top,zz]],uv:U[]=[[u0,v1],[u1,v1],[u1,v0],[u0,v0]];
+      if(face<0){p.reverse();uv.reverse();}polygon(p,uv,slot);
+    }
+    function side(xx:number,b:number,f:number,bot:number,top:number,sign:number,v0=0,v1=1,slot:Slot='side',u0=0,u1=1){
+      const p:V[]=[[xx,bot,f],[xx,bot,b],[xx,top,b],[xx,top,f]];
+      const uv:U[]=[[u1,v1],[u0,v1],[u0,v0],[u1,v0]];
+      if(sign<0){p.reverse();uv.reverse();}polygon(p,uv,slot);
+    }
+    function detailBox(slot:Slot,xx:number,yy:number,zz:number,w:number,hh:number,dd:number,yaw=0,roll=0,color=0xffffff){
+      const g=new T.BoxGeometry(w,hh,dd);
+      const uv=g.getAttribute('uv'); for(let i=0;i<uv.count;i++){const [u,v]=uvAt(slot,uv.getX(i),1-uv.getY(i));uv.setXY(i,u,v);}
+      add(g,k,color,xx,yy,zz,roll,yaw,true);
+    }
+    function timber(a:V,b:V,width:number,slot:Slot='wood'){
+      const av=new T.Vector3(...a),bv=new T.Vector3(...b),dir=bv.clone().sub(av),mid=av.clone().add(bv).multiplyScalar(.5);
+      const g=new T.BoxGeometry(dir.length(),width,width),uv=g.getAttribute('uv');
+      for(let i=0;i<uv.count;i++){const [u,v]=uvAt(slot,uv.getX(i),1-uv.getY(i));uv.setXY(i,u,v);}
+      g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(1,0,0),dir.normalize()));
+      add(g,k,0xffffff,mid.x,mid.y,mid.z,0,0,true);
+    }
+    function gable(xx:number,b:number,f:number,base:number,top:number,sign:number){
+      const p:V[]=[[xx,base,f],[xx,base,b],[xx,top,(f+b)/2]],uv:U[]=[[1,1],[0,1],[.5,0]];
+      if(sign<0){p.reverse();uv.reverse();}polygon(p,uv,'gable');
+    }
+    function roof(l:number,r:number,b:number,f:number,base:number,top:number,cross=false){
+      // A real pitched roof, with thickness at the edge and exposed rafters.
+      const mid=(b+f)/2,run=(f-b)/2,hang=over,edge=base-(top-base)*hang/run;
+      const left=l-over,right=r+over;
+      const transform=(p:V):V=>cross?[mainX+p[2]-z,p[1],z+p[0]-mainX]:p;
+      // The two slopes share the same ridge, with opposite-facing winding.
+      for(const q of [-1,1]){
+        const end=mid+q*(run+hang),p:V[]=[[left,edge,end],[right,edge,end],[right,top,mid],[left,top,mid]];
+        const uv:U[]=[[0,1],[1,1],[1,0],[0,0]];
+        if(q<0){p.reverse();uv.reverse();}
+        if(cross){p.reverse();uv.reverse();}
+        polygon(p.map(transform),uv,'roof');
+        const thickness=thatch?.30:.13;
+        const skirt:V[]=[[left,edge-thickness,end],[right,edge-thickness,end],[right,edge,end],[left,edge,end]];
+        const suv:U[]=[[0,.94],[1,.94],[1,1],[0,1]];
+        if(q<0){skirt.reverse();suv.reverse();}if(cross){skirt.reverse();suv.reverse();}
+        polygon(skirt.map(transform),suv,'roof');
+        // Closed underside and end caps: never expose a paper-thin roof
+        // when the camera rotates down toward the walls.
+        const underside=p.map(v=>[v[0],v[1]-thickness,v[2]] as V).reverse();
+        polygon(underside.map(transform),[...uv].reverse(),'roof',0x97918a);
+        for(const a of [left,right]){
+          const endCap:V[]=[[a,edge-thickness,end],[a,edge,end],[a,top,mid],[a,top-thickness,mid]];
+          const endUV:U[]=[[0,1],[.08,1],[.08,0],[0,0]];
+          if((a===left)===(q<0)){endCap.reverse();endUV.reverse();}
+          if(cross){endCap.reverse();endUV.reverse();}
+          polygon(endCap.map(transform),endUV,'roof');
+          if(!thatch)timber(transform([a,edge-.09,end]),transform([a,top-.10,mid]),.19);
+        }
+        // Uneven hanging thatch bundles rather than a perfectly straight plank.
+        if(thatch)for(let i=0,n=Math.ceil((right-left)/.24);i<n;i++){
+          const a=T.MathUtils.lerp(left,right,i/n),b=T.MathUtils.lerp(left,right,(i+1)/n);
+          const drop=.09+.10*(.5+.5*Math.sin(i*12.17));
+          const fringe:V[]=[[a,edge-thickness-drop,end],[b,edge-thickness-drop*.65,end],[b,edge-.045,end],[a,edge-.045,end]];
+          const fuv:U[]=[[i/n,1],[(i+1)/n,1],[(i+1)/n,.88],[i/n,.88]];
+          if(q<0){fringe.reverse();fuv.reverse();}if(cross){fringe.reverse();fuv.reverse();}
+          polygon(fringe.map(transform),fuv,'roof');
+        }
+        if(!thatch)for(let a=l+.20;a<r;a+=.70)timber(transform([a,edge-.11,end]),transform([a,edge+.28,end-q*.57]),.15);
+      }
+      timber(transform([left,top+.035,mid]),transform([right,top+.035,mid]),thatch?.20:.14,thatch?'wood':'roof');
+      // Thin tie-down branches and the rustic ridge pole distinguish the two straw roofs.
+      if(thatch)for(let a=l+.32;a<r;a+=1.08)for(const q of [-1,1])timber(transform([a,top+.15,mid]),transform([a+.10,top-.36,mid+q*.43]),.075);
+    }
+    function lowerBody(l:number,r:number,b:number,f:number,hh:number,slot:Slot='facade',entry=false,topV=0,bottomV=1,sideV=0,sideBottom=1){
+      const w=r-l,c=(l+r)/2;
+      if(entry){
+        // Keep the original 2.24m door opening and internal furniture footprint.
+        const door=1.12,uL=.5-door/w,uR=.5+door/w,lintel=Math.min(2.65,hh-.10);
+        facade(l,c-door,0,hh,f,slot,0,uL,topV,bottomV);
+        facade(c+door,r,0,hh,f,slot,uR,1,topV,bottomV);
+        facade(c-door,c+door,lintel,hh,f,slot,uL,uR,topV,topV+(bottomV-topV)*(1-lintel/hh));
+        box('plaster',plaster,c,hh/2,b+.15,w,hh,.30);
+        wall(c,b,w,.28);
+        for(const q of [-1,1]){
+          const xx=c+q*(w/2-.14);
+          box('plaster',plaster,xx,hh/2,(b+f)/2,.28,hh,f-b);
+          box('plaster',plaster,c+q*(w/2+door)/2,hh/2,f-.15,w/2-door,hh,.30);
+          wall(xx,(b+f)/2,.28,f-b);
+          wall(c+q*(w/2+door)/2,f,w/2-door,.28);
+          detailBox('wood',c+q*door,lintel/2,f+.05,.15,lintel,.22);
+        }
+        detailBox('wood',c,lintel+.07,f+.09,2.38,.19,.25);
+      }else{
+        facade(l,r,0,hh,f,slot,0,1,topV,bottomV);
+        wall(c,(b+f)/2,w,f-b);
+      }
+      facade(l,r,0,hh,b,'side',0,1,sideV,sideBottom,-1);
+      side(l,b,f,0,hh,-1,sideV,sideBottom);side(r,b,f,0,hh,1,sideV,sideBottom);
+      if(!entry&&slot==='facade'&&style!=='stone'&&style!=='jetty'&&style!=='barn'){
+        const fraction=style==='thatch'?.24:.21,baseHeight=hh*fraction;
+        facade(l-.055,r+.055,0,baseHeight,f+.065,slot,0,1,bottomV-(bottomV-topV)*fraction,bottomV);
+        facade(l-.055,r+.055,0,baseHeight,b-.065,'side',0,1,sideBottom-(sideBottom-sideV)*fraction,sideBottom,-1);
+        side(l-.065,b-.055,f+.055,0,baseHeight,-1,sideBottom-(sideBottom-sideV)*fraction,sideBottom);
+        side(r+.065,b-.055,f+.055,0,baseHeight,1,sideBottom-(sideBottom-sideV)*fraction,sideBottom);
+      }
+    }
+    const l=mainX-mainW/2,r=mainX+mainW/2;
     for(const a of [-half*.75,0,half*.75])shade(x+a,z,Math.max(3,deep*.8));
-    // Foundation and floor are never part of a cutaway.
-    if(open){
-      box('wood',0x907252,x,.035,z,w-.3,.07,d-.3);
-      box('stone',stone,x,.15,back,w+.32,.3,.38);
-      for(const q of [-1,1]){
-        box('stone',stone,x+q*half,.15,z,.38,.30,d+.3);
-        box('stone',stone,x+q*(half+1.12)/2,.15,front,half-1.12,.30,.38);
-      }
-    }else box('stone',stone,x,.19,z,w+.32,.38,d+.3);
-    box('cutStone',stone,x,.12,front+.42,1.9,.24,.8);
+    // Grounded foundations, steps and doorway do not disappear with walls.
+    const stepX=hall&&!open?x-s.w*.12:style==='thatch'&&!open?x-s.w*.12:mainX;
+    if(style!=='thatch'){
+      box('cutStone',stone,stepX,.10,front-(hall&&!open?depth*.26:0)+.16,Math.min(1.8,mainW*.23),.20,.60);
+    }
+    if(open)box('wood',0x907252,mainX,.035,z,mainW-.3,.07,depth-.3);
     flush(false);
-    // Solid collision for most houses; the three quest/shop buildings have an actual doorway.
-    if(!open)wall(x,z,w,d);
-    else{
-      wall(x,back,w,.28);for(const q of [-1,1]){wall(x+q*(half-.13),z,.28,d);wall(x+q*(half+1.12)/2,front,half-1.12,.28);}
-    }
-    box(fill,plaster,x,h/2+.12,back,w,h+.24,.28);
-    for(const q of [-1,1]){
-      box(fill,plaster,x+q*(half-.13),h/2+.12,z,.28,h+.24,d);
-      box(fill,plaster,x+q*(half+1.12)/2,h/2+.12,front,half-1.12,h+.24,.28);
-      box(masonry?'stone':'wood',masonry?stone:wood,x+q*half,h/2+.24,front,.26,h+.25,.32);
-      box(masonry?'stone':'wood',masonry?stone:wood,x+q*half,h/2+.24,back,.26,h+.25,.32);
-      box('wood',wood,x+q*1.12,1.52,front+.11,.22,2.50,.24);
-      // Side wall structural beams and corner stone piers.
-      for(const zz of masonry?[]:hall?[z-deep*.53,z,z+deep*.53,back+.4,front-.4]:[z,back+.4,front-.4]){
-        box('wood',wood,x+q*(half+.02),h/2+.24,zz,.21,h,.24);
-      }
-      box('wood',wood,x+q*(half+.02),h+.18,z,.24,.23,d+.4);
-      box('wood',wood,x+q*(half+.02),.58,z,.21,.23,d+.3);
-      // Recessed-looking leaded glass with vertical and horizontal muntins.
-      for(const zz of barn?[]:hall?[z-deep*.66,z,z+deep*.66]:masonry?[z-deep*.40,z+deep*.40]:[z-deep*.47,z+deep*.44]){
-        const xx=x+q*(half+.041);
-        box('glass',0xc2baa0,xx,1.9,zz,.08,1.13,1.08);
-        for(const k of [-1,1]){
-          box('wood',wood,xx+q*.055,1.9,zz+k*.58,.15,1.32,.16);
-          box('wood',wood,xx+q*.05,1.9+k*.59,zz,.15,.14,1.25);
-        }
-        box('wood',wood,xx+q*.075,1.9,zz,.12,1.1,.10);
-        box('wood',wood,xx+q*.075,1.90,zz,.12,.10,1.1);
-        box('cutStone',stone,xx+q*.11,1.28,zz,.30,.15,1.38);
-      }
-      const xx=x+q*(half+1.12)/2;
-      if(!barn){
-      box('glass',0x9b997e,xx,1.93,front+.16,1.12,1.27,.065);
-      for(const r of [-1,1]){
-        box('wood',wood,xx+r*.61,1.93,front+.21,.16,1.48,.13);
-        box('wood',wood,xx,1.93+r*.69,front+.21,1.35,.17,.13);
-        if((index+q)%3!==0){
-          box('wood',0x8e785b,xx+r*.88,1.93,front+.20,.40,1.27,.12);
-          box('wood',wood,xx+r*.88,1.67,front+.29,.42,.09,.08);
-        }
-      }
-      box('wood',wood,xx,1.93,front+.2,.09,1.22,.13);
-      box('wood',wood,xx,1.93,front+.2,1.17,.09,.13);
-      box('cutStone',stone,xx,1.23,front+.25,1.4,.15,.32);
-      }
-      // Half-timber diagonal braces in the lower panels and under the eaves.
-      if(!masonry&&!barn){
-        beam(x+q*1.23,h+.10,front+.17,x+q*(half-.15),h*.67,.17);
-        beam(x+q*1.23,.56,front+.17,x+q*(half-.15),1.18,.16);
-      }else if(masonry){
-        for(let j=0;j<4;j++)box('cutStone',0xada598,x+q*(half-.13),.44+j*.73,front+.15,.52,.33,.32);
-      }
 
-    }
-    const lintel=2.65;box(fill,plaster,x,(h+.24+lintel)/2,front,2.24,Math.max(.15,h+.24-lintel),.28);
-    box('wood',wood,x,2.69,front+.16,2.55,.28,.31);
-    box('wood',wood,x,h+.19,front+.14,w+.07,.25,.24);
-    box('wood',wood,x,h+.19,back-.14,w+.07,.25,.24);
-    box('wood',wood,x,.56,front+.14,w+.09,.21,.24);
-    if(!open){
-      box('wood',0x87664a,x,barn?1.62:1.48,front+.075,barn?3.5:2.05,barn?2.85:2.30,.17);
-      if(barn){
-        box('wood',wood,x,1.62,front+.18,.13,2.85,.16);
-        for(const q of [-1,1]){box('wood',wood,x+q*1.82,1.62,front+.19,.23,2.98,.25);beam(x+q*.14,.36,front+.21,x+q*1.65,2.81,.16);}
-        box('wood',wood,x,3.11,front+.19,3.93,.26,.25);
+    if(hall&&!open){
+      // An actual recessed L-shaped plan; no invisible rectangular wall across the recess.
+      const wingW=s.w*.39,wingX=r-wingW/2,mainFront=front-depth*.26,wingBack=back+depth*.45;
+      facade(l,r-wingW,0,h,mainFront,'facade');
+      facade(l,r,0,h,back,'side',0,1,0,1,-1);
+      side(l,back,mainFront,0,h,-1);
+      side(r,back,front,0,h,1);
+      facade(r-wingW,r,0,h,front,'annex');
+      side(r-wingW,mainFront,front,0,h,-1);
+      wall((l+r)/2,(back+mainFront)/2,r-l,mainFront-back);
+      wall(wingX,(mainFront+front)/2,wingW,front-mainFront);
+      const mainTop=h+(mainFront-back)*.50;
+      gable(l,back,mainFront,h,mainTop,-1);gable(r,back,mainFront,h,mainTop,1);
+      roof(l,r,back,mainFront,h,mainTop);
+      const wingPeak=Math.min(mainTop-.05,h+wingW*.58);
+      // Front-facing gable and perpendicular roof over the wing.
+      polygon([[r-wingW,h,front+.006],[r,h,front+.006],[wingX,wingPeak,front+.006]],[[0,1],[1,1],[.5,0]],'gable');
+      // Convert the cross-roof local coordinates around the main origin.
+      roof(mainX+wingBack-z,mainX+front-z,z+(r-wingW)-mainX,z+r-mainX,h,wingPeak,true);
+    }else{
+      const split=jetty?.51:0,sideSplit=jetty?.48:0;
+      lowerBody(l,r,back,front,h,'facade',open,split,1,sideSplit,1);
+      if(jetty){
+        const j=.20,ul=l-j,ur=r+j,ub=back-j,uf=front+j;
+        // Jettied upper storey, real projecting floor and visible joist ends.
+        facade(ul,ur,h,eave,uf,'facade',0,1,0,split);
+        facade(ul,ur,h,eave,ub,'side',0,1,0,sideSplit,-1);
+        side(ul,ub,uf,h,eave,-1,0,sideSplit);side(ur,ub,uf,h,eave,1,0,sideSplit);
+        detailBox('wood',mainX,h+.015,z,mainW+.48,.19,depth+.48);
+        for(const q of [-1,1])for(let a=l+.3;a<r;a+=.65)detailBox('wood',a,h-.13,z+q*(deep+.14),.17,.23,.49);
+        gable(ul,ub,uf,eave,peak,-1);gable(ur,ub,uf,eave,peak,1);roof(ul,ur,ub,uf,eave,peak);
+      }else{
+        gable(l,back,front,h,peak,-1);gable(r,back,front,h,peak,1);roof(l,r,back,front,h,peak);
       }
-      for(const yy of [.82,2.15])box('iron',0x645d54,x,yy,front+.18,1.88,.11,.08);
-      box('iron',0x493f36,x+.67,1.38,front+.24,.14,.12,.09);
-      beam(x-.87,.55,front+.20,x+.85,2.35,.13,0x6d4a30);
-    }
-    flush();
-    if(jetty){
-      // Late medieval jettied upper chamber with a projecting floor.
-      const upper=1.82,y=h+.31+upper/2;
-      box('wood',wood,x,h+.27,z,w+.86,.28,d+.70);
-      box('plaster',plaster,x,y,z,w+.68,upper,d+.53);
-      for(const face of [-1,1]){
-        const zz=z+face*(deep+.29);
-        for(const dx of [-half-.24,-half*.48,0,half*.48,half+.24])box('wood',wood,x+dx,y,zz,.19,upper,.23);
-        box('wood',wood,x,y+upper/2,zz,w+.73,.22,.21);
-        box('wood',wood,x,y-upper/2,zz,w+.73,.20,.21);
-        for(const dx of [-half*.48,half*.48]){
-          box('glass',0xaaa18b,x+dx,y+.03,zz+face*.12,1.10,1.05,.07);
-          for(const sx of [-1,1]){
-            box('wood',wood,x+dx+sx*.61,y+.03,zz+face*.15,.12,1.19,.13);
-            box('wood',wood,x+dx,y+.03+sx*.59,zz+face*.15,1.35,.13,.13);
-          }
-          box('wood',wood,x+dx,y+.03,zz+face*.16,.09,1,.12);
-          box('wood',wood,x+dx,y+.03,zz+face*.16,1.13,.09,.12);
+      // Three-dimensional shutter/lintel relief, sampled from exactly the
+      // same facade pixels to avoid double-painted doors and mismatched frames.
+      const windows:Record<HouseStyle,[number,number,number,number][]> = {
+        timber:[[.12,.34,.08,.56],[.67,.88,.08,.56]],stone:[[.09,.32,.16,.68],[.72,.92,.16,.68]],
+        hall:[[.12,.42,.12,.65]],barn:[[.15,.30,.32,.73],[.70,.85,.32,.73]],
+        jetty:[[.12,.30,.54,.83],[.70,.89,.54,.83]],thatch:[[.69,.84,.09,.58]]
+      };
+      for(const [a,b,c,d] of windows[style]){
+        // In the two-storey model the source split is not quite halfway.
+        const floorMap=(v:number)=>jetty?(v<split?h+upper*(1-v/split):h*(1-(v-split)/(1-split))):h*(1-v);
+        facade(l+mainW*a,l+mainW*b,floorMap(d),floorMap(c),front+.045,'facade',a,b,c,d);
+      }
+      if(style==='stone'){
+        // Stone cottage's original timber entrance canopy.
+        const porchW=Math.min(2.55,mainW*.29),pd=open?.82:1.04,ph=h*.92;
+        for(const q of [-1,1]){
+          detailBox('wood',mainX+q*porchW*.43,ph*.50,front+pd,.17,ph,.17);
+          detailBox('stone',mainX+q*porchW*.43,.14,front+pd,.29,.28,.28);
+          wall(mainX+q*porchW*.43,front+pd,.20,.20);
+          timber([mainX+q*porchW*.43,ph*.64,front+pd],[mainX+q*porchW*.20,ph,front+pd],.13);
         }
-        for(const q of [-1,1])beam(x+q*half,h-.46,zz,x+q*(half+.18),h+.2,.19);
+        const pl=mainX-porchW/2,pr=mainX+porchW/2,pz=front+pd+.20;
+        polygon([[pl,ph,pz],[pr,ph,pz],[mainX,ph+.61,pz]],[[0,1],[1,1],[.5,0]],'gable');
+        for(const q of [-1,1]){
+          const edge=mainX+q*porchW/2,p:V[]=[[edge,ph,pz],[edge,ph,front-.05],[mainX,ph+.65,front-.05],[mainX,ph+.65,pz]];
+          const uv:U[]=[[0,1],[1,1],[1,0],[0,0]];
+          if(q<0){p.reverse();uv.reverse();}polygon(p,uv,'roof');
+          timber([edge,ph,pz],[mainX,ph+.65,pz],.15);
+        }
       }
-      for(const q of [-1,1]){
-        const xx=x+q*(half+.36);
-        for(const zz of [back-.22,z,front+.22])box('wood',wood,xx,y,zz,.20,upper,.22);
-        for(const yy of [y-upper/2,y+upper/2])box('wood',wood,xx,yy,z,.22,.18,d+.70);
-        box('glass',0xaaa18b,xx+q*.07,y,z,.075,.94,1.12);
-        for(const zz of [z-.64,z+.64])box('wood',wood,xx+q*.08,y,zz,.14,1.13,.15);
+      if(shed&&!open){
+        // Tiled lean-to on the low side, with the original stacked timber
+        // or boarded shed facade; the footprint is inside the allocated plot.
+        const q=jetty?1:-1,inside=q>0?r:l,outside=x+q*half,sl=Math.min(inside,outside),sr=Math.max(inside,outside);
+        const sb=back+depth*.22,sf=front-.04,sh=h*.67,high=h*.93;
+        lowerBody(sl,sr,sb,sf,sh,'annex');
+        const p:V[]=[[sl,q<0?sh:high,sf+.16],[sr,q<0?high:sh,sf+.16],[sr,q<0?high:sh,sb-.15],[sl,q<0?sh:high,sb-.15]];
+        polygon(p,[[0,1],[1,1],[1,0],[0,0]],'roof');
+        const outerX=outside+q*.015;
+        side(outerX,sb,sf,0,sh,q,0,1,'annex');
+        timber([sl,q<0?sh:high,sf+.17],[sr,q<0?high:sh,sf+.17],.14);
       }
-      flush();
     }
-    // Two actual triangular gable end walls, rather than a stack of shrinking boxes.
-    const triangle=new T.Shape();triangle.moveTo(-roofHalf,0);triangle.lineTo(roofHalf,0);triangle.lineTo(0,ridge);triangle.closePath();
-    for(const zz of [z-roofDeep-.04,z+roofDeep-.04]){
-      add(new T.ExtrudeGeometry(triangle,{depth:.20,bevelEnabled:false}),fill,plaster,x,eave,zz);
-      box('wood',wood,x,eave+ridge*.48,zz+.23,.20,ridge*.96,.22);
-      beam(x-roofHalf,eave+.02,zz+.22,x,eave+ridge,.22);
-      beam(x+roofHalf,eave+.02,zz+.22,x,eave+ridge,.22);
-      beam(x-roofHalf*.55,eave+.05,zz+.22,x,eave+ridge*.58,.13);
-      beam(x+roofHalf*.55,eave+.05,zz+.22,x,eave+ridge*.58,.13);
-    }
-    const run=roofHalf+over,angle=Math.atan2(ridge,roofHalf),slope=run/Math.cos(angle);
-    const peak=eave+ridge;
-    for(const q of [-1,1]){
-      box(roofType,roof,x+q*run/2,peak-run/2*Math.tan(angle)+.07,z,slope,thatch?.37:.24,roofDeep*2+.95,-q*angle);
-      // Raised tile courses provide silhouette and overlap shadows without individual tile meshes.
-      for(let j=1;j<=(thatch?4:7);j++){
-        const a=run*j/(thatch?5:8);
-        box(roofType,roof,x+q*a,peak-a*Math.tan(angle)+.21,z,.12,thatch?.12:.08,roofDeep*2+.93,-q*angle);
-      }
-      box('wood',wood,x+q*run,peak-run*Math.tan(angle)-.06,z,.27,.25,roofDeep*2+1.0);
-    }
-    if(thatch){
-      add(new T.CylinderGeometry(.31,.31,roofDeep*2+1.0,8).rotateX(Math.PI/2),'thatch',roof,x,peak+.20,z);
-      for(const q of [-1,1])box('thatch',roof,x+q*run,peak-run*Math.tan(angle)+.035,z,.45,.36,roofDeep*2+.96);
-    }else box(roofType,roof,x,peak+.19,z,.38,.27,roofDeep*2+1.05);
-    if(!open&&!jetty&&!barn&&index%3===0){
-      const porchD=1.35,porchW=2.85;
-      for(const q of [-1,1]){
-        box('wood',wood,x+q*1.21,1.38,front+porchD,.16,2.6,.18);
-        box('cutStone',stone,x+q*1.21,.17,front+porchD,.36,.33,.36);
-      }
-      // Shallow lean-to roof, with eave fascia and knee braces.
-      add(new T.BoxGeometry(porchW,.19,porchD+1.0).rotateX(.24),roofType,roof,x,2.87,front+porchD*.53);
-      box('wood',wood,x,2.60,front+porchD+.27,porchW,.17,.22);
-      beam(x-1.21,2.03,front+porchD,x-.70,2.63,.13);
-      beam(x+1.21,2.03,front+porchD,x+.70,2.63,.13);
-    }
-    const cx=x+half*.57,cz=z-deep*.40,cy=peak+.85;
-    if(!barn){
-      const ch=thatch?.58:.78;
-      box('stone',masonry?0x91867b:0x847465,cx,cy-1.35,cz,ch,2.7,ch+.07);
-      box('cutStone',0xaaa49a,cx,cy+.05,cz,ch+.22,.21,ch+.24);
-      box('iron',0x393631,cx,cy+.17,cz,ch*.69,.06,ch*.69);
+    const cx=style==='jetty'||style==='timber'?mainX+mainW*.33:mainX-mainW*.35,cz=z-depth*.19,cy=peak+.54;
+    if(style!=='thatch'){
+      const ch=style==='timber'?.56:.70,base=peak-depth*.38;
+      detailBox('stone',cx,(cy+base)/2,cz,ch,cy-base,ch);
+      detailBox('stone',cx,cy+.04,cz,ch+.17,.16,ch+.17);
+      box('iron',0x393631,cx,cy+.13,cz,ch*.64,.03,ch*.64);
     }
     flush();
-    if(s.smoke){
+    if(s.smoke&&style!=='thatch'){
       const sprites=Array.from({length:6},()=>{
         const sprite=new T.Sprite(new T.SpriteMaterial({map:smokeTexture,color:0xbbc5c7,transparent:true,opacity:.08,depthWrite:false}));
         sprite.visible=false;building.add(sprite);return sprite;
