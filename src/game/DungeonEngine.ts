@@ -2579,8 +2579,8 @@ export class DungeonEngine {
         radius:cfg.radius,hp:maxHp,maxHp,damage,speed:cfg.speed,attackRange:cfg.reach,
         attackCooldown:cfg.interval,attackTimer:.25,hitFlashTimer:0,walkPhase:0,orbitAngle:0,
         dead:false,deathTimer:0};
-      if(kind==='bear'){
-        const fallback=a.animate,visual=mountMonsterAvatar(a.actor,'bear',false,1.66);
+      if(kind==='bear'||kind==='wolf'){
+        const fallback=a.animate,visual=mountMonsterAvatar(a.actor,kind,false,kind==='bear'?1.66:1.20);
         let imported=false;
         void visual.ready.then(ready=>{imported=ready===true;});
         a.animate=(t,phase,travel,swing)=>{
@@ -2685,7 +2685,7 @@ export class DungeonEngine {
     if(this.stealth&&(slot==='skill1'||slot==='skill3'))this.setStealth(0);
     if((this.heroClass==='rogue'&&slot==='skill4')||(this.heroClass==='mage'&&slot==='skill3')){
       soundEngine.playSpell('nova');
-      this.summon(this.heroClass==='rogue'?'panther':'spirit',skillRank);
+      this.summon(this.heroClass==='rogue'?'wolf':'spirit',skillRank);
       this.pushHudSnapshot();
       return;
     }
@@ -4482,7 +4482,7 @@ export class DungeonEngine {
         }else a.followStall=0;
       }
       const actualMove=Math.hypot(a.x-motionX,a.z-motionZ);
-      const gait=creatureGait(actualMove/Math.max(.001,dt),a.kind==='bear'?1.25:a.kind==='panther'?.88:1,!a.kind);
+      const gait=creatureGait(actualMove/Math.max(.001,dt),a.kind==='bear'?1.25:a.kind==='wolf'?.88:1,!a.kind);
       a.walkPhase+=actualMove/gait.distance*2*Math.PI;
       a.stride=THREE.MathUtils.damp(a.stride??0,gait.travel,14,dt);
       const w=normalizedCreatureStride(a.stride).amplitude,sw=Math.sin(a.walkPhase)*w;

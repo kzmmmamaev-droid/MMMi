@@ -21,7 +21,7 @@ function ally(kind:Companion|undefined,id:number,x:number,z:number){
     actor:{root:joint(),bodyGroup:joint(),leftLeg:joint(),rightLeg:joint(),leftArm:joint(),rightArm:joint(),hitMeshes:[]}};
 }
 const h=mock();
-const kinds=[undefined,undefined,'bear','panther','spirit'] as (Companion|undefined)[];
+const kinds=[undefined,undefined,'bear','wolf','spirit'] as (Companion|undefined)[];
 h.allies=kinds.map((k,i)=>ally(k,i+1,36+i*3,0));
 for(const a of h.allies)h.levelGroup.add(a.actor.root);
 h.wallBoxes=[{minX:1,minZ:-4,maxX:4,maxZ:4}];

@@ -4,10 +4,10 @@ import type {DungeonTextureSet} from './textures';
 import {normalizedCreatureStride} from './creatureGait';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
-export type Companion='bear'|'panther'|'spirit';
+export type Companion='bear'|'wolf'|'spirit';
 export const familiars={
   bear:{name:'Медведь',color:0xffb44b,hp:195,speed:5.7,interval:1.28,power:.91,radius:.82,reach:2.1},
-  panther:{name:'Пантера',color:0x45ffc6,hp:88,speed:8.5,interval:.56,power:.55,radius:.52,reach:1.83},
+  wolf:{name:'Волк',color:0x45ffc6,hp:88,speed:8.5,interval:.56,power:.55,radius:.52,reach:1.83},
   spirit:{name:'Дух',color:0xaa91ff,hp:96,speed:6.5,interval:1.05,power:.83,radius:.46,reach:7.5}
 };
 
@@ -51,20 +51,20 @@ export function buildCompanion(kind:Companion,textures:DungeonTextureSet){
   function pivot(parent:T.Group,x=0,y=0,z=0){
     const g=new T.Group();g.position.set(x,y,z);parent.add(g);return g;
   }
-  const bodyGroup=pivot(root),head=pivot(bodyGroup,0,bear?1.18:.82,bear?.96:.92);
+  const bodyGroup=pivot(root),head=pivot(bodyGroup,0,bear?1.18:.91,bear?.96:.92);
   const tail=pivot(bodyGroup,0,bear?1.03:.78,bear?-.92:-.91);
   const joints:T.Group[]=[];
   const legs:{upper:T.Group,lower:T.Group,paw:T.Group,upperLen:number,lowerLen:number,front:boolean,side:number,height:number}[]=[];
   const hitMeshes:T.Mesh[]=[];
   const batch=new Map<T.Group,Map<T.Material,T.BufferGeometry[]>>();
   const maps=textures.companionSurfaces;
-  const fur=new T.MeshStandardMaterial({vertexColors:true,map:bear?maps.bearColor:maps.pantherColor,
-    bumpMap:bear?maps.bearBump:maps.pantherBump,bumpScale:bear?.032:.019,roughness:bear?.92:.73});
+  const fur=new T.MeshStandardMaterial({vertexColors:true,map:bear?maps.bearColor:maps.wolfColor,
+    bumpMap:bear?maps.bearBump:maps.wolfBump,bumpScale:bear?.032:.025,roughness:bear?.92:.9});
   const skin=new T.MeshStandardMaterial({vertexColors:true,map:textures.warriorLeatherColor,roughness:.71});
   const horn=new T.MeshStandardMaterial({vertexColors:true,map:textures.boneColor,bumpMap:textures.boneBump,bumpScale:.013,roughness:.64});
   const cloth=new T.MeshStandardMaterial({vertexColors:true,map:textures.clothColor,bumpMap:textures.clothBump,bumpScale:.032,roughness:.97,side:T.DoubleSide});
   const metal=new T.MeshStandardMaterial({vertexColors:true,map:textures.metalColor,bumpMap:textures.metalBump,bumpScale:.018,roughness:.51,metalness:.65});
-  const eye=new T.MeshStandardMaterial({vertexColors:true,roughness:.27,emissive:spirit?0xa9d2ff:bear?0x50300d:0x346543,emissiveIntensity:spirit?2.1:.35});
+  const eye=new T.MeshStandardMaterial({vertexColors:true,roughness:.27,emissive:spirit?0xa9d2ff:bear?0x50300d:0x735026,emissiveIntensity:spirit?2.1:.35});
   const arc=new T.MeshStandardMaterial({vertexColors:true,roughness:.42,emissive:0x637bff,emissiveIntensity:1.7});
   function put(g:T.Group,geo:T.BufferGeometry,mat:T.Material,color:number,pos=V(),scale=V(1,1,1),rotation=new T.Euler()){
     if(geo.index){const prior=geo;geo=geo.toNonIndexed();prior.dispose();}
@@ -138,15 +138,15 @@ export function buildCompanion(kind:Companion,textures:DungeonTextureSet){
       cone(tail,arc,0x8eabf8,V(.52*Math.cos(a),.04,.52*Math.sin(a)),V(.46*Math.cos(a),-.19,.46*Math.sin(a)),.044,.004);
     }
   }else{
-    const main=bear?0xa88b72:0xffffff,back=bear?0x80644c:0xc2c3cf,under=bear?0xcbb7a1:0xd9d9df;
+    const main=bear?0xa88b72:0xd9d7d0,back=bear?0x80644c:0x96948f,under=bear?0xcbb7a1:0xf4eee1;
     // Wide bear shoulders and heavier hindquarters, or the long, muscular
-    // feline body with a distinct chest and tucked waist.
+    // canine body with deep chest, thick rising neck and tucked belly.
     const sections:Section[]=bear?[
       [-1.12,1.00,.035,.07],[-1.02,1.00,.32,.39],[-.83,1.03,.53,.49],[-.48,1.02,.61,.53],
       [-.10,1.03,.65,.56],[.28,1.12,.68,.65],[.54,1.19,.70,.70],[.77,1.20,.57,.53],[1.00,1.19,.37,.36],[1.15,1.19,.05,.06]
     ]:[
-      [-1.06,.79,.025,.05],[-.96,.79,.19,.25],[-.75,.79,.36,.33],[-.47,.77,.32,.26],
-      [-.13,.77,.27,.24],[.24,.80,.33,.33],[.56,.84,.40,.39],[.78,.86,.31,.29],[.98,.85,.13,.14],[1.05,.85,.02,.025]
+      [-1.06,.79,.025,.05],[-.96,.79,.18,.24],[-.75,.79,.32,.32],[-.47,.79,.27,.25],
+      [-.13,.81,.26,.23],[.24,.83,.33,.34],[.56,.87,.38,.42],[.79,.93,.32,.37],[.98,.95,.25,.27],[1.10,.95,.025,.035]
     ];
     put(bodyGroup,organicBody(sections,26),fur,main);
     // Small smooth muscle contours and a lighter chest, blended into the torso.
@@ -160,35 +160,40 @@ export function buildCompanion(kind:Companion,textures:DungeonTextureSet){
       [-.33,.02,.04,.05],[-.25,.04,.34,.30],[-.04,.045,.48,.43],[.17,.04,.46,.39],
       [.33,.005,.37,.28],[.48,-.07,.28,.20],[.64,-.10,.23,.17],[.74,-.08,.12,.09],[.78,-.08,.025,.025]
     ]:[
-      [-.29,.04,.025,.035],[-.22,.04,.24,.25],[-.06,.045,.35,.32],[.14,.02,.34,.27],
-      [.26,-.015,.29,.22],[.35,-.055,.23,.15],[.46,-.065,.16,.11],[.50,-.06,.028,.03]
+      [-.30,.04,.025,.035],[-.22,.05,.22,.24],[-.04,.065,.285,.28],[.15,.04,.26,.24],
+      [.29,-.012,.195,.16],[.43,-.048,.145,.12],[.57,-.06,.125,.095],[.66,-.057,.03,.035]
     ];
     put(head,organicBody(skull,24),fur,main);
-    const muzzleZ=bear?.59:.36;
+    const muzzleZ=bear?.59:.49;
     for(const s of [-1,1]){
-      ell(head,fur,bear?0xeed4b3:0xdddde4,s*(bear?.115:.095),-.10,muzzleZ,bear?.175:.123,bear?.15:.102,bear?.19:.11);
-      // Rounded outer ears, hollow dark inner ear cups.
-      const ex=s*(bear?.32:.257),ey=bear?.36:.275,ez=.015;
-      ell(head,fur,back,ex,ey,ez,bear?.17:.112,bear?.17:.122,bear?.096:.075,0,18);
-      ell(head,skin,bear?0x9c7658:0x72626d,ex,ey+.012,ez+.059,bear?.105:.066,bear?.105:.076,.024,0,14);
+      ell(head,fur,bear?0xeed4b3:0xeee7d9,s*(bear?.115:.072),-.095,muzzleZ,bear?.175:.108,bear?.15:.092,bear?.19:.161);
+      // Round bear ears; wolves have tall, tapered ears with dark interiors.
+      const ex=s*(bear?.32:.185),ey=bear?.36:.235,ez=-.055;
+      if(bear){
+        ell(head,fur,back,ex,ey,ez+.07,.17,.17,.096,0,18);
+        ell(head,skin,0x9c7658,ex,ey+.012,ez+.129,.105,.105,.024,0,14);
+      }else{
+        cone(head,fur,main,V(ex,ey,ez),V(ex+s*.07,ey+.285,ez+.025),.127,.005);
+        cone(head,skin,0x63544b,V(ex,ey+.047,ez+.071),V(ex+s*.054,ey+.238,ez+.039),.069,.003);
+      }
       // Dark socket, colored iris, pupil, and a small realistic eyelight.
-      const xx=s*(bear?.266:.195),yy=bear?.12:.103,zz=bear?.36:.275;
+      const xx=s*(bear?.266:.185),yy=bear?.12:.111,zz=bear?.36:.244;
       ell(head,skin,0x28221e,xx,yy,zz,bear?.070:.075,.045,.030);
-      ell(head,eye,bear?0xbe8d43:0xb8c65c,xx,yy,zz+.021,bear?.033:.043,bear?.024:.025,.014,0,16);
+      ell(head,eye,bear?0xbe8d43:0xd1a757,xx,yy,zz+.021,bear?.033:.043,bear?.024:.025,.014,0,16);
       ell(head,skin,0x111016,xx,yy,zz+.032,bear?.012:.012,bear?.019:.022,.006);
       ell(head,eye,0xf5ebd6,xx-s*.010,yy+.011,zz+.038,.006,.006,.004,0,8);
       ell(head,fur,back,xx,yy+.068,zz-.025,bear?.088:.091,.031,.042);
     }
     // Nose, divided muzzle, working lower jaw, teeth and whisker pores.
-    ell(head,skin,bear?0x302721:0x493842,0,-.055,bear?.775:.505,bear?.15:.105,.066,.059,0,18);
+    ell(head,skin,bear?0x302721:0x282728,0,-.055,bear?.775:.66,bear?.15:.115,.066,.059,0,18);
     for(const s of [-1,1]){
-      ell(head,skin,0x100f12,s*.071,-.06,bear?.822:.542,.032,.018,.014);
+      ell(head,skin,0x100f12,s*.071,-.06,bear?.822:.704,.032,.018,.014);
       for(let j=0;j<4;j++)ell(head,skin,0x3c3030,s*((bear?.105:.09)+j*.028),-.10-j*.013,muzzleZ+.12-j*.018,.011,.011,.01,0,8);
     }
-    const jf=bear?.42:.24;
-    ell(jaw,fur,under,0,-.055,jf,bear?.22:.16,bear?.108:.079,bear?.22:.145);
-    ell(jaw,skin,0x31201e,0,.012,jf,bear?.18:.125,.027,bear?.18:.13);
-    for(const s of [-1,1])cone(jaw,horn,0xe6d5aa,V(s*(bear?.13:.10),.011,jf+.11),V(s*(bear?.13:.10),bear?.09:.075,jf+.105),.025,.004);
+    const jf=bear?.42:.35;
+    ell(jaw,fur,under,0,-.055,jf,bear?.22:.16,bear?.108:.079,bear?.22:.211);
+    ell(jaw,skin,0x31201e,0,.012,jf,bear?.18:.125,.027,bear?.18:.187);
+    for(const s of [-1,1])cone(jaw,horn,0xe6d5aa,V(s*(bear?.13:.10),.011,jf+(bear?.11:.17)),V(s*(bear?.13:.10),bear?.09:.075,jf+(bear?.105:.165)),.025,.004);
     // Four independently articulated legs with paws, toe pads and claws.
     for(const s of [-1,1])for(const front of [true,false]){
       const height=bear?(front?1.08:.96):(front?.82:.76),z=front?(bear?.60:.58):(bear?-.70:-.73);
@@ -209,12 +214,12 @@ export function buildCompanion(kind:Companion,textures:DungeonTextureSet){
     }
     if(bear)ell(tail,fur,back,0,.01,-.19,.19,.16,.25,-.2,16);
     else{
-      // One continuous tapered tail; no segmented beads or open seams.
+      // Bushy hanging wolf tail with a dark tip, rather than a cat's long raised tail.
       put(tail,organicBody([
-        [-1.23,.37,.012,.014],[-1.11,.29,.035,.038],[-.91,.17,.049,.051],
-        [-.69,.06,.060,.064],[-.47,-.025,.068,.071],[-.23,-.025,.076,.078],
-        [0,.015,.082,.080],[.09,.025,.041,.041]
-      ],14),fur,back);
+        [-.92,-.42,.012,.019],[-.79,-.39,.075,.084],[-.60,-.32,.118,.126],
+        [-.42,-.22,.136,.14],[-.24,-.11,.12,.13],[-.08,-.035,.10,.118],
+        [.04,.015,.075,.08]
+      ],18),fur,back);
     }
   }
 
@@ -267,7 +272,7 @@ export function buildCompanion(kind:Companion,textures:DungeonTextureSet){
       head.position.z=(bear?.96:.92)+.14*bite;
       jaw.rotation.x=.32*bite;
       tail.rotation.y=(bear?.16:.26)*Math.sin(t*2.2+phase*.14);
-      tail.rotation.x=bear?0:.05*Math.sin(t*1.8);
+      tail.rotation.x=bear?0:.045*Math.sin(t*1.8);
     }
   }
   animate(0,0,0,1);
