@@ -1,7 +1,7 @@
 import {MathUtils as M} from 'three';
 /** The cycle uses distance actually covered after world collision, NOT desired
  * speed or a boolean isMoving. Short slow steps use a distinct clip. */
-export function creatureGait(speed:number,scale=1,skeleton=false){
+export function creatureGait(speed:number,scale=1,skeleton=false,heavy=false){
   scale=Math.max(.35,scale);
   const relative=Math.max(0,speed)/scale;
   const travel=M.clamp(relative/2.5,0,1);
@@ -11,7 +11,11 @@ export function creatureGait(speed:number,scale=1,skeleton=false){
   // the imported short-step clips; give it a longer cycle to avoid shuffling
   // frantically even at a crawl.
   const step=skeleton?1.18*active*M.lerp(.34,1,full):.19*active*(1-full)+.76*full;
-  const distance=scale*Math.max(.10,step,relative/2.6);
+  // Heavy biped animation covers a much longer arc, rather than taking rapid tiny steps.
+  // The measured full heavy foot arc allows about 1.8m per cycle at
+  // unit model scale. Do not stretch the timing past the planted arc,
+  // otherwise the heavy mob slides even though its legs move slowly.
+  const distance=scale*(heavy?Math.max(.10,1.80*active*M.lerp(.34,1,full),relative/2.1):Math.max(.10,step,relative/2.6));
   return {travel,active,full,distance};
 }
 export function normalizedCreatureStride(travel:number){

@@ -19,6 +19,16 @@ defs={
 17:('golem',0,(0,.06,-.15),(0,.035,.11),(0,-.055,.27),(0,-.15,.28),(.31,.005,.22),(.60,-.01,.22),(.82,-.04,.18),(.19,.035,-.19),(.23,-.015,-.40),(.22,.02,-.64)),
 18:('orc',-.155,(0,.055,-.10),(0,.025,.13),(0,-.035,.25),(0,-.06,.31),(.22,.01,.185),(.43,.015,.18),(.65,.0,.175),(.135,.025,-.155),(.18,-.015,-.35),(.20,.015,-.53)),
 }
+# Signed outward wrist and knuckle, palm center depth/height, thumb boundary,
+# curl radius (around measured shaft), chosen shaft height and resting elbow flex.
+# Hand deformation uses the original mesh, unlike replacing it with a generic fist.
+grip_fits={
+ 12:(.514,.559,-.009,.555,-.042,.033,.46,71),
+ 14:(.500,.578,-.011,.553,-.075,.046,.46,73),
+ 15:(.551,.677,.002,.259,-.082,.064,.24,47),
+ 18:(.420,.492,.010,.185,-.075,.052,.36,65),
+}
+def smooth(u):u=max(0,min(1,u));return u*u*(3-2*u)
 quad={
 20:('wolf',-.015,(-.40,.19),(.39,.04),(.24,-.38,-.24),(.22,-.42,-.62),(.20,.27,-.23),(.20,.48,-.59),(-.58,.27),(-.73,.34),(.68,.02),(.92,-.31)),
 21:('bear',-.03,(-.37,.15),(.52,.12),(.28,-.38,-.23),(.27,-.42,-.53),(.28,.49,-.23),(.29,.66,-.52),(-.62,.31),(-.86,.28),(.75,.10),(.87,.07))
@@ -49,7 +59,9 @@ def make(id):
  mesh=next(o for o in bpy.context.scene.objects if o.type=='MESH')
  bpy.context.view_layer.objects.active=mesh;mesh.select_set(True);bpy.ops.object.transform_apply(location=True,rotation=True,scale=True)
  pts=[v.co.copy() for v in mesh.data.vertices]; groups=comp_groups(mesh.data,pts)
- weapon=set(groups[1]) if id in [12,14,15,18] else set()
+ weapon=set(groups[1]) if id in grip_fits else set()
+ grip_side='R' if id==15 else 'L' if weapon else None
+ grip_sign=-1 if id==15 else 1
  body=[pts[i] for i in range(len(pts)) if i not in weapon];ground=min(p.z for p in body)
  center=defs[id][1] if id in defs else quad[id][1] if id in quad else 0
  offset=V((center,0,ground))
@@ -59,7 +71,7 @@ def make(id):
   points[name]=(pt(a),pt(b),parent)
  # Root translated in Z only, pelvis/body remains distinct.
  add('Root',(center,0,ground),(center,0,ground+.12))
- arms=[];legs=[];special=[]; robe=id in [12,14]
+ arms=[];legs=[];special=[]; robe=id in [12,14];hand_mask={};grip_target=None;weapon_name=None;grip_report=None
  if id in defs:
   name,center,h,c,n,hd,sh,el,wr,hip,kn,ank=defs[id]
   def C(v,s=1):return (center+v[0]*s,v[1],v[2])
@@ -67,7 +79,9 @@ def make(id):
   add('Head',C(hd),(center,hd[1],max(p.z for p in body)),'Neck')
   for s,side in [(1,'L'),(-1,'R')]:
    shoulder,elbow,wrist=map(lambda x:C(x,s),(sh,el,wr))
-   tip=(center+s*(wr[0]+.10),wr[1],wr[2])
+   if weapon and side==grip_side:
+    wrist=(s*grip_fits[id][0],grip_fits[id][2],grip_fits[id][3])
+   tip=(wrist[0]+s*.10,wrist[1],wrist[2])
    add('UpperArm'+side,shoulder,elbow,'Chest');add('Forearm'+side,elbow,wrist,'UpperArm'+side);add('Hand'+side,wrist,tip,'Forearm'+side)
    arms.append((s,side))
    if robe:
@@ -77,24 +91,71 @@ def make(id):
     add('Thigh'+side,a,b,'Hips');add('Shin'+side,b,c0,'Thigh'+side);add('Foot'+side,c0,end,'Shin'+side)
     legs.append(('Thigh'+side,'Shin'+side,'Foot'+side,s,False))
   if weapon:
-   side='R' if id==15 else 'L';s=-1 if side=='R' else 1
+   side=grip_side;s=grip_sign
+   wrist,knuckle,yc,zc,thumb_edge,R,grip_height,elbow_arc=grip_fits[id]
+   # Select the actual narrow shaft section, not the midpoint of the full
+   # weapon bounds (which includes the asymmetrical axe blade or staff head).
    wpts=[pts[i] for i in weapon];mn=V(tuple(min(p[k] for p in wpts) for k in range(3)));mx=V(tuple(max(p[k] for p in wpts) for k in range(3)))
-   grip=(mn+mx)/2;grip.z=mn.z+(mx.z-mn.z)*(.48 if robe else .24 if id==15 else .38)
-   wrist=V(C(wr,s)); hand=wrist+V((s*.045,0,0))
-   inv=Quaternion(V((0,1,0)),math.radians(-s*(66 if robe else 72)))
-   # Tilt the weapon forward in relaxed grip, leaving room by the shoulder.
-   carry=Quaternion(V((1,0,0)),math.radians(13 if robe else 30))
-   for i in weapon:pts[i]=hand+inv@carry@(pts[i]-grip)
+   gz=mn.z+grip_height*(mx.z-mn.z)
+   section=[p for p in wpts if abs(p.z-gz)<.022]
+   if not section:raise ValueError('Missing source handle cross section')
+   cx=(min(p.x for p in section)+max(p.x for p in section))/2
+   cy=(min(p.y for p in section)+max(p.y for p in section))/2
+   shaft=V((cx,cy,gz));radius=max(math.hypot(p.x-cx,p.y-cy) for p in section)
+   # The palm faces -Z in the source T pose. The fingers flex around the
+   # transverse Y-aligned shaft, whose center is in the hollow of the palm.
+   # The upper arm and bent elbow then turn the staff/axe into a ready pose.
+   grip_target=V((s*knuckle,yc,zc-R))
+   weapon_name='Weapon'+side
+   add(weapon_name,grip_target,grip_target+V((0,-.12,0)),'Hand'+side)
+   axis=Quaternion(V((1,0,0)),pi/2)
+   # Correct the original shaft center for local handle thickness. Keep the
+   # original size unless the circumference exceeds the hand's usable radius.
+   palm_radius=R-(.006 if robe else .013)
+   weapon_scale=min(1,palm_radius/max(radius,.001))
+   for i in weapon:pts[i]=grip_target+axis@((pts[i]-shaft)*weapon_scale)
+   # Transform each finger continuously around the handle. Preserve palm
+   # and wrist, curve the thumb across the palm; contract splayed fingers.
+   # Each vertex past the wrist is fully assigned to the actual Hand bone.
+   tip=max(pts[i].x*s for i in groups[0] if abs(pts[i].z-zc)<.10 and abs(pts[i].y-yc)<.24)
+   thumb_blend=.46 if id==14 else .29
+   max_theta=2.95 if id!=12 else 2.55
+   changed=0
+   for i in groups[0]:
+    p=pts[i];u=p.x*s
+    if u<wrist-.012 or abs(p.z-zc)>.105 or abs(p.y-yc)>.24:continue
+    mask=smooth((u-wrist+.008)/.042)
+    hand_mask[i]=mask
+    # Thumb lies on the medial side of this hand. It reaches across the
+    # exposed shaft; the remaining fingers curl in the sagittal plane.
+    thumb=smooth((thumb_edge+.012-p.y)/.040)*(1-smooth((u-knuckle-.04)/.065))
+    start=knuckle-(.015 if id==12 else .012)*thumb
+    d=max(0,u-start)
+    theta=min(max_theta,d/R)*mask*(1-.18*thumb)
+    if theta>1e-5:
+     q=p.z-zc
+     p.x=s*(start+(R+q)*sin(theta))
+     p.z=zc-R+(R+q)*cos(theta)
+     p.y=yc+(p.y-yc)*(1-thumb_blend*smooth(d/.055))
+     # Adduct the thumb toward the other fingers and across the handle.
+     p.y+=thumb*smooth(d/.036)*(min(.045,max(0,thumb_edge+.016-p.y)))
+     changed+=1
+   grip_report={'id':id,'side':side,'weapon':weapon_name,'source_shaft':list(shaft),'shaft_radius':radius,'weapon_scale':weapon_scale,'grip_center':list(grip_target-offset),'curl_radius':R,'curled_vertices':changed,'wrist':wrist,'knuckle':knuckle,'tip':tip}
  elif id in quad:
   name,center,front,back,fk,fa,hk,ha,neck,head,tail,end=quad[id]
   F=lambda yz:(center,yz[0],yz[1])
-  add('Body',F(back),F(front),'Root');add('Neck',F(front),F(neck),'Body')
-  add('Head',F(neck),F(head),'Neck');add('Tail',F(tail),F(end),'Body')
+  midBack=(back[0]*.48,back[1]*.70+front[1]*.30)
+  midFront=(front[0]*.46,back[1]*.25+front[1]*.75)
+  add('Pelvis',F(back),F(midBack),'Root')
+  add('Spine',F(midBack),F(midFront),'Pelvis')
+  add('Chest',F(midFront),F(front),'Spine')
+  add('Neck',F(front),F(neck),'Chest')
+  add('Head',F(neck),F(head),'Neck');add('Tail',F(tail),F(end),'Pelvis')
   for s,side in [(1,'L'),(-1,'R')]:
    for prefix,hyz,k,ank in [('Front',front,fk,fa),('Hind',back,hk,ha)]:
     hip=(center+s*k[0],hyz[0],hyz[1]);knee=(center+s*k[0],k[1],k[2]);ankle=(center+s*ank[0],ank[1],ank[2]);toe=(ankle[0],ankle[1]-.13,ground+.02)
     a,b,c0=prefix+'Upper'+side,prefix+'Lower'+side,prefix+'Paw'+side
-    add(a,hip,knee,'Body');add(b,knee,ankle,a);add(c0,ankle,toe,b)
+    add(a,hip,knee,'Chest' if prefix=='Front' else 'Pelvis');add(b,knee,ankle,a);add(c0,ankle,toe,b)
     legs.append((a,b,c0,s,prefix=='Front'))
  else:
   name='spider';add('Body',(0,.30,.03),(0,-.27,.05),'Root');add('Head',(0,-.27,.05),(0,-.52,-.10),'Body')
@@ -136,14 +197,14 @@ def make(id):
   if id in quad:
    front,back=quad[id][2:4];frontness='Front' if y<(front[0]+back[0])/2 else 'Hind'
    if z<.62 and abs(x)>.10:
-    return ['Body',frontness+'Upper'+side,frontness+'Lower'+side,frontness+'Paw'+side] if z>.42 else [frontness+'Upper'+side,frontness+'Lower'+side,frontness+'Paw'+side]
-   return ['Body','Neck','Head','Tail']
+    return ['Chest' if frontness=='Front' else 'Pelvis','Spine',frontness+'Upper'+side,frontness+'Lower'+side,frontness+'Paw'+side] if z>.42 else [frontness+'Upper'+side,frontness+'Lower'+side,frontness+'Paw'+side]
+   return ['Pelvis','Spine','Chest','Neck','Head','Tail']
   return ['Body','Head'] if ax<.28 else ['Body']+[n for a,b,c,s,j in special if s==(1 if x>=0 else -1) for n in (a,b,c)]
  weights=[]
  for i,v in enumerate(mesh.data.vertices):
   p=v.co
   if i in weapon:
-   weights.append({'Hand'+('R' if id==15 else 'L'):1});continue
+   weights.append({weapon_name:1});continue
   dist=sorted((segment_dist(p,*points[n][:2]),n) for n in allowed(p))
   best=dist[0][0]; selected=dist[:3]
   # Decay sharply beyond the nearest segment, avoiding cross-limb bridges.
@@ -180,7 +241,18 @@ def make(id):
    for i in group:
     _,j,_=tree.find(mesh.data.vertices[i].co);weights[i]=weights[j].copy()
  for i,w in enumerate(weights):
+  if i in hand_mask:
+   a=hand_mask[i];target='Hand'+grip_side
+   w={n:v*(1-a) for n,v in w.items() if v*(1-a)>1e-7};w[target]=w.get(target,0)+a
   for n,v in w.items():vg[n].add([i],v,'REPLACE')
+ # Remove the tiny disconnected bone/fabric chips around the first lich's
+ # fingers; its main body and the individually rigged staff stay intact.
+ if id==12:
+  import bmesh
+  stray=[i for group in groups[2:] if len(group)<80 and all(pts[i].x>.45 and pts[i].z>.25 for i in group) for i in group]
+  bm=bmesh.new();bm.from_mesh(mesh.data);bm.verts.ensure_lookup_table()
+  bmesh.ops.delete(bm,geom=[bm.verts[i] for i in stray],context='VERTS')
+  bm.to_mesh(mesh.data);bm.free()
  mesh.parent=rig; mod=mesh.modifiers.new('Skin','ARMATURE');mod.object=rig;mod.use_deform_preserve_volume=False
  # Downsample the supplied textures, retain color and PBR maps. GLB exporter
  # JPEG-compresses color; generated normal/roughness maps remain supported.
@@ -193,16 +265,23 @@ def make(id):
  def setq(n,q):
   b=basis[n];bones[n].rotation_quaternion=b.inverted()@q@b
  def rot(n,x=0,y=0,z=0):setq(n,delta(n,(1,0,0),x)@delta(n,(0,1,0),y)@delta(n,(0,0,1),z))
- def solve(a,b,c,phase,reach,lift,rootZ,quadpole=False):
+ def solve(a,b,c,phase,reach,lift,rootZ,quadpole=False,stance=.62,posed_parent=False):
   hip=points[a][0];knee=points[b][0];ank=points[c][0];d1=knee-hip;d2=ank-knee;l1=d1.length;l2=d2.length
-  u=phase%1; stance=.62
-  z=reach*(1-2*u/stance) if u<stance else reach*(-1+2*(u-stance)/(1-stance))
-  vert=0 if u<stance else lift*sin(pi*(u-stance)/(1-stance))
-  target=ank+V((0,-z,vert-rootZ));d=target-hip;length=max(abs(l1-l2)+.001,min(l1+l2-.001,d.length));axis=d.normalized()
+  u=phase%1
+  swing=(u-stance)/(1-stance) if u>=stance else 0
+  z=reach*(1-2*u/stance) if u<stance else reach*(-1+2*smooth(swing))
+  vert=0 if u<stance else lift*sin(pi*swing)
+  parent_rotation=Quaternion((1,0,0,0))
+  if posed_parent:
+   par=bones[a].parent;transform=par.matrix@par.bone.matrix_local.inverted()
+   target=transform.inverted()@(ank+V((0,-z,vert)))
+   parent_rotation=transform.to_quaternion()
+  else:target=ank+V((0,-z,vert-rootZ))
+  d=target-hip;length=max(abs(l1-l2)+.001,min(l1+l2-.001,d.length));axis=d.normalized()
   pole=V((0,1 if quadpole else -1,0));pole=(pole-axis*pole.dot(axis)).normalized()
   along=(l1*l1+length*length-l2*l2)/(2*length);bend=math.sqrt(max(0,l1*l1-along*along));k=hip+axis*along+pole*bend
   q1=d1.rotation_difference(k-hip);q2=d2.rotation_difference(hip+axis*length-k)
-  setq(a,q1);setq(b,q1.inverted()@q2);setq(c,q2.inverted())
+  setq(a,q1);setq(b,q1.inverted()@q2);setq(c,q2.inverted()@parent_rotation.inverted())
  def pose(clip,t):
   for b in bones:b.rotation_mode='QUATERNION';b.rotation_quaternion=(1,0,0,0);b.location=(0,0,0)
   travel=clip in ('Walk','Creep');amp=1 if clip=='Walk' else .34 if clip=='Creep' else 0
@@ -216,14 +295,17 @@ def make(id):
   rootZ=0
   if id in defs:
    if not robe:
-    rootZ=-.025*amp+.012*amp*cos(t*4*pi)
+    heavy=id in [13,17]
+    # Long heavy stance, pelvis sits deeper only while moving so the foot
+    # reaches forward and back without exceeding the two-link leg length.
+    rootZ=(-.115*amp+.018*amp*cos(t*4*pi)) if heavy else -.025*amp+.012*amp*cos(t*4*pi)
     for a,b,c,s,_ in legs:
-     reach=(.20 if id in [13,17] else .15)*amp
-     solve(a,b,c,t+(0 if s==1 else .5),reach,(.10 if id in [13,17] else .085)*amp,rootZ)
+     reach=(.365 if heavy else .15)*amp
+     solve(a,b,c,t+(0 if s==1 else .5),reach,(.10 if heavy else .085)*amp,rootZ,stance=.56 if heavy else .62)
    else:
     rootZ=.018*sin(2*pi*t)+.014*amp*sin(4*pi*t)
     for s,side in arms:rot('Hem'+side,2.1*breath+4*amp*stride*s,3*amp*stride*s,0)
-   rot('Chest',2*breath*(1-amp)+5*amp-14*wind+18*hit-9*hurt,0,6*stride*amp+18*wind-17*hit)
+   rot('Chest',2*breath*(1-amp)+(3 if id in [13,17] else 5)*amp-14*wind+18*hit-9*hurt,0,(3.5 if id in [13,17] else 6)*stride*amp+18*wind-17*hit)
    rot('Neck',-3*amp+3*hurt,0,0);rot('Head',2*breath+3*amp-8*hit,0,4*breath*(1-amp))
    for s,side in arms:
     lower=66 if robe else 72 if id in [15,18] else 69 if id==17 else 77
@@ -231,15 +313,33 @@ def make(id):
     arm+=(-58 if robe else -80)*wind+(38 if robe else 48)*hit
     # In Blender, positive rotation about X sends a hanging arm forward.
     rot('UpperArm'+side,-arm,s*(lower-13*wind-8*hit),0)
-    rot('Forearm'+side,0,0,-s*(10+20*wind+10*hit+8*amp*max(0,stride*s)))
-    rot('Hand'+side,0,0,-s*4)
+    if side==grip_side:
+     # Weapon axis is perpendicular to the fingers. Sustained elbow flex
+     # keeps it upright/forward; the grip stays rigid during the strike.
+     flex=grip_fits[id][-1]
+     rot('Forearm'+side,0,0,-s*(flex+13*wind-22*hit+3*amp*stride*s))
+     rot('Hand'+side,0,0,-s*3)
+    else:
+     rot('Forearm'+side,0,0,-s*(10+20*wind+10*hit+8*amp*max(0,stride*s)))
+     rot('Hand'+side,0,0,-s*4)
   elif id in quad:
-   rootZ=-.015*amp+.008*amp*cos(4*pi*t)
-   for a,b,c,s,front in legs:
-    stagger=(0 if (s==1)==front else .5)
-    solve(a,b,c,t+stagger,(.20 if id==20 else .18)*amp,.075*amp,rootZ,front)
-   rot('Neck',2*breath-10*wind+15*hit-6*hurt,0,4*stride*amp);rot('Head',2*breath-12*wind+18*hit,0,2*stride)
+   # Four-beat walk: pelvis and shoulder carriage rotate in opposition,
+   # the lumbar section bends laterally and subtly flexes/extends.
+   # Each planted paw is solved after the torso moves, in parent space.
+   bear=id==21; sway=sin(2*pi*t);support=cos(2*pi*t);twice=sin(4*pi*t)
+   rootZ=(-.026 if bear else -.021)*amp+(.009 if bear else .007)*amp*cos(4*pi*t)
+   rootX=(.025 if bear else .018)*sway*amp
+   bones['Root'].location=basis['Root'].inverted()@V((rootX,0,rootZ))
+   rot('Pelvis',(1.8 if bear else 1.4)*twice*amp,(4.8 if bear else 3.8)*sway*amp,(4.5 if bear else 3.5)*support*amp)
+   rot('Spine',(2.4 if bear else 3.0)*twice*amp,-(3.2 if bear else 2.7)*sway*amp,-(6.5 if bear else 5.2)*support*amp)
+   rot('Chest',-(2.0 if bear else 2.4)*twice*amp,-(5.2 if bear else 4.0)*sway*amp,-(2.4 if bear else 2.0)*support*amp)
+   rot('Neck',1.8*breath-10*wind+15*hit-6*hurt,2*amp*sway,2*stride*amp)
+   rot('Head',2*breath-12*wind+18*hit,1.5*amp*sway,-2*stride*amp)
    rot('Tail',5*breath,0,12*breath+10*stride*amp)
+   rig.update_tag();bpy.context.view_layer.update()
+   for a,b,c,s,front in legs:
+    stagger=(0 if s==1 else .5)+(.25 if front else 0)
+    solve(a,b,c,t+stagger,(.20 if id==20 else .18)*amp,.075*amp,rootZ,front,stance=.70,posed_parent=True)
   else:
    rootZ=.008*amp*cos(4*pi*t)
    for a,b,c,s,j in special:
@@ -247,7 +347,7 @@ def make(id):
     sw=sin(phase*2*pi);up=max(0,-cos(phase*2*pi))
     rot(a,0,-s*5*up*amp,s*15*sw*amp);rot(b,0,-s*12*up*amp,s*5*sw*amp);rot(c,0,s*10*up*amp,0)
    rot('Head',2*breath-10*wind+17*hit,0,3*stride*amp)
-  bones['Root'].location=basis['Root'].inverted()@V((0,0,rootZ))
+  if id not in quad:bones['Root'].location=basis['Root'].inverted()@V((0,0,rootZ))
  rig.animation_data_create()
  clips=[('Idle',3),('Creep',1),('Walk',1),('Attack',1),('Hurt',.5)]
  for clip,duration in clips:
@@ -266,6 +366,8 @@ def make(id):
  os.makedirs(BASE+'/rigged',exist_ok=True)
  bpy.ops.export_scene.gltf(filepath=BASE+'/rigged/'+name+'.glb',export_format='GLB',export_animations=True,export_animation_mode='NLA_TRACKS',export_image_format='JPEG',export_jpeg_quality=85,export_yup=True,export_apply=True)
  print('DONE',id,name,len(points),len(pts),flush=True)
+ if grip_report:
+  with open(BASE+'/rigged/'+name+'-grip.json','w') as f:json.dump(grip_report,f,indent=2)
  # Render actual relaxed walk pose (no NLA override) from front / side for review.
  for tr in rig.animation_data.nla_tracks:tr.mute=True
  scene.frame_set(1);pose('Walk',.18);bpy.context.view_layer.update()
@@ -275,7 +377,19 @@ def make(id):
  mid=V((0,0,(max(p.z for p in body)-ground)*.5))
  cam.location=mid+V((3,-6,1.3));cam.rotation_euler=(mid-cam.location).to_track_quat('-Z','Y').to_euler()
  scene.render.filepath=BASE+'/rigged/'+name+'-walk.png';bpy.ops.render.render(write_still=True)
-for id in range(12,22):
+ if grip_report:
+  scene.render.resolution_x=540;scene.render.resolution_y=540;cam.data.ortho_scale=.39 if robe else .50
+  center=bones[weapon_name].head.copy()
+  for label,direction in [('grip-front',(0,-3,.5)),('grip-side',(grip_sign*3,-1,.3)),('grip-back',(grip_sign*3,2,-.4))]:
+   cam.location=center+V(direction);cam.rotation_euler=(center-cam.location).to_track_quat('-Z','Y').to_euler()
+   scene.render.filepath=BASE+'/rigged/'+name+'-'+label+'.png';bpy.ops.render.render(write_still=True)
+ if id in (13,17,20,21):
+  for phase in (.0,.25,.5,.75):
+   pose('Walk',phase);bpy.context.view_layer.update()
+   cam.location=mid+V((5,-.05,1.3));cam.rotation_euler=(mid-cam.location).to_track_quat('-Z','Y').to_euler()
+   scene.render.filepath=BASE+'/rigged/'+name+f'-stride-{phase}.png';bpy.ops.render.render(write_still=True)
+selected=[int(x) for x in sys.argv[sys.argv.index('--')+2:]] if '--' in sys.argv else []
+for id in selected or range(12,22):
  try:make(id)
  except Exception:
   import traceback;traceback.print_exc();raise

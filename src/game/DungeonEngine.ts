@@ -4802,7 +4802,8 @@ export class DungeonEngine {
         e.attackAnimTimer<=0 && e.alertTimer<=0 && !this.loadedCustomMap &&
         this.wander(e,dt,slowMoveMul);
       const moved=Math.hypot(e.x-motionX,e.z-motionZ);
-      const gait=creatureGait(moved/Math.max(.001,dt),e.baseScale*e.actor.root.scale.x);
+      const species=importedMonsterSpecies(e.kind,e.bossArchetype);
+      const gait=creatureGait(moved/Math.max(.001,dt),e.baseScale*e.actor.root.scale.x,false,species==='golem'||species==='demon');
       e.moveBlend=THREE.MathUtils.damp(e.moveBlend,gait.travel,14,dt);
       e.walkPhase+=moved/gait.distance*Math.PI*2;
       const windup=e.isWindingUp?1-Math.max(0,e.windupTimer)/Math.max(.05,e.windupDuration):0;

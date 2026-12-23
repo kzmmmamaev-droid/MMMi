@@ -54,7 +54,8 @@ export default function MonsterPreview(){
         actor.root.position.x=selection<0?(i%5-2)*3.25:0;
         actor.root.position.z=selection<0?(Math.floor(i/5)-.5)*3.9:0;
         actor.root.rotation.y=T.MathUtils.degToRad(angle);
-        visual.animate(t,t*(motion==='creep'?4.4:5.4),motion==='walk'?1:motion==='creep'?.25:0,swing,hurt,wind);
+        const heavy=creatures[i].kind==='golem'||creatures[i].kind==='demon';
+        visual.animate(t,t*(motion==='creep'?4.4:5.4)*(heavy?(motion==='creep'?.42:1/2.4):1),motion==='walk'?1:motion==='creep'?.25:0,swing,hurt,wind);
       });
       const fitWidth=selection<0?18.5:2.9;
       const distance=Math.max(selection<0?13.4:5.0,fitWidth/(2*Math.tan(T.MathUtils.degToRad(18))*camera.aspect));

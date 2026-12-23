@@ -13,7 +13,7 @@ const requests=new Map<string,number>();
 (globalThis as any).self=globalThis;
 (globalThis as any).DecompressionStream=undefined;
 globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
-  if(typeof input!=='string'||!input.startsWith('./assets/monsters-v2/'))return nativeFetch(input,init);
+  if(typeof input!=='string'||!/^\.\/assets\/monsters-v[23]\//.test(input))return nativeFetch(input,init);
   requests.set(input,(requests.get(input)??0)+1);
   if(input.endsWith('golem/part-0.bin')&&requests.get(input)===1)return new Response('temporary failure',{status:503});
   return new Response(await readFile(new URL('../public/'+input.slice(2),import.meta.url)));
@@ -33,7 +33,7 @@ function actor(scale:number,nested=false):ArticulatedActor{
 }
 const preloaded=await preloadMonsterAssets();
 assert.ok(preloaded.every(r=>r.status==='fulfilled'),'preload or gzip fallback failed');
-assert.equal(requests.get('./assets/monsters-v2/golem/part-0.bin'),2,'failed part was not retried');
+assert.equal(requests.get('./assets/monsters-v3/golem/part-0.bin'),2,'failed part was not retried');
 assert.equal(importedMonsterSpecies('boss','blood_archdemon'),'demon');
 for(const kind of Object.keys(monsterCatalog) as Species[]){
   const scale=1.1;

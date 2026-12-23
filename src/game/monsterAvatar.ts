@@ -4,7 +4,7 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {gunzipSync} from 'three/addons/libs/fflate.module.js';
 import type {ArticulatedActor,BossArchetypeId,EnemyKind} from './models';
 
-import {monsterAssetParts as assets} from './monsterAssetParts';
+import {monsterAssetParts as assets,monsterAssetRevision} from './monsterAssetParts';
 import {normalizedCreatureStride} from './creatureGait';
 export type Species=keyof typeof assets;
 export const monsterCatalog:Record<Species,{name:string,height:number}> = {
@@ -35,7 +35,7 @@ function loadMonster(kind:Species):Promise<GLTF>{
   const cached=pending.get(kind);if(cached)return cached;
   async function attempt(retry:boolean){
     const parts=await Promise.all(Array.from({length:assets[kind]},async(_,i)=>{
-      const response=await fetch('./assets/monsters-v2/'+kind+'/part-'+i+'.bin',retry?{cache:'reload'}:undefined);
+      const response=await fetch('./assets/monsters-'+monsterAssetRevision(kind)+'/'+kind+'/part-'+i+'.bin',retry?{cache:'reload'}:undefined);
       if(!response.ok)throw Error('Monster asset HTTP '+response.status);
       return response.arrayBuffer();
     }));

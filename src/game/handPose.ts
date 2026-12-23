@@ -101,7 +101,7 @@ export function curveHand(model:T.Object3D,hand:T.Bone,fingers:T.Vector3,thumb:T
     const ends=samples.filter(p=>p.w>.75).map(p=>p.t).sort((a,b)=>a-b);
     const length=ends[Math.floor(ends.length*.98)]??0;
     if(length<.025||samples.length<8)return;
-    const start=length*(holding?.31:relaxedThumb?.36:.43),bendLength=length-start,angle=holding?1.48:relaxedThumb?1.16:1.04,R=bendLength/angle;
+    const start=length*(holding?.31:relaxedThumb?.36:.43),bendLength=length-start,angle=holding?2.08:relaxedThumb?1.16:1.04,R=bendLength/angle;
     const center=new T.Vector3();let count=0;
     for(const {p,t,w} of samples)if(w>.72&&t>length*.28&&t<length*.56){center.add(p);count++;}
     if(count)center.multiplyScalar(1/count);
