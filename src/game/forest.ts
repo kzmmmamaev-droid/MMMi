@@ -5,10 +5,11 @@ import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 import {buildVillage} from './village';
+import {buildTribalSettlements} from './tribalSettlements';
 import {buildNpc} from './npcModels';
 import {createSightlineOcclusion} from './occlusion';
 import {createMasonrySurface,STONE_DETAIL_METERS} from './masonryTextures';
-import {highRoad,branch,bellPath,terrainSize,village,villageRadius,villageRoads,belfry,templeClearingRadius,camp,forestRadius,residents,trails,graveyard} from './camp';
+import {highRoad,branch,bellPath,terrainSize,village,villageRadius,villageRoads,belfry,templeClearingRadius,camp,forestRadius,residents,trails,graveyard,tribalVillages,tribalRoads,inTribalClearing} from './camp';
 const tau = Math.PI * 2;
 const V = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
 
@@ -33,13 +34,13 @@ export function createForest() {
   // Index nearby road sections once rather than testing every segment per texel.
   type Section={x:number,z:number,dx:number,dz:number,inv:number,width:number};
   const roads=new Map<number,Section[]>();
-  for(const road of [highRoad,branch,bellPath,...villageRoads,...trails.map(g=>g.road)]){
+  for(const road of [highRoad,branch,bellPath,...villageRoads,...tribalRoads,...trails.map(g=>g.road)]){
     for(let i=1;i<road.length;i++){
       const [x,z]=road[i-1],[u,v]=road[i],dx=u-x,dz=v-z;
       const section={x,z,dx,dz,inv:1/(dx*dx+dz*dz),width:road===highRoad?2.45:road===branch?1.7:1.26};
       for(let a=Math.floor((Math.min(x,u)-7)/16);a<=Math.floor((Math.max(x,u)+7)/16);a++)
         for(let b=Math.floor((Math.min(z,v)-7)/16);b<=Math.floor((Math.max(z,v)+7)/16);b++){
-          const key=a*100+b;
+          const key=a*256+b;
           if(!roads.has(key))roads.set(key,[]);
           roads.get(key)!.push(section);
         }
@@ -50,8 +51,9 @@ export function createForest() {
     const radius=Math.sqrt(x*x+(z-2)**2);
     let d=Math.min(radius-5.3,Math.abs(radius-42+1.4*Math.sin(x*.18))-.96,
       Math.sqrt((x-village.x)**2+(z-village.z)**2)-8,Math.sqrt((x-belfry.x)**2+(z-belfry.z)**2)-(templeClearingRadius-4));
+    for(const v of tribalVillages)d=Math.min(d,Math.hypot(x-v.x,z-v.z)-7);
     for(const g of trails)d=Math.min(d,Math.sqrt((x-g.x)**2+(z-g.z-1.6)**2)-3.1);
-    for(const g of roads.get(Math.floor(x/16)*100+Math.floor(z/16))??empty){
+    for(const g of roads.get(Math.floor(x/16)*256+Math.floor(z/16))??empty){
       const a=x-g.x,b=z-g.z,t=T.MathUtils.clamp((a*g.dx+b*g.dz)*g.inv,0,1);
       d=Math.min(d,Math.sqrt((a-t*g.dx)**2+(b-t*g.dz)**2)-g.width);
     }
@@ -64,7 +66,8 @@ export function createForest() {
     const x=((i%res)-res/2)/scale,z=(Math.floor(i/res)-res/2)/scale;
     const n=range(16)+7*Math.cos(x*3+z)*Math.sin(z*4)+6*Math.sin(x*13+z*2)*Math.cos(z*9);
     const dirt=T.MathUtils.clamp(0.55-path(x,z)+range(.42),0,1);
-    const settled=1-T.MathUtils.smoothstep(Math.hypot(x-village.x,z-village.z),villageRadius-5,villageRadius+3);
+    let settled=1-T.MathUtils.smoothstep(Math.hypot(x-village.x,z-village.z),villageRadius-5,villageRadius+3);
+    for(const v of tribalVillages)if(Math.abs(x-v.x)<v.clearing+2&&Math.abs(z-v.z)<v.clearing+2)settled=Math.max(settled,1-T.MathUtils.smoothstep(Math.hypot(x-v.x,z-v.z),v.clearing-9,v.clearing+2));
     pixels.data.set([39+n+83*dirt+24*settled*(1-dirt),64+n+30*dirt+12*settled*(1-dirt),48+n+26*dirt-8*settled*(1-dirt),255],i*4);
     const px=i%res,py=Math.floor(i/res);
     if((px&1)===0&&(py&1)===0){
@@ -97,8 +100,6 @@ export function createForest() {
     return geo;
   }
   const stone=rockShape(0),boulder=rockShape(1);
-  let seedStone=831;
-  const noise=()=> (seedStone=(Math.imul(seedStone,1664525)+1013904223)>>>0)/4294967296;
   const mineral=createMasonrySurface('carvedStone');
   const granite=new T.MeshStandardMaterial({map:mineral.map,bumpMap:mineral.bumpMap,bumpScale:.014,roughness:.92});
   let gate:{x:number,z:number,scale:number}|null=null;
@@ -131,7 +132,7 @@ export function createForest() {
   };
   type Shape=keyof typeof shapes;
   const batches=new Map<string,{geo:T.BufferGeometry,light:boolean,vendor:boolean,gateKey:string|null,items:[T.Matrix4,T.Color][]}>();
-  const {geometry,height}=forestTerrain();
+  const {geometries,height}=forestTerrain();
   const trees=woodland(root);
   const obj=new T.Object3D();
   function add(shape:Shape,color:number,x:number,y:number,z:number,w:number,h:number,d:number,spin=0,tilt=0,light=false,dir?:T.Vector3){
@@ -164,7 +165,7 @@ export function createForest() {
     // Preserve the established random sequence even for thinned trees.
     for(let i=0;i<5;i++)rand();
   }
-  for(let i=0;i<1120;i++){
+  for(let i=0;i<2240;i++){
     const a=rand()*tau,r=forestRadius+.9+rand()*6;
     tree(Math.sin(a)*r,Math.cos(a)*r,6+rand()*7);
   }
@@ -176,34 +177,56 @@ export function createForest() {
   for(let a=-cells;a<=cells;a++)for(let b=-cells;b<=cells;b++){
     const x=a*cell+range(5.5),z=b*cell+range(5.5);
     const base=6+rand()*5,size=rand()<.28?1.5+rand()*.5:1,h=base*size;
-    if(rand()<.12||Math.hypot(x,z)>forestRadius-1||path(x,z)<1.9+h*.055||
+    if(rand()<.12||Math.hypot(x,z)>forestRadius-1||inTribalClearing(x,z,2)||path(x,z)<1.9+h*.055||
        Math.hypot(x-village.x,z-village.z)<villageRadius||
        Math.hypot(x-belfry.x,z-belfry.z)<templeClearingRadius||
        Math.hypot(x-graveyard.x,z-graveyard.z)<graveyard.clearing||
        (Math.abs(x)<16&&Math.abs(z)<12)||trails.some(g=>Math.hypot(x-g.x,z-g.z)<9))continue;
     tree(x,z,h,true,size);
   }
-  for(let i=0;i<165000;i++){
-    const x=range(forestRadius+3),z=range(forestRadius+3);
-    if(Math.hypot(x,z)>forestRadius+3||Math.hypot(x-village.x,z-village.z)<villageRadius-1||Math.hypot(x-graveyard.x,z-graveyard.z)<graveyard.clearing-1||Math.hypot(x-belfry.x,z-belfry.z)<templeClearingRadius-1)continue;
-    if(trails.some(g=>Math.abs(x-g.x)<5.2&&z>g.z-7.5&&z<g.z+3.8))continue;
-    const d=path(x,z);
-    if(d<0){
-      if(rand()<.18)add('stone',0x9b9383,x,.01,z,.3,.07,.23,range(3));
-      continue;
-    }
-    if(i%11===0){
-      const w=.15+rand()**3*1.4;
-      add(w>.8?'boulder':'stone',i%2?0x788079:0x827971,x,.07,z,w,w*(.5+.54*noise()),w*(.65+.65*noise()),x,range(.5));shade(x,z,w);
-    }
-    if(i%68===0){
-      for(let j=0;j<4;j++){
-        const mx=x+range(.45),mz=z+range(.45),h=.14+rand()*.24;
-        add('log',0xc2be9a,mx,h/2,mz,.08,h,.08);
-        add('rock',x<0?0x37bea2:0x9861ce,mx,h,mz,h,h*.55,h,0,.2,true);
+  // Stream the small vegetation in deterministic patches rather than allocating
+  // hundreds of thousands of off-screen grass blades on startup.
+  const undergrowth=new Map<string,T.InstancedMesh[]>();
+  const vegetationMat=new T.MeshStandardMaterial({roughness:1}),gemMat=new T.MeshBasicMaterial();
+  let lastPlantX=Infinity,lastPlantZ=Infinity,lastPlantExtra=-1;
+  function updateUndergrowth(px:number,pz:number,extra:number){
+    if(Math.hypot(px-lastPlantX,pz-lastPlantZ)<5&&Math.abs(lastPlantExtra-extra)<5)return;
+    lastPlantX=px;lastPlantZ=pz;lastPlantExtra=extra;
+    const radius=58+extra,needed=new Set<string>(),cell=24;
+    for(let a=Math.floor((px-radius)/cell);a<=Math.floor((px+radius)/cell);a++)for(let b=Math.floor((pz-radius)/cell);b<=Math.floor((pz+radius)/cell);b++){
+      if(Math.hypot((a+.5)*cell-px,(b+.5)*cell-pz)>radius)continue;
+      const key=a+','+b;needed.add(key);if(undergrowth.has(key))continue;
+      let state=(Math.imul(a,73856093)^Math.imul(b,19349663)^81722)>>>0;
+      const random=()=> (state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296;
+      const objects=new Map<Shape,{m:T.Matrix4;c:T.Color}[]>();
+      function plant(shape:Shape,c:number,x:number,y:number,z:number,w:number,h:number,d:number,spin=0,tilt=0){
+        obj.position.set(x,height(x,z)+y,z);obj.rotation.set(0,spin,tilt);obj.scale.set(w,h,d);obj.updateMatrix();
+        if(!objects.has(shape))objects.set(shape,[]);
+        objects.get(shape)!.push({m:obj.matrix.clone(),c:new T.Color(c)});
       }
+      for(let i=0;i<155;i++){
+        const x=(a+random())*cell,z=(b+random())*cell;
+        if(Math.hypot(x,z)>forestRadius+3||inTribalClearing(x,z,-2)||Math.hypot(x-village.x,z-village.z)<villageRadius-1||Math.hypot(x-graveyard.x,z-graveyard.z)<graveyard.clearing-1||Math.hypot(x-belfry.x,z-belfry.z)<templeClearingRadius-1)continue;
+        if(trails.some(g=>Math.abs(x-g.x)<5.2&&z>g.z-7.5&&z<g.z+3.8))continue;
+        if(path(x,z)<0){if(random()<.18)plant('stone',0x9b9383,x,.01,z,.3,.07,.23,random()*6);continue;}
+        if(i%11===0){const w=.15+random()**3*1.4;plant(w>.8?'boulder':'stone',i%2?0x788079:0x827971,x,.07,z,w,w*(.5+.54*random()),w*(.65+.65*random()),x,random()-.5);}
+        if(i%68===0)for(let j=0;j<4;j++){
+          const mx=x+(random()-.5)*.9,mz=z+(random()-.5)*.9,h=.14+random()*.24;
+          plant('log',0xc2be9a,mx,h/2,mz,.08,h,.08);
+          plant('gem',x<0?0x37bea2:0x9861ce,mx,h,mz,h,h*.55,h,0,.2);
+        }
+        for(let j=0;j<2;j++)plant('grass',j?0x32523b:0x536d35,x,.12,z,.1,.17+random()*.47,.065,x+j*2,.53);
+      }
+      const meshes:T.InstancedMesh[]=[];
+      for(const [shape,items] of objects){
+        const mesh=new T.InstancedMesh(shapes[shape],shape==='stone'||shape==='boulder'?granite:shape==='gem'?gemMat:vegetationMat,items.length);
+        items.forEach(({m,c},i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,c);});
+        mesh.receiveShadow=true;mesh.castShadow=shape==='boulder';mesh.computeBoundingSphere();
+        root.add(mesh);meshes.push(mesh);
+      }
+      undergrowth.set(key,meshes);
     }
-    for(let j=0;j<2;j++)add('grass',[0x536d35,0x32523b,0x718041][j],x,.12,z,.1,.17+rand()*.47,.065,x+j*2,.53);
+    for(const [key,meshes] of undergrowth)if(!needed.has(key)){for(const mesh of meshes){root.remove(mesh);mesh.dispose();}undergrowth.delete(key);}
   }
   const halo=canvas(128,128), grad=halo.createRadialGradient(64,64,0,64,64,64);
   grad.addColorStop(0,'#fff');grad.addColorStop(.24,'#ffffff77');grad.addColorStop(1,'#ffffff00');
@@ -387,9 +410,9 @@ export function createForest() {
   }
   for(const group of gateGroups.values())sceneryOcclusion.add(group);
   const hamlet=buildVillage(root,height,shade,vendors);
+  const tribes=buildTribalSettlements(root,height,shade);solids.push(...tribes.fires);
   const groundSurface=texturedTerrain(texture(soil),new T.CanvasTexture(control.canvas),hamlet.grainMap);
-  const ground=new T.Mesh(geometry,groundSurface.material);
-  ground.receiveShadow=true;root.add(ground);
+  const groundTiles=geometries.map(geometry=>{const mesh=new T.Mesh(geometry,groundSurface.material);mesh.receiveShadow=true;mesh.visible=false;root.add(mesh);return mesh;});
   const motes=new Float32Array(180*3);
   const attr=new T.BufferAttribute(motes,3);
   const dust=new T.Points(new T.BufferGeometry().setAttribute('position',attr),new T.PointsMaterial({color:0xffdf82, size:.18,map:glowMap,blending:T.AdditiveBlending,transparent:true,depthWrite:false}));
@@ -415,6 +438,8 @@ export function createForest() {
       const dist=Math.hypot(sphere.center.x-px,sphere.center.z-pz);
       mesh.visible=dist<sphere.radius+(mesh.geometry===shapes.grass?23+extra*.65:42+extra);
     }
+    for(const mesh of groundTiles){const sphere=mesh.geometry.boundingSphere!;mesh.visible=Math.hypot(sphere.center.x-px,sphere.center.z-pz)<sphere.radius+115+extra;}
+    updateUndergrowth(px,pz,extra);tribes.update(t,px,pz,extra);
     hamlet.update(t,px,pz,dt,camera);
     sceneryOcclusion.update(camera,new T.Vector3(px,height(px,pz),pz),dt);
     for(const npc of residentModels)npc.update(dt,px,pz);
@@ -441,18 +466,18 @@ export function createForest() {
     const r=solid.radius+2.5;
     for(let a=Math.floor((solid.x-r)/12);a<=Math.floor((solid.x+r)/12);a++)
       for(let b=Math.floor((solid.z-r)/12);b<=Math.floor((solid.z+r)/12);b++){
-        const key=a*100+b;
+        const key=a*256+b;
         if(!buckets.has(key))buckets.set(key,[]);
         buckets.get(key)!.push(solid);
       }
   }
   function nearby(x:number,z:number){
-    const local=buckets.get(Math.floor(x/12)*100+Math.floor(z/12))??noSolids;
+    const local=buckets.get(Math.floor(x/12)*256+Math.floor(z/12))??noSolids;
     if(vendors.visible&&Math.hypot(x-village.x,z-village.z)<20)
       return [...local,...vendorSolids.filter(s=>Math.hypot(x-s.x,z-s.z)<s.radius+3)];
     return local;
   }
-  return {root,hamlet,solids,nearby,update,fire,height,dispose(){for(const npc of residentModels)npc.dispose();hamlet.dispose();trees.dispose();mineral.dispose();groundSurface.dispose();for(const m of mist)m.material.dispose();}};
+  return {root,hamlet,tribalWalls:tribes.walls,solids,nearby,update,fire,height,dispose(){for(const npc of residentModels)npc.dispose();hamlet.dispose();trees.dispose();mineral.dispose();groundSurface.dispose();for(const m of mist)m.material.dispose();}};
 }
 
 // Steps rise toward the rear wall, terminating in a dark stairwell or a daylight exit.

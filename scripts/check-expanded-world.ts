@@ -7,15 +7,15 @@ import {getFloorBlueprint} from '../src/game/dungeonLayouts';
 import {DungeonEngine} from '../src/game/DungeonEngine';
 import {HERO_CLASSES} from '../src/game/types';
 
-assert.equal(forestRadius,390);
-assert.ok(terrainSize>=800);
+assert.equal(forestRadius,780);
+assert.ok(terrainSize>=1590);
 for(const origin of [camp,village]){
   const distances=trails.map(g=>Math.hypot(g.x-origin.x,g.z-origin.z));
   assert.ok(distances[0]<distances[1]&&distances[1]<distances[2],String(distances));
 }
 assert.ok(Math.hypot(trails[2].x,trails[2].z)>300);
 const spawns=forestEncounters();
-assert.ok(spawns.length>1000);
+assert.ok(spawns.length>4500);
 assert.ok(spawns.every(m=>forestSpawnAllowed(m.x,m.z)));
 assert.ok(campSafeRadius>=18);
 assert.ok(spawns.every(m=>Math.hypot(m.x-camp.x,m.z-camp.z)>=campSafeRadius+1.5));
@@ -31,7 +31,7 @@ for(const [kind,maxDistance] of [['bear',38],['golem',80],['demon',95]] as const
   assert.ok(nearest>campSafeRadius+10&&nearest<maxDistance,kind+' inaccessible or too close to camp: '+nearest);
   console.log(kind,'nearest encounter',nearest.toFixed(1));
 }
-assert.ok(spawns.some(m=>Math.hypot(m.x,m.z)>350));
+assert.ok(spawns.some(m=>Math.hypot(m.x,m.z)>730));
 assert.ok(forestDanger(-300,-100)>forestDanger(-80,-30));
 console.log('Crypt distances from camp:',trails.map(g=>Math.round(Math.hypot(g.x-camp.x,g.z-camp.z))),'forest encounters:',spawns.length);
 

@@ -23,7 +23,8 @@ export const offers = {
   quest:{npc:'hunter',title:'Очистить тропы',cost:0,detail:'Убей монстров в лесу или под землёй и вернись за наградой.'},
 } as const;
 export type Offer = keyof typeof offers;
-export const forestRadius=390;
+export const previousForestRadius=390;
+export const forestRadius=previousForestRadius*2;
 export const trails = [
   {x:-48,z:-34,floor:1,plans:[1,2,5],title:'Склеп Серого Камня',color:0x62f5d0,
    bends:[[-10,-6],[-25,-9],[-36,-19],[-52,-23]],grade:'Легко',factor:.88},
@@ -34,8 +35,28 @@ export const trails = [
 ].map(g=>({...g,road:[[camp.x,camp.z],...g.bends,[g.x,g.z+2]]}));
 
 export const terrainSize=forestRadius*2+30;
-export const highRoad=[[17,382],[-23,342],[-37,291],[9,248],[0,193],[-9,158],[4,124],[1,87],[-6,63],[2,43],[-2,27],[0,2],[12,-7],[23,-21],[29,-40],[26,-57],[13,-80],[20,-110],[8,-140],[14,-164],[4,-193],[-17,-242],[12,-282],[39,-325],[15,-380]];
+export const highRoad=[[-28,761],[-45,710],[-9,648],[19,589],[-19,523],[4,451],[17,382],[-23,342],[-37,291],[9,248],[0,193],[-9,158],[4,124],[1,87],[-6,63],[2,43],[-2,27],[0,2],[12,-7],[23,-21],[29,-40],[26,-57],[13,-80],[20,-110],[8,-140],[14,-164],[4,-193],[-17,-242],[12,-282],[39,-325],[15,-380],[-12,-442],[8,-506],[42,-572],[16,-638],[-9,-701],[26,-761]];
 export const branch=[[29,-40],[47,-48],[63,-66],[76,-73],[77,-83],[91,-85]];
+export const tribalVillages=[
+  {id:'goblin',name:'Деревня гоблинов',x:-438,z:208,halfWidth:25,halfDepth:22,clearing:40,color:0x9abb50},
+  {id:'orc',name:'Деревня орков',x:500,z:-385,halfWidth:33,halfDepth:27,clearing:49,color:0xc88165},
+] as const;
+export type TribalVillage=typeof tribalVillages[number];
+export function inTribalClearing(x:number,z:number,padding=0){
+  return tribalVillages.some(v=>Math.hypot(x-v.x,z-v.z)<v.clearing+padding);
+}
+export function tribalVillageAt(x:number,z:number){
+  return tribalVillages.find(v=>Math.abs(x-v.x)<=v.halfWidth+1&&Math.abs(z-v.z)<=v.halfDepth+1);
+}
+// Connect the settlements to the original network with navigable forest tracks.
+export const tribalRoads:number[][][]=[
+  [[0,193],[-58,204],[-115,231],[-185,214],[-263,250],[-335,241],[-398,208],[-438,208]],
+  [[39,-325],[98,-343],[182,-319],[258,-360],[358,-395],[429,-385],[500,-385]],
+  ...tribalVillages.flatMap(v=>[
+    [[v.x-v.halfWidth-5,v.z],[v.x+v.halfWidth+5,v.z]],
+    [[v.x,v.z-v.halfDepth-5],[v.x,v.z+v.halfDepth+5]]
+  ])
+];
 export const village={x:94,z:-85};
 export const villageRadius=87;
 // Separate churchyard behind the north side of the cathedral.

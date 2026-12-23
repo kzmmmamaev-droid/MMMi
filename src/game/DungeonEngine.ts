@@ -12,9 +12,10 @@ import {creatureGait,normalizedCreatureStride} from './creatureGait';
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
 import {advanceJump,jumpPose} from './heroJump';
-import {camp,forestRadius,trails,cellar,cellarExit,cellarRoute,residents,hunt,expeditionReward,offers,type Offer,type Resident} from './camp';
+import {camp,forestRadius,tribalVillageAt,trails,cellar,cellarExit,cellarRoute,residents,hunt,expeditionReward,offers,type Offer,type Resident} from './camp';
 import {createForest,makeStairs} from './forest';
-import {forestDanger,forestEncounters,forestSheltered,forestSpawnAllowed} from './forestEncounters';
+import {forestDanger,forestFrontier,forestEncounters,forestSheltered,forestSpawnAllowed} from './forestEncounters';
+import {ForestSpawnQueue} from './forestSpawnQueue';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
@@ -878,7 +879,8 @@ export class DungeonEngine {
     return this.floor === 0 ? trails.find(g => this.playerZ>=g.z && Math.hypot(g.x-this.playerX,g.z-this.playerZ)<5.4) : undefined;
   }
 
-  private pendingForestSpawns: EnemySpawnSpec[] = [];
+  private pendingForestSpawns = new ForestSpawnQueue();
+  private lastTribalVillage:string|null=null;
   private forestRespawns: {spec:EnemySpawnSpec;readyAt:number}[] = [];
   private forestRespawnClock=0;
   private nextForestRespawn=0;
@@ -906,15 +908,10 @@ export class DungeonEngine {
 
   private spawnNearbyForestEnemies(budget=3):void {
     if(this.floor || !this.pendingForestSpawns.length)return;
-    for(let i=this.pendingForestSpawns.length-1;i>=0&&budget>0;i--){
-      const spec=this.pendingForestSpawns[i];
-      if(Math.hypot(spec.x-this.playerX,spec.z-this.playerZ)>45)continue;
-      // Build models just outside the rendering radius rather than all at startup.
-      this.pendingForestSpawns.splice(i,1);
+    for(const spec of this.pendingForestSpawns.takeNear(this.playerX,this.playerZ,45,budget)){
       const before=this.enemies.length;
       this.spawnEnemyFromSpec(spec,1,1);
       if(this.enemies.length===before)this.totalFloorEnemies--;
-      budget--;
     }
   }
 
@@ -943,7 +940,7 @@ export class DungeonEngine {
     this.altars = [];
     this.enemies.forEach(e=>e.visual?.dispose());
     this.enemies = [];
-    this.pendingForestSpawns=[];
+    this.pendingForestSpawns.reset();this.lastTribalVillage=null;
     this.forestRespawns=[];
     this.forestRespawnClock=0;
     this.nextForestRespawn=0;
@@ -982,7 +979,7 @@ export class DungeonEngine {
       this.forest.root.visible = true;
       this.torchSpots.push(this.forest.fire);
       this.obstacles = [...this.forest.solids];
-      this.wallBoxes.push(...this.forest.hamlet.walls);
+      this.wallBoxes.push(...this.forest.hamlet.walls,...this.forest.tribalWalls);
       this.forest.hamlet.setStage(this.bellStage);
       this.totalFloorEnemies = 0;
       this.scene.background = new THREE.Color(0x243d48);
@@ -998,7 +995,7 @@ export class DungeonEngine {
       this.playerX = returning ? this.route.x : .7;
       this.playerZ = returning ? this.route.z+3.1 : 5.6;
       void preloadMonsterAssets();
-      this.pendingForestSpawns=forestEncounters();
+      this.pendingForestSpawns.reset(forestEncounters());
       this.totalFloorEnemies=this.pendingForestSpawns.length;
       this.spawnNearbyForestEnemies(12);
       if(this.bellStage===storyCombatStage){this.spawnStoryMonster();this.totalFloorEnemies++;}
@@ -1661,13 +1658,15 @@ export class DungeonEngine {
     const danger = !this.floor && !isBoss ? forestDanger(x,z) : 0;
     // Quadratic extra scaling keeps the starting area gentle, but makes deep woods dangerous.
     const deepWoods = danger*danger;
+    const frontier=!this.floor&&!isBoss?forestFrontier(rawX,rawZ):0;
+    const tribe=!this.floor&&!isBoss?tribalVillageAt(rawX,rawZ):undefined;
     const baseStats = this.floor ? original : isBoss ? {
       ...original,hp:630,dmg:16,xp:125,spd:3.85,cd:1.55,range:3.15
     } : {
       ...original,
-      hp:Math.round((kind==='wolf'?38:30)+danger*(58+original.hp*.48)+deepWoods*(150+original.hp*.90)),
-      dmg:Math.round((kind==='wolf'?5:4)+danger*(5+original.dmg*.32)+deepWoods*(10+original.dmg*.65)),
-      xp:Math.round(9+danger*(7+original.xp*.2)+deepWoods*(12+original.xp*.25)),
+      hp:Math.round(((kind==='wolf'?38:30)+danger*(58+original.hp*.48)+deepWoods*(150+original.hp*.90))*(1+1.4*frontier)),
+      dmg:Math.round(((kind==='wolf'?5:4)+danger*(5+original.dmg*.32)+deepWoods*(10+original.dmg*.65))*(1+.6*frontier)),
+      xp:Math.round((9+danger*(7+original.xp*.2)+deepWoods*(12+original.xp*.25))*(1+frontier)),
       cd:1.18-danger*.32, spd:original.spd*(.68+danger*.20),
       radius:entityRadius,
     };
@@ -1718,7 +1717,7 @@ export class DungeonEngine {
       ? spec.bossTitle
         ? `${tierPrefix}${spec.bossTitle}`
         : BOSS_NAMES[(floorNum - 1) % BOSS_NAMES.length]
-      : baseStats.name;
+      : tribe?.id==='orc'?(isElite?'Орк-вождь':'Орк-страж'):tribe?.id==='goblin'?(isElite?'Гоблин-вожак':'Гоблин') : baseStats.name;
 
     // Heavy species, bosses and elite variants are tougher everywhere;
     // all encounters in the established high-danger forest band are strong.
@@ -1749,7 +1748,7 @@ export class DungeonEngine {
       z,
       yaw: 0,
       radius: entityRadius,
-      hp: maxHp,
+      hp: Math.max(1,Math.round(maxHp*(spec.forestHealth??1))),
       maxHp,
       damage: dmg,
       speed: baseStats.spd * (isBoss ? tierSpdMult * (isMiniBoss ? 0.85 : 1.0) : 1),
@@ -1783,6 +1782,7 @@ export class DungeonEngine {
     };
     this.constrainToArena(enemy);
     actor.root.position.set(enemy.x, this.getGroundY(enemy.x, enemy.z), enemy.z);
+    if(enemy.hp<maxHp&&actor.hpBarGroup&&actor.hpBarFill){actor.hpBarGroup.visible=true;actor.hpBarFill.scale.x=enemy.hp/maxHp;}
     this.enemies.push(enemy);
   }
 
@@ -3431,7 +3431,7 @@ export class DungeonEngine {
     this.spawnGoldDrop(
       e.x,
       e.z,
-      Math.round(this.rewardScale * (8 + this.floor * 5) * (e.isBoss && !e.isMiniBoss ? 8 : e.isMiniBoss ? 4 : e.isElite ? 2 : 1))
+      Math.round(this.rewardScale * (8 + this.floor * 5) * (this.floor||e.isBoss?1:1+forestFrontier(e.patrol.x,e.patrol.z)) * (e.isBoss && !e.isMiniBoss ? 8 : e.isMiniBoss ? 4 : e.isElite ? 2 : 1))
     );
 
     const isMainBoss = e.isBoss && !e.isMiniBoss;
@@ -3469,7 +3469,7 @@ export class DungeonEngine {
       }
       const dropChance = equipmentDropChance(!this.floor,e.isElite,forestDanger(e.patrol.x,e.patrol.z));
       if (Math.random() < dropChance) {
-        const itemLevel=this.floor||1+Math.floor(forestDanger(e.patrol.x,e.patrol.z)*3);
+        const itemLevel=this.floor||1+Math.floor(forestDanger(e.patrol.x,e.patrol.z)*3+forestFrontier(e.patrol.x,e.patrol.z)*3);
         const item = generateLootItem(itemLevel, this.heroClass);
         this.spawnItemDrop(e.x + (Math.random() - 0.5) * 1.3, e.z + (Math.random() - 0.5) * 1.3, item);
       }
@@ -3998,6 +3998,11 @@ export class DungeonEngine {
     }
 
     this.updateHeroMovement(dt, elapsed);
+    if(!this.floor){
+      const tribe=tribalVillageAt(this.playerX,this.playerZ);
+      if(tribe&&this.lastTribalVillage!==tribe.id)this.showBanner(tribe.name,3);
+      this.lastTribalVillage=tribe?.id??null;
+    }
     this.updateAllies(dt, elapsed);
     this.spawnNearbyForestEnemies();
     this.updateForestRespawns(dt);
@@ -4533,6 +4538,14 @@ export class DungeonEngine {
         continue;
       }
 
+      if(!this.floor&&!e.isBoss&&!e.isMiniBoss&&Math.hypot(e.x-this.playerX,e.z-this.playerZ)>95&&Math.hypot(e.patrol.x-this.playerX,e.patrol.z-this.playerZ)>60){
+        this.pendingForestSpawns.push({x:e.patrol.x,z:e.patrol.z,kind:e.kind,elite:e.isElite,forestHealth:e.hp/e.maxHp});
+        if(e.telegraphRing){this.levelGroup.remove(e.telegraphRing);e.telegraphRing.geometry.dispose();(e.telegraphRing.material as THREE.Material).dispose();}
+        e.visual?.dispose();this.levelGroup.remove(e.actor.root);
+        const geometry=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>();
+        e.actor.root.traverse(part=>{if(part instanceof THREE.Mesh){geometry.add(part.geometry);for(const mat of Array.isArray(part.material)?part.material:[part.material])materials.add(mat);}});
+        geometry.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());this.enemies.splice(i,1);continue;
+      }
       if (!this.floor) {
         const far = Math.hypot(e.x-this.playerX,e.z-this.playerZ)>31;
         e.actor.root.visible=!far;

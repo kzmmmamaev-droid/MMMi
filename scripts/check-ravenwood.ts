@@ -62,7 +62,7 @@ let maxGrade=0;
 for(let d=0;d<32;d+=.25)maxGrade=Math.max(maxGrade,Math.abs(terrain.height(belfry.x,belfry.z+d+.25)-terrain.height(belfry.x,belfry.z+d))/.25);
 assert.ok(maxGrade<.36,'hill approach too steep '+maxGrade);
 assert.ok(templeHill(graveyard.x,graveyard.z+graveyard.halfDepth)===0);
-terrain.geometry.dispose();
+terrain.dispose();
 console.log('Temple hill',templeHillHeight,'m; approach max grade',maxGrade.toFixed(2));
 assert.ok(graves.length>=25&&new Set(graves.map(g=>g.style)).size>=6);
 for(const g of graves)assert.ok(!forestSpawnAllowed(g.x,g.z)&&forestSheltered(g.x,g.z));

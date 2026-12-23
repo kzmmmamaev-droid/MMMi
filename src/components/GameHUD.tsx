@@ -1,4 +1,4 @@
-import {highRoad,branch,bellPath,villageRoads,graveyard,storySites,cellar,trails,forestRadius,hunt,villageName,storyCombatStage,storyCompleteStage} from '../game/camp';
+import {highRoad,branch,bellPath,villageRoads,tribalRoads,tribalVillages,graveyard,storySites,cellar,trails,forestRadius,hunt,villageName,storyCombatStage,storyCompleteStage} from '../game/camp';
 import React, { useRef, useState } from 'react';
 import {
   Backpack, EyeOff, PawPrint, Gem,
@@ -379,6 +379,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   />
                 )
               )}
+              {forest&&<circle cx="0" cy="0" r=".99" fill="none" stroke="#7f9a77" strokeWidth=".018"/>}
+              {forest&&tribalRoads.map((road,i)=><polyline key={'tribal-road'+i} fill="none" stroke="#a39373" strokeWidth=".019" points={road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}/>)}
               {forest&&villageRoads.map((road,i)=><polyline key={'vroad'+i} fill="none" stroke="#ad9171" strokeWidth=".009" points={road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}/>)}
               {forest&&<rect x={(graveyard.x-graveyard.halfWidth)/forestRadius} y={(graveyard.z-graveyard.halfDepth)/forestRadius} width={graveyard.halfWidth*2/forestRadius} height={graveyard.halfDepth*2/forestRadius} rx=".006" fill="#6e76644c" stroke="#8e9885" strokeWidth=".008"/>}
               {forest&&[highRoad,branch,...(hud.bellStage>0?[bellPath]:[])].map((road,i)=>
@@ -387,6 +389,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               {forest&&hud.bellStage===storyCompleteStage&&!hud.catacombsCleared&&<circle cx={cellar.x/forestRadius} cy={cellar.z/forestRadius} r=".035" fill="none" stroke="#f8c46b" strokeWidth=".012" />}
               {forest&&hud.bellStage<storyCompleteStage&&<circle cx={storySites[hud.bellStage].x/forestRadius} cy={storySites[hud.bellStage].z/forestRadius}
                 r=".056" fill="#ffca52" stroke="#382014" strokeWidth=".018"/>}
+              {forest&&tribalVillages.map(v=><g key={v.id} transform={`translate(${v.x/forestRadius} ${v.z/forestRadius})`}>
+                <title>{v.name}</title>
+                <rect x="-.065" y="-.065" width=".13" height=".13" rx=".024" fill={'#'+v.color.toString(16)} stroke="#2d201a" strokeWidth=".015"/>
+                <text x="0" y=".031" textAnchor="middle" fontSize=".092" fontWeight="bold" fill="#211e17">{v.id==='goblin'?'Г':'О'}</text>
+              </g>)}
               {/* Player Indicator */}
               <g transform={`translate(${hud.playerNormPos.x} ${hud.playerNormPos.z}) rotate(${hud.playerNormPos.cameraHeading*180/Math.PI}) scale(${forest ? .078 : .12})`}>
                 <path d="M 0 -1 L .68 .68 L -.68 .68 Z" fill="#ffffff" stroke="#181319" strokeWidth=".15" strokeLinejoin="round" />

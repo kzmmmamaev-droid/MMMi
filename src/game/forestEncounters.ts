@@ -1,6 +1,7 @@
-import { camp, campSafeRadius, village, villageRadius, belfry, templeClearingRadius, templeEntrance, trails, forestRadius, graveyard } from './camp';
+import { camp, campSafeRadius, village, villageRadius, belfry, templeClearingRadius, templeEntrance, trails, forestRadius, graveyard, previousForestRadius, inTribalClearing } from './camp';
 import type { EnemySpawnSpec } from './dungeonLayouts';
 import type { EnemyKind } from './models';
+import {tribalLayouts} from './tribalLayout';
 
 // Keep the encounter courtyard dangerous even though the expanded village
 // reaches it. Regular forest spawns cannot occur inside the quest arena.
@@ -25,6 +26,21 @@ export function forestDanger(x:number,z:number):number {
   return Math.min(1,depth<115 ? depth/155 : 115/155+(depth-115)/510);
 }
 
+// A separate progression beyond the old map edge keeps the early game intact.
+export function forestFrontier(x:number,z:number):number {
+  const t=Math.max(0,Math.min(1,(Math.hypot(x,z)-previousForestRadius)/(forestRadius-previousForestRadius-15)));
+  return t*t*(3-2*t);
+}
+const ordinaryAllowed=(x:number,z:number,padding=0)=>forestSpawnAllowed(x,z,padding)&&!inTribalClearing(x,z,padding+6);
+class PointIndex {
+  private buckets=new Map<string,[number,number][]>();
+  add(x:number,z:number){const k=Math.floor(x/16)+','+Math.floor(z/16);const a=this.buckets.get(k)??[];a.push([x,z]);this.buckets.set(k,a);}
+  near(x:number,z:number,r:number){
+    for(let a=Math.floor((x-r)/16);a<=Math.floor((x+r)/16);a++)for(let b=Math.floor((z-r)/16);b<=Math.floor((z+r)/16);b++)
+      if(this.buckets.get(a+','+b)?.some(([u,v])=>(x-u)**2+(z-v)**2<r*r))return true;
+    return false;
+  }
+}
 const starterPacks = [
   [-12,-6], [1,-12], [13,-7], [-23,-8], [-3,-30], [25,-19], [40,-21], [1,-41],
   [-42,15], [20,43], [29,-42],[46,-49],[64,-66],[15,-81],[21,-112],[9,-143],[13,-170],
@@ -33,6 +49,7 @@ const starterPacks = [
 ] as const;
 const low:EnemyKind[]=['spider','goblin','wolf'];
 const mid:EnemyKind[]=['wolf','bear','goblin','beetle','toad','ratman','mushroom','spider'];
+const frontier:EnemyKind[]=['leshy','golem','demon','ogre','brute','wraith','cultist','knight'];
 const high:EnemyKind[]=['leshy','golem','demon','bear','ogre','mushroom','wraith','beetle','cultist','wolf','toad'];
 
 // Seeded jittered grid covers the entire circular forest, including off-road areas.
@@ -42,29 +59,31 @@ export function forestEncounters():EnemySpawnSpec[] {
   const rand=()=> (seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
   const centers:[number,number][] = starterPacks.filter(([x,z])=>forestSpawnAllowed(x,z,3)).map(([x,z])=>[x,z]);
   const originalCount=centers.length;
+  const centerIndex=new PointIndex();for(const [x,z] of centers)centerIndex.add(x,z);
   const cells=Math.ceil(forestRadius/32);
   for(let i=-cells;i<=cells;i++)for(let j=-cells;j<=cells;j++){
     const x=i*32+(rand()-.5)*12,z=j*32+(rand()-.5)*12;
-    if(!forestSpawnAllowed(x,z,5)||centers.some(([u,v])=>Math.hypot(x-u,z-v)<17))continue;
-    centers.push([x,z]);
+    if(!ordinaryAllowed(x,z,5)||centerIndex.near(x,z,17))continue;
+    centers.push([x,z]);centerIndex.add(x,z);
   }
   const specs:EnemySpawnSpec[]=[];
   centers.forEach(([x,z],i)=>{
     const d=forestDanger(x,z);
-    const pool=d<.22?low:d<.55?mid:high;
+    const f=forestFrontier(x,z),pool=f>.32?frontier:d<.22?low:d<.55?mid:high;
     const count=i>=originalCount&&d>.65&&rand()<.45?3:2;
     const angle=rand()*Math.PI*2;
     for(let n=0;n<count;n++){
       const a=angle+n*Math.PI*2/count,r=1.5+rand()*1.25;
       const sx=x+r*Math.cos(a),sz=z+r*Math.sin(a);
-      if(!forestSpawnAllowed(sx,sz,1.5))continue;
+      if(!ordinaryAllowed(sx,sz,1.5))continue;
       specs.push({x:sx,z:sz,kind:pool[Math.floor(rand()*pool.length)],
-        elite:d>.60&&rand()<.12});
+        elite:d>.60&&rand()<.12+f*.23});
     }
   });
   // Add a second nearby encounter for each original spawn, without placing
   // two enemies on top of one another or inside sanctuary circles.
   const extras:EnemySpawnSpec[]=[];
+  const index=new PointIndex();for(const m of specs)index.add(m.x,m.z);
   for(const spec of specs){
     const angle=rand()*Math.PI*2;
     let placed=false;
@@ -73,11 +92,11 @@ export function forestEncounters():EnemySpawnSpec[] {
       for(let i=0;i<16;i++){
         const a=angle+i*Math.PI/8;
         const x=spec.x+Math.cos(a)*radius,z=spec.z+Math.sin(a)*radius;
-        if(!forestSpawnAllowed(x,z,1.5))continue;
-        if(specs.some(m=>Math.hypot(x-m.x,z-m.z)<3.8)||extras.some(m=>Math.hypot(x-m.x,z-m.z)<3.8))continue;
-        const d=forestDanger(x,z),pool=d<.22?low:d<.55?mid:high;
-        extras.push({x,z,kind:pool[Math.floor(rand()*pool.length)],elite:d>.60&&rand()<.12});
-        placed=true;
+        if(!ordinaryAllowed(x,z,1.5))continue;
+        if(index.near(x,z,3.8))continue;
+        const d=forestDanger(x,z),f=forestFrontier(x,z),pool=f>.32?frontier:d<.22?low:d<.55?mid:high;
+        extras.push({x,z,kind:pool[Math.floor(rand()*pool.length)],elite:d>.60&&rand()<.12+f*.23});
+        index.add(x,z);placed=true;
         break;
       }
     }
@@ -95,5 +114,5 @@ export function forestEncounters():EnemySpawnSpec[] {
   replaceNearest('bear',14,39,m=>m.kind==='wolf'&&forestDanger(m.x,m.z)<.22&&Math.hypot(m.x-camp.x,m.z-camp.z)>29);
   replaceNearest('golem',-68,-4,m=>m.kind==='mushroom'&&forestDanger(m.x,m.z)>.28);
   replaceNearest('demon',-83,-33,m=>m.kind==='mushroom'&&forestDanger(m.x,m.z)>.40);
-  return all;
+  return [...all,...tribalLayouts.flatMap(l=>l.guards)];
 }

@@ -39,6 +39,7 @@ export interface ArchwaySpec {
 }
 
 export interface EnemySpawnSpec {
+  forestHealth?: number;
   x: number;
   z: number;
   kind: EnemyKind;

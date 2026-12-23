@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {camp,trails,village,villageRadius,belfry,templeClearingRadius,terrainSize,graveyard,templeHalfWidth,templeHalfDepth,templeHillHeight,templeHillMargin,templeHillSlope} from './camp';
+import {camp,trails,village,villageRadius,belfry,templeClearingRadius,terrainSize,graveyard,templeHalfWidth,templeHalfDepth,templeHillHeight,templeHillMargin,templeHillSlope,tribalVillages} from './camp';
 
 const tau=Math.PI*2;
 const v=(x:number,y:number,z:number)=>new T.Vector3(x,y,z);
@@ -12,23 +12,36 @@ export function templeHill(x:number,z:number){
   return templeHillHeight*(1-T.MathUtils.smoothstep(Math.hypot(dx,dz),0,templeHillSlope));
 }
 export function forestTerrain(){
-  const size=terrainSize,n=400;
-  const geometry=new T.PlaneGeometry(size,size,n,n).rotateX(-Math.PI/2);
-  const pos=geometry.attributes.position;
-  const heights=new Float32Array(pos.count);
-  const clearings=[camp,...trails,village,belfry,graveyard];
-  for(let i=0;i<pos.count;i++){
-    const x=pos.getX(i),z=pos.getZ(i);
+  const size=terrainSize,n=800,step=size/n,tile=40;
+  const heights=new Float32Array((n+1)*(n+1));
+  const clearings=[camp,...trails,village,belfry,graveyard,...tribalVillages].map(c=>({
+    x:c.x,z:c.z,r:'clearing' in c?c.clearing:c===village?villageRadius+2:c===belfry?templeClearingRadius:c===camp?8:9
+  }));
+  for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
+    const x=i*step-size/2,z=j*step-size/2;
     let fade=1;
     for(const c of clearings){
-      const r=c===village?villageRadius+2:c===belfry?templeClearingRadius:c===graveyard?graveyard.clearing:c===camp?8:9;
-      fade=Math.min(fade,T.MathUtils.smoothstep(Math.hypot(x-c.x,z-c.z),r,r+7));
+      const dx=x-c.x,dz=z-c.z;if(Math.abs(dx)>c.r+7||Math.abs(dz)>c.r+7)continue;
+      fade=Math.min(fade,T.MathUtils.smoothstep(Math.hypot(dx,dz),c.r,c.r+7));
     }
-    const y=fade*(1.12*Math.sin(.165*x+.06*z)*Math.cos(.153*z)
+    heights[j*(n+1)+i]=fade*(1.12*Math.sin(.165*x+.06*z)*Math.cos(.153*z)
       +.56*Math.cos(.215*z-.14*x)+.24*Math.sin(.31*x+.32*z))+templeHill(x,z);
-    heights[i]=y;pos.setY(i,y);
   }
-  geometry.computeVertexNormals();
+  // Retain original ground sampling resolution while rendering only nearby tiles.
+  const geometries:T.BufferGeometry[]=[];
+  const h=(i:number,j:number)=>heights[Math.max(0,Math.min(n,j))*(n+1)+Math.max(0,Math.min(n,i))];
+  for(let j=0;j<n;j+=tile)for(let i=0;i<n;i+=tile){
+    const geometry=new T.PlaneGeometry(tile*step,tile*step,tile,tile).rotateX(-Math.PI/2);
+    const pos=geometry.attributes.position,uv=geometry.attributes.uv,normal=geometry.attributes.normal;
+    for(let b=0;b<=tile;b++)for(let a=0;a<=tile;a++){
+      const u=i+a,w=j+b,k=b*(tile+1)+a;
+      pos.setXYZ(k,u*step-size/2,h(u,w),w*step-size/2);
+      uv.setXY(k,u/n,1-w/n);
+      const dx=(h(u+1,w)-h(u-1,w))/(2*step),dz=(h(u,w+1)-h(u,w-1))/(2*step),len=Math.hypot(dx,1,dz);
+      normal.setXYZ(k,-dx/len,1/len,-dz/len);
+    }
+    geometry.computeBoundingSphere();geometries.push(geometry);
+  }
   // Interpolate on the same triangle that Three.js draws, including across slopes.
   function height(x:number,z:number){
     const u=T.MathUtils.clamp((x/size+.5)*n,0,n),w=T.MathUtils.clamp((z/size+.5)*n,0,n);
@@ -37,7 +50,7 @@ export function forestTerrain(){
     return a+b<=1?heights[k]*(1-a-b)+heights[k+1]*a+heights[k+n+1]*b:
       heights[k+n+2]*(a+b-1)+heights[k+1]*(1-b)+heights[k+n+1]*(1-a);
   }
-  return {geometry,height};
+  return {geometries,height,dispose(){for(const geometry of geometries)geometry.dispose();}};
 }
 
 function paint(size:number){
@@ -233,8 +246,9 @@ export function woodland(root:T.Group){
       },
       finish(){
         if(!color.count)return;
-        color.instanceMatrix.needsUpdate=fade.needsUpdate=true;
-        if(color.instanceColor)color.instanceColor.needsUpdate=true;
+        color.instanceMatrix.clearUpdateRanges();color.instanceMatrix.addUpdateRange(0,color.count*16);
+        fade.clearUpdateRanges();fade.addUpdateRange(0,color.count);color.instanceMatrix.needsUpdate=fade.needsUpdate=true;
+        if(color.instanceColor){color.instanceColor.clearUpdateRanges();color.instanceColor.addUpdateRange(0,color.count*3);color.instanceColor.needsUpdate=true;}
       }
     };
   }
@@ -251,10 +265,11 @@ export function woodland(root:T.Group){
         mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
         mesh.count=0;root.add(mesh);
       }
-      return {items,near,far,crowns,wood:veil(shape.wood,trunk,items.length),leaf:veil(shape.leaves,foliage,items.length)};
+      const buckets=new Map<string,Tree[]>();
+      for(const item of items){const k=Math.floor(item.x/32)+','+Math.floor(item.z/32);const a=buckets.get(k)??[];a.push(item);buckets.set(k,a);}
+      return {buckets,near,far,crowns,wood:veil(shape.wood,trunk,items.length),leaf:veil(shape.leaves,foliage,items.length)};
     });
     // Sort transparent trees along the current camera axis, not world north.
-    let sortX=Infinity,sortZ=Infinity;
     const previousCamera=new T.Vector3(Infinity,0,0);
     let lastX=Infinity,lastZ=Infinity,changing=false;
     return (t:number,px:number,pz:number,camera:T.Vector3,dt:number)=>{
@@ -267,17 +282,18 @@ export function woodland(root:T.Group){
       const distance=Math.hypot(camera.x-px,camera.z-pz)||1;
       const drawRadius=44+Math.min(45,Math.max(0,Math.hypot(distance,camera.y)-24));
       const viewX=(camera.x-px)/distance,viewZ=(camera.z-pz)/distance;
-      if(Math.hypot(viewX-sortX,viewZ-sortZ)>.075){
-        for(const trees of groups)trees.sort((a,b)=>(a.x-b.x)*viewX+(a.z-b.z)*viewZ);
-        sortX=viewX;sortZ=viewZ;
-      }
       function approach(value:number,target:number){
         const next=value+(target-value)*blend;
         if(Math.abs(next-target)<.003)return target;
         changing=true;
         return next;
       }
-      for(const {items,near,far,crowns,wood,leaf} of cells){
+      for(const {buckets,near,far,crowns,wood,leaf} of cells){
+        const items:Tree[]=[];
+        for(let i=Math.floor((px-drawRadius)/32);i<=Math.floor((px+drawRadius)/32);i++)
+          for(let j=Math.floor((pz-drawRadius)/32);j<=Math.floor((pz+drawRadius)/32);j++)
+            items.push(...(buckets.get(i+','+j)??[]));
+        items.sort((a,b)=>(a.x-b.x)*viewX+(a.z-b.z)*viewZ);
         near.count=far.count=crowns.count=0;
         wood.start();leaf.start();
         for(const item of items){
@@ -304,8 +320,8 @@ export function woodland(root:T.Group){
           }
         }
         wood.finish();leaf.finish();
-        near.instanceMatrix.needsUpdate=far.instanceMatrix.needsUpdate=crowns.instanceMatrix.needsUpdate=true;
-        if(crowns.instanceColor)crowns.instanceColor.needsUpdate=true;
+        for(const mesh of [near,far,crowns])if(mesh.count){mesh.instanceMatrix.clearUpdateRanges();mesh.instanceMatrix.addUpdateRange(0,mesh.count*16);mesh.instanceMatrix.needsUpdate=true;}
+        if(crowns.instanceColor&&crowns.count){crowns.instanceColor.clearUpdateRanges();crowns.instanceColor.addUpdateRange(0,crowns.count*3);crowns.instanceColor.needsUpdate=true;}
       }
     };
   }
