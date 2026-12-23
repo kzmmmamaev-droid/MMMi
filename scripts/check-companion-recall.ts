@@ -48,9 +48,14 @@ assert.ok(s.x<2-s.radius,'stuck skeleton did not return across wall');
 assert.ok(Math.hypot(s.x,s.z)<5.5);
 
 // The owner's running speed can exceed the old skeleton/bear speeds.
-const run=mock(),a=ally(undefined,3,-4,0);run.allies=[a];run.levelGroup.add(a.actor.root);
-for(let f=0;f<250;f++){run.playerX+=9*.05;run.updateAllies(.05,f*.05);assert.ok(Math.abs(run.playerX-a.x)<companionLeash.recallAt);}
-assert.ok(Math.abs(run.playerX-a.x)<companionLeash.returnAt);
+for(const speed of [9,19.2,22.5,27]){
+ const run=mock(),a=ally(undefined,3,-4,0);run.getArenaHalf=()=>1000;run.getMoveSpeed=()=>speed;run.allies=[a];run.levelGroup.add(a.actor.root);
+ let recalled=0;
+ const recall=run.recallAlly.bind(run);run.recallAlly=(ally:any)=>{recalled++;return recall(ally);};
+ for(let f=0;f<250;f++){run.playerX+=speed*.05;run.updateAllies(.05,f*.05);assert.ok(Math.abs(run.playerX-a.x)<companionLeash.recallAt);}
+ assert.ok(Math.abs(run.playerX-a.x)<companionLeash.returnAt);
+ assert.equal(recalled,0,'unobstructed companion had to teleport at speed '+speed);
+}
 assert.equal(findCompanionLanding({x:0,z:0},0,()=>false),null);
 console.log('Wall recovery and fast-running owner tests passed.');
 

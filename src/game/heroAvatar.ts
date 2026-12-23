@@ -43,6 +43,10 @@ const runStyles={
 
 // The cycle covers a full left + right stride. At higher gear-boosted speeds,
 // extend the stride and shorten ground contact before increasing cadence.
+export const MAX_HERO_RUN_CYCLES=2.5;
+export function heroRunCadence(speed:number,worldStride:number){
+  return Math.min(MAX_HERO_RUN_CYCLES,Math.max(0,speed)/Math.max(.001,worldStride));
+}
 export function heroRunProfile(kind:HeroClassId,speed:number){
   const style=runStyles[kind],normal=kind==='rogue'?7.5:kind==='mage'?6.6:kind==='necromancer'?6.5:6.4;
   const pace=M.smoothstep(speed,0,6.4);
@@ -103,11 +107,11 @@ export class HeroAvatarPose {
     const speed=Math.hypot(dx,dz)/Math.max(dt,.001);
     const style=runStyles[this.kind];
     const scale=this.model.getWorldScale(v()).y;
-    this.visualSpeed=M.damp(this.visualSpeed,Math.min(speed,13),14,dt);
+    this.visualSpeed=M.damp(this.visualSpeed,Math.min(speed,30),14,dt);
     const {pace,fast,stride,stance,reachRatio}=heroRunProfile(this.kind,this.visualSpeed);
     this.move=M.damp(this.move,dead?0:Math.min(1,speed/1.35),18,dt);
     const w=this.move*(1-flight.weight);
-    this.phase=M.euclideanModulo(this.phase+this.visualSpeed*dt*(1-flight.weight)/(stride*scale),1);
+    this.phase=M.euclideanModulo(this.phase+heroRunCadence(this.visualSpeed,stride*scale)*dt*(1-flight.weight),1);
     if(speed>.05){const dist=Math.hypot(dx,dz);this.forward=M.damp(this.forward,(dx*Math.sin(yaw)+dz*Math.cos(yaw))/dist,18,dt);this.side=M.damp(this.side,(dx*Math.cos(yaw)-dz*Math.sin(yaw))/dist,18,dt);}
     const cycle=this.phase*Math.PI*2;
     const counter=Math.cos(cycle+.72)*w,support=Math.sin(cycle+.38)*w,breath=Math.sin(time*2.15)*(1-w);

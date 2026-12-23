@@ -295,7 +295,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     baseHp: 220,
     baseMana: 90,
     baseDamage: 24,
-    baseSpeed: 6.4,
+    baseSpeed: 19.2,
     attackRange: 3.1,
     isRanged: false,
     skills: {
@@ -327,7 +327,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     baseHp: 165,
     baseMana: 110,
     baseDamage: 21,
-    baseSpeed: 7.5,
+    baseSpeed: 22.5,
     attackRange: 3.4,
     isRanged: false,
     skills: {
@@ -349,7 +349,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     baseHp: 145,
     baseMana: 170,
     baseDamage: 20,
-    baseSpeed: 6.6,
+    baseSpeed: 19.8,
     attackRange: 11.5,
     isRanged: true,
     skills: {
@@ -375,7 +375,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     baseHp: 160,
     baseMana: 160,
     baseDamage: 18,
-    baseSpeed: 6.5,
+    baseSpeed: 19.5,
     attackRange: 10.5,
     isRanged: true,
     skills: {

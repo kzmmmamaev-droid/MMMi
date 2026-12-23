@@ -36,7 +36,7 @@ for(const l of tribalLayouts){
   const inside=(x:number,z:number)=>Math.abs(x-v.x)<=v.halfWidth+6&&Math.abs(z-v.z)<=v.halfDepth+6&&l.clear(x,z,1.1);
   // All four entrances and monster patrol starting points are reachable on a 1m grid.
   const key=(x:number,z:number)=>x+','+z;
-  const visited=new Set<string>([key(v.x,v.z)]),queue=[[v.x,v.z]];
+  const visited=new Set<string>([key(v.x,v.z)]),queue:number[][]=[[v.x,v.z]];
   for(let i=0;i<queue.length;i++){
     const [x,z]=queue[i];
     for(const [a,b] of [[1,0],[-1,0],[0,1],[0,-1]]){

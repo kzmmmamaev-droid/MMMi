@@ -213,7 +213,7 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
   }
   // Gear bonuses can push speed well above the initial class maximum.
   // The added speed should mostly become longer strides, not frantic steps.
-  const boosted=speed*1.40;
+  for(const boosted of [speed*1.40,speed*3,speed*3*1.40]){
   let previousPhase:number|undefined,boostCycles=0,boostSpread=0,boostGround=Infinity,boostKneeMin=180,boostKneeMax=0;
   for(let i=0;i<360;i++){
     pose.update(1/120,i/120,0,boosted/120,0,1,1,false);
@@ -233,6 +233,7 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
   assert.ok(boostSteps<5.2&&boostSpread>fullSpeedSpread*.95,kind+' boosted gait too short or too fast '+[boostSteps,boostSpread]);
   assert.ok(boostKneeMin>15&&boostKneeMax<111&&boostGround>-.035,kind+' boosted gait unstable '+[boostKneeMin,boostKneeMax,boostGround]);
   console.log(kind,'boosted speed',boosted.toFixed(2),'steps/s',boostSteps.toFixed(2),'spread',boostSpread.toFixed(3),'ground',boostGround.toFixed(3));
+  }
   for(let i=0;i<120;i++){
     const yaw=i*.031,dt=.05;root.rotation.y=yaw;root.updateMatrixWorld(true);
     pose.update(dt,i*dt,Math.sin(yaw)*speed*dt,Math.cos(yaw)*speed*dt,yaw,1,1,false);

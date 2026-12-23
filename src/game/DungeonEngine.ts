@@ -3924,6 +3924,19 @@ export class DungeonEngine {
     return hitWall;
   }
 
+  // At sprint speed a single render frame can cover more than a wall's
+  // thickness. Resolve each short increment while retaining the whole
+  // requested travel distance in open space.
+  private moveActorSafely(actor:{x:number;z:number;radius:number},dx:number,dz:number,isPlayer=false):boolean {
+    const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.28));
+    let blocked=false;
+    for(let i=0;i<steps;i++){
+      actor.x+=dx/steps;actor.z+=dz/steps;
+      blocked=this.constrainToArena(actor,isPlayer)||blocked;
+    }
+    return blocked;
+  }
+
   // Main Game Loop
   private startLoop(): void {
     const tick = () => {
@@ -4149,6 +4162,8 @@ export class DungeonEngine {
 
   private updateHeroMovement(dt: number, elapsed: number): void {
     const oldX=this.playerX,oldZ=this.playerZ;
+    const pBox={x:oldX,z:oldZ,radius:.72};
+    let moved=false;
 
     const previousJump=jumpPose(this.jumpTime);
     this.jumpTime=advanceJump(this.jumpTime,dt);
@@ -4160,8 +4175,8 @@ export class DungeonEngine {
       if (mag > 0.08) {
         const {x:nx,z:nz} = this.movementInWorld(this.moveInputX / Math.max(1, mag), this.moveInputY / Math.max(1, mag));
         const speed = this.getMoveSpeed() * Math.min(1, mag);
-        this.playerX += nx * speed * dt;
-        this.playerZ += nz * speed * dt;
+        this.moveActorSafely(pBox,nx*speed*dt,nz*speed*dt,true);
+        this.playerX=pBox.x;this.playerZ=pBox.z;moved=true;
         if (this.attackHeld && this.cursorAimActive) {
           this.aimTowardCursor();
         } else if (!this.strikePending && this.attackSwingTimer<this.swingDuration*.42) {
@@ -4174,8 +4189,7 @@ export class DungeonEngine {
       }
     }
 
-    const pBox = { x: this.playerX, z: this.playerZ, radius: 0.72 };
-    this.constrainToArena(pBox, true);
+    if(!moved)this.constrainToArena(pBox,true);
     this.playerX = pBox.x;
     this.playerZ = pBox.z;
     const playerY = this.getGroundY(this.playerX, this.playerZ);
@@ -4299,6 +4313,7 @@ export class DungeonEngine {
     this.allyOwnerLast={x:this.playerX,z:this.playerZ};
     this.allyOwnerQuiet=ownerMovement>dt*.12?0:(this.allyOwnerQuiet??0)+dt;
     const ownerQuiet=this.allyOwnerQuiet>.7;
+    const catchUpGain=4+Math.min(6,Math.max(0,ownerMovement/Math.max(.001,dt)-8)*.5);
     for (let i = this.allies.length - 1; i >= 0; i--) {
       const a = this.allies[i];
       if (a.dead) {
@@ -4441,17 +4456,17 @@ export class DungeonEngine {
           if(dist>stop+.035){
             const cap=a.catchingUp?Math.max(a.speed*1.15,this.getMoveSpeed()*1.42):.65+(a.id%4)*.09;
             const facing=Math.cos(Math.atan2(dx,dz)-a.yaw);
-            const moveSpd=Math.min(cap,Math.max(.35,(dist-stop)*4),Math.max(0,dist-stop)/Math.max(.001,dt))*(a.catchingUp?Math.max(.45,facing):Math.max(0,facing));
+            const moveSpd=Math.min(cap,Math.max(.35,(dist-stop)*catchUpGain),Math.max(0,dist-stop)/Math.max(.001,dt))*(a.catchingUp?Math.max(.45,facing):Math.max(0,facing));
             const oldX=a.x,oldZ=a.z;
             face(dx,dz);
-            a.x+=dx/dist*moveSpd*dt;a.z+=dz/dist*moveSpd*dt;
+            const stepBlocked=this.moveActorSafely(a,dx/dist*moveSpd*dt,dz/dist*moveSpd*dt);
             // Do not circle through another summoned creature.
             for(const other of this.allies){
               if(other===a||other.dead)continue;
               const ox=a.x-other.x,oz=a.z-other.z,d=Math.hypot(ox,oz),minD=a.radius+other.radius;
               if(d>1e-4&&d<minD){a.x+=ox/d*(minD-d);a.z+=oz/d*(minD-d);}
             }
-            const hitWall=this.constrainToArena(a);
+            const hitWall=this.constrainToArena(a)||stepBlocked;
             if(hitWall&&Math.hypot(a.x-oldX,a.z-oldZ)<moveSpd*dt*.30){
               const q=a.id%2===0?1:-1;
               a.x-=dz/dist*moveSpd*dt*.8*q;a.z+=dx/dist*moveSpd*dt*.8*q;
