@@ -298,14 +298,19 @@ def make(id):
     heavy=id in [13,17]
     # Long heavy stance, pelvis sits deeper only while moving so the foot
     # reaches forward and back without exceeding the two-link leg length.
-    rootZ=(-.115*amp+.018*amp*cos(t*4*pi)) if heavy else -.025*amp+.012*amp*cos(t*4*pi)
+    goblin=id==15
+    rootZ=(-.115*amp+.018*amp*cos(t*4*pi)) if heavy else (-.065*amp+.018*amp*cos(t*4*pi)) if goblin else -.025*amp+.012*amp*cos(t*4*pi)
     for a,b,c,s,_ in legs:
-     reach=(.365 if heavy else .15)*amp
-     solve(a,b,c,t+(0 if s==1 else .5),reach,(.10 if heavy else .085)*amp,rootZ,stance=.56 if heavy else .62)
+     reach=(.365 if heavy else .285 if goblin else .15)*amp
+     solve(a,b,c,t+(0 if s==1 else .5),reach,(.10 if heavy else .105 if goblin else .085)*amp,rootZ,stance=.56 if heavy else .58 if goblin else .62)
    else:
     rootZ=.018*sin(2*pi*t)+.014*amp*sin(4*pi*t)
     for s,side in arms:rot('Hem'+side,2.1*breath+4*amp*stride*s,3*amp*stride*s,0)
-   rot('Chest',2*breath*(1-amp)+(3 if id in [13,17] else 5)*amp-14*wind+18*hit-9*hurt,0,(3.5 if id in [13,17] else 6)*stride*amp+18*wind-17*hit)
+   if id==15:
+    # Subtle counter-rotation and lateral weight transfer on longer steps.
+    # Hips rotate only slightly to keep the leg solver grounded.
+    rot('Hips',0,0,3.8*amp*stride)
+   rot('Chest',2*breath*(1-amp)+(3 if id in [13,17] else 5)*amp-14*wind+18*hit-9*hurt,0,(3.5 if id in [13,17] else -5.0 if id==15 else 6)*stride*amp+18*wind-17*hit)
    rot('Neck',-3*amp+3*hurt,0,0);rot('Head',2*breath+3*amp-8*hit,0,4*breath*(1-amp))
    for s,side in arms:
     lower=66 if robe else 72 if id in [15,18] else 69 if id==17 else 77

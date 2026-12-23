@@ -13,7 +13,7 @@ const requests=new Map<string,number>();
 (globalThis as any).self=globalThis;
 (globalThis as any).DecompressionStream=undefined;
 globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
-  if(typeof input!=='string'||!/^\.\/assets\/monsters-v[23]\//.test(input))return nativeFetch(input,init);
+  if(typeof input!=='string'||!/^\.\/assets\/monsters-v[234]\//.test(input))return nativeFetch(input,init);
   requests.set(input,(requests.get(input)??0)+1);
   if(input.endsWith('golem/part-0.bin')&&requests.get(input)===1)return new Response('temporary failure',{status:503});
   return new Response(await readFile(new URL('../public/'+input.slice(2),import.meta.url)));

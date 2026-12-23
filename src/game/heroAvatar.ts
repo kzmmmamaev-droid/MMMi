@@ -7,6 +7,7 @@ import {alignRelaxedHand,fittedHandAxis,curveHand,type HandGrip} from './handPos
 import {swordArc,type SlashDirection} from './heroCombatPose';
 import {bindHeroLegs,aimLegJoint,type HeroLegBinding} from './heroLegRig';
 import {runSpring} from './runSpring';
+import {NO_JUMP,type JumpPose} from './heroJump';
 
 const M=T.MathUtils;
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -96,16 +97,17 @@ export class HeroAvatarPose {
     bone.quaternion.copy(bone.parent!.getWorldQuaternion(quat()).invert().multiply(world));
     bone.updateWorldMatrix(true,true);
   }
-  update(dt:number,time:number,dx:number,dz:number,yaw:number,progress:number,combo:number,skill:boolean,hurt=0,dash=false,dead=false,slashDirection:SlashDirection=1){
+  update(dt:number,time:number,dx:number,dz:number,yaw:number,progress:number,combo:number,skill:boolean,hurt=0,jump:JumpPose|false=false,dead=false,slashDirection:SlashDirection=1){
+    const flight=jump||NO_JUMP;
     const caster=isCaster(this.kind),rogue=this.kind==='rogue';
     const speed=Math.hypot(dx,dz)/Math.max(dt,.001);
     const style=runStyles[this.kind];
     const scale=this.model.getWorldScale(v()).y;
-    this.visualSpeed=M.damp(this.visualSpeed,Math.min(speed,dash?10:13),14,dt);
+    this.visualSpeed=M.damp(this.visualSpeed,Math.min(speed,13),14,dt);
     const {pace,fast,stride,stance,reachRatio}=heroRunProfile(this.kind,this.visualSpeed);
     this.move=M.damp(this.move,dead?0:Math.min(1,speed/1.35),18,dt);
-    const w=this.move;
-    this.phase=M.euclideanModulo(this.phase+this.visualSpeed*dt/(stride*scale),1);
+    const w=this.move*(1-flight.weight);
+    this.phase=M.euclideanModulo(this.phase+this.visualSpeed*dt*(1-flight.weight)/(stride*scale),1);
     if(speed>.05){const dist=Math.hypot(dx,dz);this.forward=M.damp(this.forward,(dx*Math.sin(yaw)+dz*Math.cos(yaw))/dist,18,dt);this.side=M.damp(this.side,(dx*Math.cos(yaw)-dz*Math.sin(yaw))/dist,18,dt);}
     const cycle=this.phase*Math.PI*2;
     const counter=Math.cos(cycle+.72)*w,support=Math.sin(cycle+.38)*w,breath=Math.sin(time*2.15)*(1-w);
@@ -120,20 +122,20 @@ export class HeroAvatarPose {
     // Two flight arcs per stride: body compresses under the support leg,
     // rises at push-off and falls before the next landing.
     const stepPhase=M.euclideanModulo(this.phase*2,1);
-    const spring=runSpring(this.phase,stance,pace,fast)*w*(1-.65*contact)*(dash?.35:1);
+    const spring=runSpring(this.phase,stance,pace,fast)*w*(1-.65*contact);
     const hips=this.bone('Hips');
     // Baseline flight arc; the planted-leg constraint below refines the pelvis height.
     const landingWeight=(.5+.5*Math.cos(Math.PI*2*(stepPhase-.08)))**2;
     const landingDrop=fast*w*.016*landingWeight;
     const bounce=-.024-.022*Math.cos(Math.PI*2*(stepPhase-.18));
-    hips.position.y+=M.lerp(-.025,bounce,w)-landingDrop-.043*contact-(dash?.045:0)-.025*hurt;
+    hips.position.y+=M.lerp(-.025,bounce,w)-landingDrop-.043*contact-.11*flight.crouch-.025*flight.tuck-.025*hurt;
     // Shift the pelvis towards the loaded leg, with a small opposing ribcage
     // tilt and axial rotation. In particular, do not jump at phase wrap.
     hips.position.x-=.008*support;
-    this.rotate('Hips',.055*w,.042*counter,-.018*support);
-    this.rotate('Spine',style.lean*.58*w+.018*breath+.10*contact-.06*prep-.10*hurt,-.045*counter-.10*sweep,.012*support);
-    this.rotate('Chest',style.lean*.42*w+.13*contact-.07*prep,-.09*counter+(caster?.23:.65)*sweep-.11*contact,.018*support-.07*sweep);
-    this.rotate('Neck',-.12*w-.1*contact);
+    this.rotate('Hips',.055*w+.055*flight.crouch,.042*counter,-.018*support);
+    this.rotate('Spine',style.lean*.58*w+.13*flight.crouch+.09*flight.tuck+.018*breath+.10*contact-.06*prep-.10*hurt,-.045*counter-.10*sweep,.012*support);
+    this.rotate('Chest',style.lean*.42*w+.08*flight.crouch+.045*flight.tuck+.13*contact-.07*prep,-.09*counter+(caster?.23:.65)*sweep-.11*contact,.018*support-.07*sweep);
+    this.rotate('Neck',-.12*w-.11*flight.crouch-.07*flight.tuck-.1*contact);
     this.rotate('Head',-.105*w+.015*breath+.08*hurt,.04*Math.sin(time*.82)*(1-contact)*(1-w)+.06*counter);
     this.model.updateWorldMatrix(true,true);
     const rootQ=this.model.getWorldQuaternion(quat());
@@ -155,7 +157,7 @@ export class HeroAvatarPose {
       // Match the swing tangent to the planted-foot velocity at both ends.
       const tangent=-2*(1-stance)/stance;
       const track=w*reach*(swing?curve(recoveryZ,u,tangent,tangent):1-2*u);
-      const pitch=w*curve(swing?recoveryPitch:stancePitch,u,0,0);
+      const pitch=w*curve(swing?recoveryPitch:stancePitch,u,0,0)+.16*flight.tuck;
       const restAnkle=this.rest.get('Hips')!.clone().add(this.rest.get('Thigh'+label)!).add(this.rest.get('Shin'+label)!).add(this.rest.get('Foot'+label)!);
       // Roll from heel to toe, with ankle height compensated for the boot sole.
       const {toe,heel,lane}=this.legBinding.sole;
@@ -165,6 +167,10 @@ export class HeroAvatarPose {
       restAnkle.x=M.lerp(restAnkle.x,sign*lane,w)+track*M.clamp(this.side,-.10,.10)+sign*.025*contact;
       restAnkle.z+=track*this.forward+sign*(.035*prep-.04*contact)*(1-w);
       restAnkle.y+=soleOffset;
+      // Both feet leave the floor with the root. Tuck one knee slightly
+      // higher than the other, then extend the legs before touchdown.
+      restAnkle.y+=(sign>0?.19:.14)*flight.tuck;
+      restAnkle.z+=(sign>0?.115:-.075)*flight.tuck;
       // Use the real limb lengths of this model, and choose a continuous
       // flexion angle instead of allowing an almost straight IK triangle.
       const cycleFlex=curve(swing?swingKnee:stanceKnee,u,0,0);
@@ -262,7 +268,11 @@ export class HeroAvatarPose {
       }else{
         armPitch-=.35*contact;flex+=.35*contact;
       }
-      if(dash){armPitch+=.56;flex+=.26;spread-=.16;}
+      // Anticipation brings arms slightly back; in the air keep the
+      // weapon-bearing fists close, elbows folded and arms balancing.
+      armPitch+=.24*flight.crouch-.42*flight.tuck;
+      flex+=.30*flight.crouch+.50*flight.tuck;
+      spread-=.09*flight.tuck;
       this.rotate('UpperArm'+label,armPitch,twist,-sign*spread);
       this.rotate('Forearm'+label,0,-sign*flex,sign*(.08*contact+.035*w));
       // The supplied models have different palm axes in their T-poses:
@@ -420,8 +430,8 @@ export function mountHeroAvatar(actor:ArticulatedActor,kind:HeroClassId,onReady:
   })().catch(error=>{if(!disposed)console.warn('Hero avatar unavailable; using built-in model',error);});
   return {
     get ready(){return !!pose&&!!model?.visible;},
-    update(dt:number,time:number,dx:number,dz:number,yaw:number,progress:number,combo:number,skill:boolean,hurt=0,dash=false,dead=false,slashDirection:SlashDirection=1){
-      pose?.update(dt,time,dx,dz,yaw,progress,combo,skill,hurt,dash,dead,slashDirection);positionWeapon();
+    update(dt:number,time:number,dx:number,dz:number,yaw:number,progress:number,combo:number,skill:boolean,hurt=0,jump:JumpPose|false=false,dead=false,slashDirection:SlashDirection=1){
+      pose?.update(dt,time,dx,dz,yaw,progress,combo,skill,hurt,jump,dead,slashDirection);positionWeapon();
     },
     dispose(){
       disposed=true;

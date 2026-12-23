@@ -10,4 +10,4 @@ export const monsterAssetParts = {
   "spider": 4,
   "wolf": 4
 } as const;
-export const monsterAssetRevision = (kind:keyof typeof monsterAssetParts) => kind==='ghoul'||kind==='spider'?'v2':'v3';
+export const monsterAssetRevision = (kind:keyof typeof monsterAssetParts) => kind==='goblin'?'v4':kind==='ghoul'||kind==='spider'?'v2':'v3';

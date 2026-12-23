@@ -108,7 +108,7 @@ class SoundEngine {
     }
   }
 
-  public playSpell(kind: 'nova' | 'slam' | 'barrage' | 'dash'): void {
+  public playSpell(kind: 'nova' | 'slam' | 'barrage' | 'jump'): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;

@@ -17,7 +17,7 @@ import {
   Sword,
   Volume2,
   VolumeX,
-  Wind,
+  ArrowUpFromLine,
   Zap,
 } from 'lucide-react';
 import { RARITY_META } from '../game/loot';
@@ -31,7 +31,7 @@ interface GameHUDProps {
   onMove: (x: number, y: number) => void;
   onAttackHoldChange: (held: boolean) => void;
   onSkill: (slot: 'skill1' | 'skill2' | 'skill3' | 'skill4') => void;
-  onDash: () => void;
+  onJump: () => void;
   onPotion: () => void;
   onPickup: () => void;
   onDescend: () => void;
@@ -49,7 +49,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onMove,
   onAttackHoldChange,
   onSkill,
-  onDash,
+  onJump,
   onPotion,
   onPickup,
   onDescend,
@@ -93,9 +93,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   const manaPct = Math.max(0, Math.min(100, (hud.mana / Math.max(1, hud.maxMana)) * 100));
   const xpPct = Math.max(0, Math.min(100, (hud.xp / Math.max(1, hud.xpToNext)) * 100));
 
-  const dashCd = hud.cooldowns.find((c) => c.id === 'dash');
+  const jumpCd = hud.cooldowns.find((c) => c.id === 'jump');
   const activeSkillList = hud.cooldowns.filter(
-    (c): c is typeof c & { id: 'skill1' | 'skill2' | 'skill3' | 'skill4' } => c.id !== 'dash'
+    (c): c is typeof c & { id: 'skill1' | 'skill2' | 'skill3' | 'skill4' } => c.id !== 'jump'
   );
   const skillIcons: Record<'skill1' | 'skill2' | 'skill3' | 'skill4', typeof Flame> = {
     skill1: heroClass === 'mage' ? Snowflake : heroClass === 'warrior' ? Hammer : Flame,
@@ -515,7 +515,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
         {/* Bottom-Right: Diablo Mobile Skill Cluster */}
         <div className="pointer-events-auto touch-zone flex items-end gap-2.5 sm:gap-3 max-sm:flex-col-reverse">
-          {/* Health Potion + Dash Column */}
+          {/* Health Potion + Jump Column */}
           <div className="flex flex-col items-center gap-2.5 max-sm:flex-row">
             <button
               type="button"
@@ -533,18 +533,20 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
             <button
               type="button"
-              onClick={onDash}
+              onClick={onJump}
               className="relative w-12 h-12 sm:w-13 sm:h-13 rounded-full border border-stone-500/70 flex items-center justify-center text-stone-200 active:scale-90 transition-transform overflow-hidden"
               style={{ backgroundColor: 'rgba(18, 16, 24, 0.9)' }}
-              title="Рывок (Shift)"
+              title="Прыжок (Shift)"
+              aria-label="Прыжок"
+              disabled={Boolean(jumpCd&&jumpCd.remaining>0)}
             >
-              <Wind className="w-5 h-5" />
-              {dashCd && dashCd.remaining > 0 && (
+              <ArrowUpFromLine className="w-5 h-5" />
+              {jumpCd && jumpCd.remaining > 0 && (
                 <div
                   className="absolute inset-0 flex items-center justify-center font-mono-num text-xs font-bold text-white"
                   style={{ backgroundColor: 'rgba(0,0,0,0.68)' }}
                 >
-                  {dashCd.remaining.toFixed(1)}
+                  {jumpCd.remaining.toFixed(1)}
                 </div>
               )}
             </button>

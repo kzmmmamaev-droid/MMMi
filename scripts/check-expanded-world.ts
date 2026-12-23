@@ -62,10 +62,10 @@ for(const plan of cellarRoute.plans){
 const proto=DungeonEngine.prototype as any;
 const mock=()=>Object.assign(Object.create(proto),{
   heroClass:'mage',isDead:false,isPaused:false,attackCooldown:0,attackSwingTimer:0,
-  skillSwing:false,strikePending:false,dashTimer:0,attackHeld:false,cursorAimActive:false,
+  skillSwing:false,strikePending:false,jumpTime:-1,attackHeld:false,cursorAimActive:false,
   playerX:0,playerZ:0,playerYaw:0,moveInputX:1,moveInputY:0,
   attackCombo:0,slashDirection:1,level:1,stealth:0,hitFlashTimer:0,attributes:{wisdom:10},
-  mana:170,cooldowns:{skill1:0,skill2:0,skill3:0,skill4:0,dash:0},
+  mana:170,cooldowns:{skill1:0,skill2:0,skill3:0,skill4:0,jump:0},
   skillLevels:{skill1:1,skill2:1,skill3:1,skill4:1},heroActor:{root:new T.Group()},
   playerLight:{position:new T.Vector3()},keyLight:{position:new T.Vector3(),target:{position:new T.Vector3()}},
   motion:{update(){}},getMoveSpeed:()=>5,movementInWorld:(x:number,z:number)=>({x,z}),
@@ -77,7 +77,7 @@ for(const heroClass of Object.keys(HERO_CLASSES)){
   const h=mock();h.heroClass=heroClass;
   h.triggerAttack();assert.ok(h.attackSwingTimer>0);
   h.updateHeroMovement(.05,0);assert.equal(h.playerX,0);
-  h.triggerDash();assert.equal(h.dashTimer,0);
+  h.triggerJump();assert.equal(h.jumpTime,-1);
   for(let i=0;i<12;i++)h.updateHeroMovement(.05,i*.05);
   assert.ok(h.playerX>0);
 }
@@ -125,4 +125,4 @@ h.playerX=cellarExit.x;h.playerZ=cellarExit.z;h.pickupNearestLoot();assert.equal
 h.floor=1;h.playerX=0;h.playerZ=-7;h.portalOpen=true;h.pickupNearestLoot();assert.equal(h.floor,2);
 h.portalOpen=true;h.descendNextFloor();assert.equal(h.floor,3);
 h.portalOpen=true;h.descendNextFloor();assert.equal(h.floor,0);assert.equal(h.catacombsCleared,true);
-console.log('Quest flow, attack/skill stop, dash exclusion and mana checks passed.');
+console.log('Quest flow, attack/skill stop, jump exclusion and mana checks passed.');

@@ -8,6 +8,7 @@ import { InventoryModal } from './components/InventoryModal';
 import { TitleScreen } from './components/TitleScreen';
 import { DungeonEngine } from './game/DungeonEngine';
 import { soundEngine } from './game/sound';
+import {combinedMovement,mouseTransition} from './game/mouseMovement';
 import {
   FloatingDamageEvent,
   HeroAttributes,
@@ -30,22 +31,35 @@ export default function App() {
   const engineRef = useRef<DungeonEngine | null>(null);
   const keysPressed = useRef<Set<string>>(new Set());
   const cameraDrag = useRef<{id:number;x:number;y:number;startX:number;startY:number;moved:boolean;touch:boolean}|null>(null);
+  const mouseButtons=useRef(0);
   const cameraTouches = useRef(new Map<number,{x:number;y:number}>());
   const joyMove = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const syncCombinedMovement = useCallback(() => {
-    const keys = keysPressed.current;
-    let kx = 0;
-    let ky = 0;
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) kx -= 1;
-    if (keys.has('KeyD') || keys.has('ArrowRight')) kx += 1;
-    if (keys.has('KeyW') || keys.has('ArrowUp')) ky -= 1;
-    if (keys.has('KeyS') || keys.has('ArrowDown')) ky += 1;
-
-    const fx = Math.abs(joyMove.current.x) > 0.05 ? joyMove.current.x : kx;
-    const fy = Math.abs(joyMove.current.y) > 0.05 ? joyMove.current.y : ky;
-    engineRef.current?.setMoveVector(fx, fy);
+    const {x,y}=combinedMovement(keysPressed.current,joyMove.current,mouseButtons.current);
+    engineRef.current?.setMoveVector(x,y);
   }, []);
+
+  const resetGameplayInput=useCallback(()=>{
+    mouseButtons.current=0;
+    cameraDrag.current=null;
+    cameraTouches.current.clear();
+    keysPressed.current.clear();
+    joyMove.current={x:0,y:0};
+    engineRef.current?.setAttackHeld(false);
+    syncCombinedMovement();
+  },[syncCombinedMovement]);
+
+  // React PointerDown only fires on the first mouse button. MouseDown/Up
+  // report each button, so a right-then-left chord also works without moving.
+  const syncMouseButtons=useCallback((buttons:number,pressed=false)=>{
+    const state=mouseTransition(mouseButtons.current,buttons,pressed);
+    mouseButtons.current=state.buttons;
+    if(state.stopAttack&&!keysPressed.current.has('Space'))engineRef.current?.setAttackHeld(false);
+    if(!state.orbit&&cameraDrag.current&&!cameraDrag.current.touch)cameraDrag.current=null;
+    syncCombinedMovement();
+    return state;
+  },[syncCombinedMovement]);
 
   // Mount / unmount Three.js engine when a hero class is chosen
   useEffect(() => {
@@ -77,22 +91,19 @@ export default function App() {
 
     return () => {
       mount.removeEventListener('wheel',onWheel);
-      cameraDrag.current=null;
-      cameraTouches.current.clear();
+      resetGameplayInput();
       engine.dispose();
       engineRef.current = null;
       setHud(null);
       setFloatingDamages([]);
     };
-  }, [selectedClass]);
+  }, [selectedClass,resetGameplayInput]);
 
   const talk=useCallback((resident:Resident|undefined)=>{
     if(!resident)return;
-    keysPressed.current.clear();
-    joyMove.current={x:0,y:0};
-    syncCombinedMovement();
+    resetGameplayInput();
     setNpc(resident);
-  },[syncCombinedMovement]);
+  },[resetGameplayInput]);
 
   const interact=useCallback(()=>talk(engineRef.current?.pickupNearestLoot()),[talk]);
   const attack=useCallback((held:boolean,mouse=false)=>{
@@ -100,14 +111,12 @@ export default function App() {
   },[talk]);
 
   // Pause engine when inventory, dialogue, or pause menu is open
+  const dead=hud?.isDead??false;
   useEffect(() => {
-    if(page!==null){
-      keysPressed.current.clear();
-      joyMove.current={x:0,y:0};
-      syncCombinedMovement();
-    }
-    engineRef.current?.setPaused(page!==null||!!npc || inventoryOpen || manualPause);
-  }, [inventoryOpen, manualPause,npc,page]);
+    const paused=page!==null||!!npc||inventoryOpen||manualPause;
+    if(paused||dead)resetGameplayInput();
+    engineRef.current?.setPaused(paused);
+  }, [inventoryOpen,manualPause,npc,page,dead,resetGameplayInput]);
 
   // Desktop keyboard bindings
   useEffect(() => {
@@ -127,6 +136,7 @@ export default function App() {
         if(e.code==='Escape')setNpc(undefined);
         return;
       }
+      if((inventoryOpen||manualPause||dead)&&!['Escape','KeyI','Tab'].includes(e.code))return;
       if (e.repeat) {
         return;
       }
@@ -152,7 +162,7 @@ export default function App() {
           break;
         case 'ShiftLeft':
         case 'ShiftRight':
-          engineRef.current?.triggerDash();
+          engineRef.current?.triggerJump();
           break;
         case 'KeyQ':
           engineRef.current?.usePotion();
@@ -187,32 +197,24 @@ export default function App() {
       }
     };
 
-    const onPointerUpGlobal = (e: PointerEvent) => {
-      if(e.pointerType==='mouse'&&e.button===0)engineRef.current?.setAttackHeld(false);
+    const onMouseUpGlobal=(e:MouseEvent)=>{
+      if(mouseButtons.current)syncMouseButtons(mouseButtons.current&e.buttons);
     };
-
-    const onBlur = () => {
-      cameraDrag.current=null;
-      cameraTouches.current.clear();
-      keysPressed.current.clear();
-      joyMove.current = { x: 0, y: 0 };
-      engineRef.current?.setAttackHeld(false);
-      syncCombinedMovement();
-    };
+    const onBlur=()=>resetGameplayInput();
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('pointermove', onPointerMoveGlobal);
-    window.addEventListener('pointerup', onPointerUpGlobal);
+    window.addEventListener('mouseup',onMouseUpGlobal);
     window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('pointermove', onPointerMoveGlobal);
-      window.removeEventListener('pointerup', onPointerUpGlobal);
+      window.removeEventListener('mouseup',onMouseUpGlobal);
       window.removeEventListener('blur', onBlur);
     };
-  }, [selectedClass, inventoryOpen, syncCombinedMovement,npc,interact,attack,page]);
+  }, [selectedClass,inventoryOpen,manualPause,dead,syncCombinedMovement,resetGameplayInput,syncMouseButtons,npc,interact,attack,page]);
 
   const handleJoystickMove = useCallback(
     (x: number, y: number) => {
@@ -258,7 +260,7 @@ export default function App() {
         ref={canvasMountRef}
         onContextMenu={e=>e.preventDefault()}
         onPointerDown={(e) => {
-          if(inventoryOpen || manualPause || npc || page!==null)return;
+          if(inventoryOpen || manualPause || npc || page!==null || dead)return;
           if(e.pointerType!=='mouse'){
             const touches=cameraTouches.current;
             if(touches.size>=2 || (cameraDrag.current&&!cameraDrag.current.touch))return;
@@ -272,17 +274,22 @@ export default function App() {
             e.preventDefault();
             return;
           }
-          if(e.button===2){
-            if(cameraDrag.current)return;
-            cameraDrag.current={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,touch:false};
-            e.currentTarget.setPointerCapture(e.pointerId);
-            e.preventDefault();
-            return;
+          // Capture the first mouse pointer until all its buttons are up.
+          if(e.button===0||e.button===2)e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onMouseDown={e=>{
+          if(inventoryOpen||manualPause||npc||page!==null||dead)return;
+          if(e.button!==0&&e.button!==2)return;
+          const state=syncMouseButtons(e.buttons,true);
+          if(state.orbit&&!cameraDrag.current){
+            cameraDrag.current={id:-1,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,touch:false};
           }
-          if(e.button!==0)return;
-          if(engineRef.current?.clickClue(e.clientX,e.clientY))return;
-          engineRef.current?.setCursorAim(e.clientX,e.clientY,true);
-          attack(true,true);
+          if(state.orbit){e.preventDefault();return;}
+          if(state.startAttack){
+            if(engineRef.current?.clickClue(e.clientX,e.clientY))return;
+            engineRef.current?.setCursorAim(e.clientX,e.clientY,true);
+            attack(true,true);
+          }
         }}
         onPointerMove={e=>{
           const touches=cameraTouches.current;
@@ -299,18 +306,18 @@ export default function App() {
             touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
           }
           const drag=cameraDrag.current;
-          if(!drag||drag.id!==e.pointerId)return;
+          if(!drag||(drag.touch?drag.id!==e.pointerId:e.pointerType!=='mouse'))return;
           if(!drag.moved && Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<5)return;
           drag.moved=true;
           engineRef.current?.rotateCamera(e.clientX-drag.x,e.clientY-drag.y);
           drag.x=e.clientX;drag.y=e.clientY;
         }}
         onPointerUp={e=>{
-          if(finishCameraPointer(e.pointerId,true,e.clientX,e.clientY))return;
-          if(e.pointerType==='mouse'&&e.button===0)engineRef.current?.setAttackHeld(false);
+          if(e.pointerType==='mouse'){syncMouseButtons(e.buttons);return;}
+          finishCameraPointer(e.pointerId,true,e.clientX,e.clientY);
         }}
-        onPointerCancel={e=>{if(!finishCameraPointer(e.pointerId)&&e.pointerType==='mouse')engineRef.current?.setAttackHeld(false);}}
-        onLostPointerCapture={e=>{finishCameraPointer(e.pointerId);}}
+        onPointerCancel={e=>{if(e.pointerType==='mouse')syncMouseButtons(0);else finishCameraPointer(e.pointerId);}}
+        onLostPointerCapture={e=>{if(e.pointerType==='mouse')syncMouseButtons(0);else finishCameraPointer(e.pointerId);}}
         className="w-full h-full touch-none"
       />
 
@@ -333,7 +340,7 @@ export default function App() {
           onMove={handleJoystickMove}
           onAttackHoldChange={attack}
           onSkill={(slot) => engineRef.current?.triggerSkill(slot)}
-          onDash={() => engineRef.current?.triggerDash()}
+          onJump={() => engineRef.current?.triggerJump()}
           onPotion={() => engineRef.current?.usePotion()}
           onPickup={interact}
           onDescend={() => engineRef.current?.descendNextFloor()}

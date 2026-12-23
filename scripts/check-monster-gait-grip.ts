@@ -23,9 +23,9 @@ function walk(asset:Awaited<ReturnType<typeof load>>){
   const action=mixer.clipAction(clip).play();action.paused=true;
   return (phase:number)=>{action.time=phase*clip.duration;mixer.update(0);asset.scene.updateMatrixWorld(true);};
 }
-for(const kind of ['golem','demon']){
+for(const kind of ['golem','demon','goblin']){
   const stats=[];
-  for(const version of ['v2','v3']){
+  for(const version of kind==='goblin'?['v3','v4']:['v2','v3']){
     const asset=await load(kind,version),height=new T.Box3().setFromObject(asset.scene,true).getSize(new T.Vector3()).y,sample=walk(asset),l=asset.bones.get('FootL')!,r=asset.bones.get('FootR')!;
     let spread=0,min=Infinity,max=-Infinity;
     for(let i=0;i<80;i++){
@@ -37,8 +37,8 @@ for(const kind of ['golem','demon']){
   }
   console.log(kind,'foot separation old/new',stats.map(s=>s.spread.toFixed(3)),'travel span',stats.map(s=>s.span.toFixed(3)),'height',stats.map(s=>s.height.toFixed(3)));
   assert.ok(stats[1].spread>stats[0].spread*1.35,kind+' foot reach barely changed');
-  const normal=creatureGait(1.8),heavy=creatureGait(1.8,1,false,true);
-  assert.ok(heavy.distance/normal.distance>=2.25&&heavy.distance/normal.distance<=3.01);
+  const normal=creatureGait(1.8),long=creatureGait(1.8,1,false,kind!=='goblin',kind==='goblin');
+  assert.ok(long.distance/normal.distance>=(kind==='goblin'?1.4:2.25)&&long.distance/normal.distance<=3.01);
 }
 for(const kind of ['wolf','bear']){
  const asset=await load(kind,'v3'),sample=walk(asset);
@@ -49,7 +49,7 @@ for(const kind of ['wolf','bear']){
  assert.ok(max.every(a=>a>.025),kind+' torso joint not animated');
 }
 for(const kind of ['goblin','lich','lich2','orc']){
- const asset=await load(kind,'v3');
+ const asset=await load(kind,kind==='goblin'?'v4':'v3');
  const weapon=[...asset.bones.values()].find(b=>b.name.startsWith('Weapon'))!;
  assert.ok(weapon?.parent?.name.startsWith('Hand'),kind+' weapon not in hand');
  const bind=weapon.matrix.clone(),joint=asset.skin.skeleton.bones.indexOf(weapon);

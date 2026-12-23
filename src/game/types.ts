@@ -250,7 +250,7 @@ export type SkillKey = 'skill1' | 'skill2' | 'skill3' | 'skill4';
 export type SkillLevels = Record<SkillKey, number>;
 
 export interface SkillCooldownInfo {
-  id: SkillKey | 'dash';
+  id: SkillKey | 'jump';
   name: string;
   manaCost: number;
   cooldown: number;
@@ -280,7 +280,7 @@ export interface HeroClassConfig {
     skill2: { name: string; desc: string; mana: number; cooldown: number };
     skill3: { name: string; desc: string; mana: number; cooldown: number };
     skill4?: { name: string; desc: string; mana: number; cooldown: number };
-    dash: { name: string; desc: string; cooldown: number };
+    jump: { name: string; desc: string; cooldown: number };
   };
 }
 
@@ -314,7 +314,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
         mana: 24,
         cooldown: 20.0,
       },
-      dash: { name: 'Таранный Рывок', desc: 'Стремительный прорыв сквозь строй врагов.', cooldown: 2.2 },
+      jump: { name: 'Прыжок', desc: 'Прыжок на месте или в направлении движения. Краткая защита при отталкивании.', cooldown: 2.2 },
     },
   },
   rogue: {
@@ -336,7 +336,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
       skill2: { name: 'Завеса теней', desc: 'Враги теряют вас из виду на 4 с. Каждый новый ранг добавляет 0,5 с. Атака снимает скрытность.', mana: 27, cooldown: 13 },
       skill3: { name: 'Стрелы Бездны', desc: 'Веерный залп пронзающих теневых болтов.', mana: 30, cooldown: 6.5 },
       skill4: { name: 'Чёрная пантера', desc: 'Призывает быструю пантеру ближнего боя. Повторный призыв исцеляет её.', mana: 34, cooldown: 16 },
-      dash: { name: 'Шаг сквозь Тень', desc: 'Мгновенный уход от удара с неуязвимостью.', cooldown: 1.7 },
+      jump: { name: 'Прыжок', desc: 'Прыжок на месте или в направлении движения. Краткая защита при отталкивании.', cooldown: 1.7 },
     },
   },
   mage: {
@@ -362,7 +362,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
       },
       skill2: { name: 'Метеор Бездны', desc: 'Тяжёлый рунический удар с огромным маг. уроном.', mana: 38, cooldown: 7.0 },
       skill3: { name: 'Дух грозы', desc: 'Призывает духа, который бьёт врагов молниями издалека. Повторный призыв исцеляет его.', mana: 38, cooldown: 16 },
-      dash: { name: 'Фазовый Скачок', desc: 'Телепортация вперёд через искривление.', cooldown: 2.0 },
+      jump: { name: 'Прыжок', desc: 'Прыжок на месте или в направлении движения. Краткая защита при отталкивании.', cooldown: 2.0 },
     },
   },
   necromancer: {
@@ -383,7 +383,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
       skill1: { name: 'Жатва Жизни', desc: 'Поражает врагов вокруг. Дополнительно похищает 6% снятого здоровья.', mana: 32, cooldown: 4.5 },
       skill2: { name: 'Призыв Скелетов', desc: 'Поднимает призрачного скелета-стража (число и мощь растут с уровнем).', mana: 34, cooldown: 5.5 },
       skill3: { name: 'Поток Душ', desc: 'Пронзающие заряды с дополнительным вампиризмом 1%.', mana: 35, cooldown: 6.0 },
-      dash: { name: 'Сдвиг в Сумрак', desc: 'Призрачный рывок сквозь мир теней.', cooldown: 2.0 },
+      jump: { name: 'Прыжок', desc: 'Прыжок на месте или в направлении движения. Краткая защита при отталкивании.', cooldown: 2.0 },
     },
   },
 };

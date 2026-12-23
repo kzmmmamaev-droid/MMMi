@@ -159,7 +159,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 pt-3 border-t border-stone-800/80">
               <div className="text-xs text-stone-400 leading-relaxed">
                 Сенсорное управление: джойстик слева, навыки справа, свайп по миру — камера, два пальца — масштаб.
-                <br className="hidden sm:block" /> На ПК: WASD — движение, Пробел / ЛКМ — удар, 1–4 — навыки, E — взаимодействие, ПКМ + движение мыши — камера, колёсико — масштаб.
+                <br className="hidden sm:block" /> На ПК: WASD — движение, Пробел / ЛКМ — удар, Shift — прыжок, 1–4 — навыки, E — взаимодействие, ПКМ + движение мыши — камера, ПКМ + ЛКМ — бег вперёд, колёсико — масштаб.
               </div>
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
                 <button

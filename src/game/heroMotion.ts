@@ -1,4 +1,5 @@
 import {runSpring} from './runSpring';
+import {NO_JUMP,type JumpPose} from './heroJump';
 import {heroRunProfile} from './heroAvatar';
 import { Group, MathUtils, Object3D,Quaternion,Euler } from 'three';
 import type { ArticulatedActor } from './models';
@@ -66,6 +67,7 @@ export class HeroMotion {
     combo: number,
     skill: boolean,
     slashDirection:SlashDirection=1,
+    jump:JumpPose=NO_JUMP,
   ) {
     const a = this.actor,
       gait = this.gait;
@@ -76,14 +78,14 @@ export class HeroMotion {
     const speed = Math.min(13, distance / Math.max(0.001, dt));
     const pace = smoothstep(speed, 0, 6.2);
     this.run = damp(this.run, Math.min(1, speed / 2), 16, dt);
-    const run = this.run;
+    const run = this.run*(1-jump.weight);
     if (distance > 0.00001) {
       this.forward = damp(this.forward, (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / distance, 18, dt);
       this.side = damp(this.side, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / distance, 18, dt);
     }
     const profile=heroRunProfile(this.kind,speed);
     const stride = lerp(1.38, gait.stride, pace)*(1+.17*profile.fast)*(1+Math.min(.30,Math.max(0,speed/(rogue?7.5:6.4)-1)*.6));
-    this.phase = (this.phase + (speed * dt) / stride) % 1;
+    this.phase = (this.phase + (speed * dt*(1-jump.weight)) / stride) % 1;
     const cycle = TAU * (this.phase - 0.115);
     const swing = -Math.sin(cycle) * run;
     const breath = Math.sin(time * 2.7) * (1 - run);
@@ -130,9 +132,9 @@ export class HeroMotion {
       a.bodyGroup.position.y=lerp(a.bodyGroup.position.y,down-.64,run);
     }
     this.pelvisY=damp(this.pelvisY,a.bodyGroup.position.y+spring,38,dt);
-    a.bodyGroup.position.y=this.pelvisY;
+    a.bodyGroup.position.y=this.pelvisY-.10*jump.crouch-.025*jump.tuck;
     this.torso.rotation.set(
-      0.018 + gait.lean * run + 0.028 * run * Math.cos(2 * cycle) + 0.18 * weight - 0.105 * wind * pulse,
+      0.018 + .16*jump.crouch+.10*jump.tuck+gait.lean * run + 0.028 * run * Math.cos(2 * cycle) + 0.18 * weight - 0.105 * wind * pulse,
       -0.16 * swing + 0.53 * twist * pulse - 0.18 * strike * (offhand ? -1 : 1),
       -0.047 * Math.cos(cycle) * run - 0.092 * twist * pulse,
       'YXZ',
@@ -162,9 +164,9 @@ export class HeroMotion {
       const lift = Math.sin(Math.PI * flight) ** 2 * (1 + 0.36 * Math.sin(TAU * flight));
       const travel = run * reach * track;
       const brace = (1 - run) * (0.085 * weight + 0.048 * wind * pulse);
-      const z = travel * this.forward - sign * brace - a.bodyGroup.position.z;
+      const z = travel * this.forward - sign * brace - a.bodyGroup.position.z + (i===1?.11:-.07)*jump.tuck;
       const side = travel * this.side + sign * brace * 0.5 - a.bodyGroup.position.x;
-      let down = 0.64 + a.bodyGroup.position.y - lift * run * lerp(0.07, gait.lift, pace) - spring;
+      let down = 0.64 + a.bodyGroup.position.y - lift * run * lerp(0.07, gait.lift, pace) - spring - (i===1?.19:.14)*jump.tuck;
       // Solve hip and knee against a fixed ankle target (thigh .34, shin .30).
       const u=phase<support?phase/support:flight;
       const desired=phase<support?18:
@@ -186,9 +188,10 @@ export class HeroMotion {
       const shield = !!a.shieldPivot?.visible && i === 0;
       const focus = this.kind === 'necromancer' && i === 0;
       const pump = gait.swing * (1+.22*fast) * (shield ? 0.54 : ranged && i === 1 ? 0.68 : 1);
-      let shoulder = 0.06 + pump * drive + 0.25 * run + 0.024 * breath;
+      let shoulder = 0.06 + pump * drive + 0.25 * run + 0.024 * breath+.22*jump.crouch-.42*jump.tuck;
       if (ranged) shoulder -= this.channel * (i === 1 ? 0.49 : 0.27);
       let elbow = -(shield ? 0.61 : focus ? 0.68 : 0.29) - run * (gait.flex - 0.29) + 0.15 * drive;
+      elbow-=.30*jump.crouch+.48*jump.tuck;
       let turn = sign * 0.12;
       if (active) {
         shoulder += 0.48 * wind * pulse - (ranged ? 0.76 : 1.22) * strike - 0.28 * follow;

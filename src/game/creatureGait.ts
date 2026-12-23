@@ -1,7 +1,7 @@
 import {MathUtils as M} from 'three';
 /** The cycle uses distance actually covered after world collision, NOT desired
  * speed or a boolean isMoving. Short slow steps use a distinct clip. */
-export function creatureGait(speed:number,scale=1,skeleton=false,heavy=false){
+export function creatureGait(speed:number,scale=1,skeleton=false,heavy=false,goblin=false){
   scale=Math.max(.35,scale);
   const relative=Math.max(0,speed)/scale;
   const travel=M.clamp(relative/2.5,0,1);
@@ -15,7 +15,7 @@ export function creatureGait(speed:number,scale=1,skeleton=false,heavy=false){
   // The measured full heavy foot arc allows about 1.8m per cycle at
   // unit model scale. Do not stretch the timing past the planted arc,
   // otherwise the heavy mob slides even though its legs move slowly.
-  const distance=scale*(heavy?Math.max(.10,1.80*active*M.lerp(.34,1,full),relative/2.1):Math.max(.10,step,relative/2.6));
+  const distance=scale*(heavy?Math.max(.10,1.80*active*M.lerp(.34,1,full),relative/2.1):goblin?Math.max(.10,1.12*active*M.lerp(.34,1,full),relative/2.6):Math.max(.10,step,relative/2.6));
   return {travel,active,full,distance};
 }
 export function normalizedCreatureStride(travel:number){

@@ -11,6 +11,7 @@ import {companionLeash,findCompanionLanding,shouldReturnToHero,companionFollowBa
 import {creatureGait,normalizedCreatureStride} from './creatureGait';
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
+import {advanceJump,jumpPose} from './heroJump';
 import {camp,forestRadius,trails,cellar,cellarExit,cellarRoute,residents,hunt,expeditionReward,offers,type Offer,type Resident} from './camp';
 import {createForest,makeStairs} from './forest';
 import {forestDanger,forestEncounters,forestSheltered,forestSpawnAllowed} from './forestEncounters';
@@ -468,9 +469,7 @@ export class DungeonEngine {
   private slashDirection:SlashDirection=1;
   private attackSwingTimer = 0;
   private attackCooldown = 0;
-  private dashTimer = 0;
-  private dashDirX = 0;
-  private dashDirZ = -1;
+  private jumpTime = -1;
   private invulnTimer = 0;
   private hitFlashTimer = 0;
 
@@ -514,7 +513,7 @@ export class DungeonEngine {
     skill2: 0,
     skill3: 0,
     skill4: 0,
-    dash: 0,
+    jump: 0,
   };
   private passives:Record<PassiveKey,number>={offense:0,defense:0};
   private stealth=0;
@@ -922,7 +921,7 @@ export class DungeonEngine {
   private loadFloor(floorNum: number, returning = false): void {
     const visit=floorNum?this.floorVisits.get(this.visitKey(floorNum)):undefined;
     this.entryPos=null;
-    this.dashTimer = 0;
+    this.jumpTime = -1;
     this.attackSwingTimer = 0;
     this.strikePending = false;
     this.attackCooldown = 0;
@@ -2311,6 +2310,7 @@ export class DungeonEngine {
     );
     this.playerX = sx;
     this.playerZ = sz;
+    this.jumpTime=-1;
     this.heroActor.root.position.set(this.playerX, this.getGroundY(this.playerX, this.playerZ), this.playerZ);
     for (let i = 0; i < this.allies.length; i++) {
       const a = this.allies[i];
@@ -2322,6 +2322,7 @@ export class DungeonEngine {
   }
 
   private regroundActiveEntities(repositionToBounds: boolean): void {
+    this.jumpTime=-1;
     const half = this.getArenaHalf();
     if (repositionToBounds) {
       const pBox = { x: this.playerX, z: this.playerZ, radius: 0.72 };
@@ -2420,7 +2421,7 @@ export class DungeonEngine {
   }
 
   public triggerAttack(): void {
-    if (this.isDead || this.isPaused || this.attackCooldown > 0 || this.attackSwingTimer>0 || this.dashTimer>0) return;
+    if (this.isDead || this.isPaused || this.attackCooldown > 0 || this.attackSwingTimer>0 || this.jumpTime>=0) return;
 
     const cls = HERO_CLASSES[this.heroClass];
     if(this.stealth)this.setStealth(0);
@@ -2646,7 +2647,7 @@ export class DungeonEngine {
   }
 
   public triggerSkill(slot: SkillKey): void {
-    if (this.isDead || this.isPaused || this.dashTimer>0 || (this.skillSwing&&this.attackSwingTimer>0)) return;
+    if (this.isDead || this.isPaused || this.jumpTime>=0 || (this.skillSwing&&this.attackSwingTimer>0)) return;
     if (this.cooldowns[slot] > 0) return;
 
     const cls = HERO_CLASSES[this.heroClass];
@@ -2831,27 +2832,13 @@ export class DungeonEngine {
     this.pushHudSnapshot();
   }
 
-  public triggerDash(): void {
-    if (this.isDead || this.isPaused || this.cooldowns.dash > 0 || this.attackSwingTimer>0 || this.strikePending) return;
-    const cls = HERO_CLASSES[this.heroClass];
-    this.cooldowns.dash = cls.skills.dash.cooldown;
-    this.dashTimer = 0.2;
-    this.invulnTimer = 0.34;
-
-    if (Math.hypot(this.moveInputX, this.moveInputY) > 0.15) {
-      const len = Math.hypot(this.moveInputX, this.moveInputY);
-      const dir = this.movementInWorld(this.moveInputX / len, this.moveInputY / len);
-      this.dashDirX = dir.x;
-      this.dashDirZ = dir.z;
-      this.playerYaw = Math.atan2(this.dashDirX, this.dashDirZ);
-    } else {
-      this.dashDirX = Math.sin(this.playerYaw);
-      this.dashDirZ = Math.cos(this.playerYaw);
-    }
-
-    soundEngine.playSpell('dash');
-    const py = this.getGroundY(this.playerX, this.playerZ);
-    this.spawnParticles(this.playerX, py + 0.8, this.playerZ, 0x94a3b8, 12, 4);
+  public triggerJump(): void {
+    if(this.isDead||this.isPaused||this.jumpTime>=0||this.cooldowns.jump>0||this.attackSwingTimer>0||this.strikePending)return;
+    this.cooldowns.jump=HERO_CLASSES[this.heroClass].skills.jump.cooldown;
+    this.jumpTime=0;
+    // Keep the former dodge's short protection and cooldown for balance.
+    this.invulnTimer=.34;
+    soundEngine.playSpell('jump');
     this.pushHudSnapshot();
   }
 
@@ -3268,7 +3255,7 @@ export class DungeonEngine {
     this.inventory = [];
     this.hp = this.getMaxHp();
     this.mana = this.getMaxMana();
-    this.cooldowns = { skill1: 0, skill2: 0, skill3: 0, skill4: 0, dash: 0 };
+    this.cooldowns = { skill1: 0, skill2: 0, skill3: 0, skill4: 0, jump: 0 };
     this.warriorShieldTimer = 0;
     if (this.warriorShieldGroup) {
       this.warriorShieldGroup.visible = false;
@@ -3994,7 +3981,7 @@ export class DungeonEngine {
     this.cooldowns.skill2 = Math.max(0, this.cooldowns.skill2 - dt);
     this.cooldowns.skill3 = Math.max(0, this.cooldowns.skill3 - dt);
     this.cooldowns.skill4 = Math.max(0, this.cooldowns.skill4 - dt);
-    this.cooldowns.dash = Math.max(0, this.cooldowns.dash - dt);
+    this.cooldowns.jump = Math.max(0, this.cooldowns.jump - dt);
     if(this.stealth)this.setStealth(Math.max(0,this.stealth-dt));
     this.warriorShieldTimer = Math.max(0, this.warriorShieldTimer - dt);
     this.invulnTimer = Math.max(0, this.invulnTimer - dt);
@@ -4060,7 +4047,7 @@ export class DungeonEngine {
       units[i].occlusionDistance = Infinity;
     }
 
-    const playerY = this.getGroundY(this.playerX, this.playerZ);
+    const playerY = this.getGroundY(this.playerX, this.playerZ)+jumpPose(this.jumpTime).height;
     _occDir.set(this.playerX, playerY + 1.05 * HERO_MODEL_SCALE, this.playerZ).sub(this.camera.position);
     const camDist = _occDir.length();
     let mergedCutTriggered = false;
@@ -4158,13 +4145,12 @@ export class DungeonEngine {
   private updateHeroMovement(dt: number, elapsed: number): void {
     const oldX=this.playerX,oldZ=this.playerZ;
 
-    if (this.dashTimer > 0) {
-      this.dashTimer -= dt;
-      const dashSpeed = 20.5;
-      this.playerX += this.dashDirX * dashSpeed * dt;
-      this.playerZ += this.dashDirZ * dashSpeed * dt;
-
-    } else if(this.attackSwingTimer<=0&&!this.strikePending) {
+    const previousJump=jumpPose(this.jumpTime);
+    this.jumpTime=advanceJump(this.jumpTime,dt);
+    const jump=jumpPose(this.jumpTime);
+    // Air movement follows the ordinary camera-relative input and speed;
+    // no horizontal boost, teleport or ability to tunnel through walls.
+    if(this.attackSwingTimer<=0&&!this.strikePending) {
       const mag = Math.hypot(this.moveInputX, this.moveInputY);
       if (mag > 0.08) {
         const {x:nx,z:nz} = this.movementInWorld(this.moveInputX / Math.max(1, mag), this.moveInputY / Math.max(1, mag));
@@ -4189,13 +4175,14 @@ export class DungeonEngine {
     this.playerZ = pBox.z;
     const playerY = this.getGroundY(this.playerX, this.playerZ);
 
-    this.heroActor.root.position.set(this.playerX, playerY, this.playerZ);
+    this.heroActor.root.position.set(this.playerX, playerY+jump.height, this.playerZ);
     this.heroActor.root.rotation.y = this.playerYaw;
+    if(previousJump.airborne&&!jump.airborne)this.spawnParticles(this.playerX,playerY+.05,this.playerZ,0x928779,5,1.2);
 
     this.attackSwingTimer=Math.max(0,this.attackSwingTimer-dt);
     const progress=1-this.attackSwingTimer/this.swingDuration;
-    if(this.heroAvatar?.ready)this.heroAvatar.update(dt,elapsed,this.playerX-oldX,this.playerZ-oldZ,this.playerYaw,progress,this.attackCombo,this.skillSwing,THREE.MathUtils.clamp(this.hitFlashTimer/.16,0,1),this.dashTimer>0,false,this.slashDirection);
-    else this.motion.update(dt,elapsed,this.playerX-oldX,this.playerZ-oldZ,this.playerYaw,progress,this.attackCombo,this.skillSwing,this.slashDirection);
+    if(this.heroAvatar?.ready)this.heroAvatar.update(dt,elapsed,this.playerX-oldX,this.playerZ-oldZ,this.playerYaw,progress,this.attackCombo,this.skillSwing,THREE.MathUtils.clamp(this.hitFlashTimer/.16,0,1),jump,false,this.slashDirection);
+    else this.motion.update(dt,elapsed,this.playerX-oldX,this.playerZ-oldZ,this.playerYaw,progress,this.attackCombo,this.skillSwing,this.slashDirection,jump);
     if(this.strikePending && progress>=.43)this.resolveBasicStrike();
 
     this.playerLight.position.set(this.playerX, playerY + 3.4, this.playerZ);
@@ -4803,7 +4790,7 @@ export class DungeonEngine {
         this.wander(e,dt,slowMoveMul);
       const moved=Math.hypot(e.x-motionX,e.z-motionZ);
       const species=importedMonsterSpecies(e.kind,e.bossArchetype);
-      const gait=creatureGait(moved/Math.max(.001,dt),e.baseScale*e.actor.root.scale.x,false,species==='golem'||species==='demon');
+      const gait=creatureGait(moved/Math.max(.001,dt),e.baseScale*e.actor.root.scale.x,false,species==='golem'||species==='demon',species==='goblin');
       e.moveBlend=THREE.MathUtils.damp(e.moveBlend,gait.travel,14,dt);
       e.walkPhase+=moved/gait.distance*Math.PI*2;
       const windup=e.isWindingUp?1-Math.max(0,e.windupTimer)/Math.max(.05,e.windupDuration):0;
@@ -4835,6 +4822,8 @@ export class DungeonEngine {
 
     if (this.hp <= 0) {
       this.setStealth(0);
+      this.jumpTime=-1;
+      this.heroActor.root.position.y=this.getGroundY(this.playerX,this.playerZ);
       this.isDead = true;
       this.pushHudSnapshot();
     }
@@ -5112,7 +5101,7 @@ export class DungeonEngine {
       this.camera.updateProjectionMatrix();
     }
 
-    const playerY = this.getGroundY(this.playerX, this.playerZ);
+    const playerY = this.getGroundY(this.playerX, this.playerZ)+jumpPose(this.jumpTime).height*.18;
     this.cameraOrbit = dt>=.9 ? this.cameraAzimuth : THREE.MathUtils.damp(this.cameraOrbit,this.cameraAzimuth,17,dt);
     const sin=Math.sin(this.cameraOrbit), cos=Math.cos(this.cameraOrbit);
     this.cameraZoomVisual=dt>=.9?this.cameraZoom:THREE.MathUtils.damp(this.cameraZoomVisual,this.cameraZoom,7.5,dt);
@@ -5345,15 +5334,15 @@ export class DungeonEngine {
             ]
           : []),
         {
-          id: 'dash',
-          name: cls.skills.dash.name,
+          id: 'jump',
+          name: cls.skills.jump.name,
           manaCost: 0,
-          cooldown: cls.skills.dash.cooldown,
-          remaining: this.cooldowns.dash,
+          cooldown: cls.skills.jump.cooldown,
+          remaining: this.cooldowns.jump,
           keyHint: 'Shift',
           level: 1,
           maxLevel: 1,
-          desc: cls.skills.dash.desc,
+          desc: cls.skills.jump.desc,
         },
       ],
       shieldBuffRemaining: this.warriorShieldTimer,

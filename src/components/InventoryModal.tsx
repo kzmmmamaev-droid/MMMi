@@ -528,7 +528,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
               </div>
               <div className="flex flex-col gap-2">
                 {hud.cooldowns
-                  .filter((cd): cd is typeof cd & { id: SkillKey } => cd.id !== 'dash')
+                  .filter((cd): cd is typeof cd & { id: SkillKey } => cd.id !== 'jump')
                   .map((cd) => {
                     const canUpgrade = hud.skillPoints > 0 && cd.level < cd.maxLevel;
                     return (
