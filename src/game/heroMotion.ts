@@ -1,4 +1,5 @@
 import {runSpring} from './runSpring';
+import {heroRunProfile} from './heroAvatar';
 import { Group, MathUtils, Object3D,Quaternion,Euler } from 'three';
 import type { ArticulatedActor } from './models';
 import type { HeroClassId } from './types';
@@ -72,7 +73,7 @@ export class HeroMotion {
       warrior = this.kind === 'warrior';
     const ranged = !rogue && !warrior;
     const distance = Math.hypot(dx, dz);
-    const speed = Math.min(9, distance / Math.max(0.001, dt));
+    const speed = Math.min(13, distance / Math.max(0.001, dt));
     const pace = smoothstep(speed, 0, 6.2);
     this.run = damp(this.run, Math.min(1, speed / 2), 16, dt);
     const run = this.run;
@@ -80,7 +81,8 @@ export class HeroMotion {
       this.forward = damp(this.forward, (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / distance, 18, dt);
       this.side = damp(this.side, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / distance, 18, dt);
     }
-    const stride = lerp(1.38, gait.stride, pace);
+    const profile=heroRunProfile(this.kind,speed);
+    const stride = lerp(1.38, gait.stride, pace)*(1+.17*profile.fast)*(1+Math.min(.30,Math.max(0,speed/(rogue?7.5:6.4)-1)*.6));
     this.phase = (this.phase + (speed * dt) / stride) % 1;
     const cycle = TAU * (this.phase - 0.115);
     const swing = -Math.sin(cycle) * run;
@@ -102,13 +104,13 @@ export class HeroMotion {
     this.thrust = damp(this.thrust, strike * pulse, 26, dt);
     const weight = this.thrust;
     const dip = (1 + Math.cos(cycle * 2)) * 0.5;
-    const compression = run * (0.016 + 0.056 * dip) + 0.044 * weight + 0.026 * wind * pulse;
+    const compression = run * (0.016 + 0.036 * dip) + 0.044 * weight + 0.026 * wind * pulse;
     a.bodyGroup.position.set(
       0.03 * Math.cos(cycle) * run + 0.035 * twist,
       -0.009 - compression + 0.005 * breath,
       0.092 * weight - 0.033 * wind * pulse,
     );
-    const support=lerp(.38,.34,pace),reach=Math.min(.325,stride*support*.5);
+    const support=profile.stance,reach=Math.min(lerp(.325,.405,profile.fast),stride*support*.5);
     const fast=smoothstep(speed,3.8,rogue?7.5:6.4);
     const spring=runSpring(this.phase,support,pace,fast)*run*(1-.65*hit);
     // Keep the planted ankle at its nominal ground-relative height as the
@@ -183,7 +185,7 @@ export class HeroMotion {
       const active = offhand ? i === 0 : i === 1;
       const shield = !!a.shieldPivot?.visible && i === 0;
       const focus = this.kind === 'necromancer' && i === 0;
-      const pump = gait.swing * (1+.14*fast) * (shield ? 0.54 : ranged && i === 1 ? 0.68 : 1);
+      const pump = gait.swing * (1+.22*fast) * (shield ? 0.54 : ranged && i === 1 ? 0.68 : 1);
       let shoulder = 0.06 + pump * drive + 0.25 * run + 0.024 * breath;
       if (ranged) shoulder -= this.channel * (i === 1 ? 0.49 : 0.27);
       let elbow = -(shield ? 0.61 : focus ? 0.68 : 0.29) - run * (gait.flex - 0.29) + 0.15 * drive;

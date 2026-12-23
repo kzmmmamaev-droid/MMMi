@@ -7,7 +7,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {HeroAvatarPose,heroScaleForModel} from '../src/game/heroAvatar';
+import {HeroAvatarPose,heroScaleForModel,heroRunProfile} from '../src/game/heroAvatar';
 import {fittedHandAxis} from '../src/game/handPose';
 import {HERO_HEIGHT,type HeroClassId} from '../src/game/types';
 import {nextSlashDirection,swordArc,type SlashDirection} from '../src/game/heroCombatPose';
@@ -103,13 +103,13 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
   const vertex=new T.Vector3(),vertexCount=skin.geometry.getAttribute('position').count;
   let fullSpeedSpread=0;
   const handAxes=['L','R'].map((side,i)=>fittedHandAxis(scene,pose.bone('Hand'+side),new T.Vector3(i===0?-1:1,0,0),.55));
-  const stanceAtFull=kind==='rogue'?.34:.35;
+
   for(const rate of [speed,speed*.5]){
     const leg:number[]=[],arm:number[]=[],foot:number[]=[];
     const kneeBins=Array.from({length:10},()=>[] as number[]);
     const deformation:number[]=[];
     let clear=0,opposite=0,maxArmSpeed=0,maxFootSpread=0,minGround=Infinity,maxLaneWidth=0,minLaneWidth=Infinity,minPushOff=Infinity,maxWristError=0,minThumbDot=1;
-    let lastArm:T.Quaternion|undefined,lastHip:number|undefined,maxHipStep=0;
+    let lastArm:T.Quaternion|undefined,lastHip:number|undefined,maxHipStep=0,lastPhase:number|undefined,cycles=0;
     let minLean=Infinity,maxLean=-Infinity,hipMin=Infinity,hipMax=-Infinity,ankleMin=Infinity,ankleMax=-Infinity;
     const pos=(n:string)=>pose.bone(n).getWorldPosition(new T.Vector3()).z/heroScale;
     for(let i=0;i<480;i++){
@@ -137,6 +137,7 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
       // Sample actual joint angles over one stride, not just the input targets.
       kneeBins[Math.floor((pose as unknown as {phase:number}).phase*10)].push(flexion);
       const phase=(pose as unknown as {phase:number}).phase;
+      if(lastPhase!==undefined)cycles+=T.MathUtils.euclideanModulo(phase-lastPhase,1);lastPhase=phase;
       const neck=pose.bone('Neck').getWorldPosition(new T.Vector3()),pelvis=pose.bone('Hips').getWorldPosition(new T.Vector3());
       const axis=neck.sub(pelvis);
       const lean=T.MathUtils.radToDeg(Math.atan2(axis.z,axis.y));
@@ -147,7 +148,7 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
       const footAxis=new T.Vector3(0,0,1).applyQuaternion(pose.bone('FootL').getWorldQuaternion(new T.Quaternion()));
       const footPitch=T.MathUtils.radToDeg(Math.atan2(-footAxis.y,footAxis.z));
       ankleMin=Math.min(ankleMin,footPitch);ankleMax=Math.max(ankleMax,footPitch);
-      const stance=rate===speed?stanceAtFull:T.MathUtils.lerp(.38,stanceAtFull,T.MathUtils.smoothstep(rate,0,6.4));
+      const stance=heroRunProfile(kind,rate).stance;
       if(phase>stance-.04&&phase<stance)minPushOff=Math.min(minPushOff,flexion);
       const left=pose.bone('FootL').getWorldPosition(new T.Vector3()),right=pose.bone('FootR').getWorldPosition(new T.Vector3());
       const laneWidth=(right.x-left.x)/heroScale;
@@ -200,10 +201,38 @@ for(const [kind,speed] of Object.entries({warrior:6.4,rogue:7.5,mage:6.6,necroma
     assert.ok(maxHipStep<.030,kind+' discontinuous pelvis motion: '+maxHipStep);
     assert.ok(maxArmSpeed<10,kind+' abrupt shoulder rotation: '+maxArmSpeed);
     assert.ok(minGround>-.035,kind+' model penetrates terrain: '+minGround);
-    if(rate===speed)fullSpeedSpread=maxFootSpread;
+    if(rate===speed){
+      fullSpeedSpread=maxFootSpread;
+      const stepsPerSecond=2*cycles/(359/120);
+      assert.ok(stepsPerSecond<4.8,kind+' fast run cadence too high '+stepsPerSecond);
+      assert.ok(maxFootSpread>1.0,kind+' fast stride too narrow '+maxFootSpread);
+      console.log(kind,'steps/s',stepsPerSecond.toFixed(2));
+    }
     else assert.ok(fullSpeedSpread>maxFootSpread*1.15,kind+' running stride not longer than slow stride');
     console.log(kind,rate.toFixed(2),'knee/hand',score.toFixed(3),'foot/hand',footScore.toFixed(3),'opposite lead',opposite+'/'+clear,'max foot spread',maxFootSpread.toFixed(3),'arm range',(Math.max(...arm)-Math.min(...arm)).toFixed(3),'peak arm speed',maxArmSpeed.toFixed(2),'min ground',minGround.toFixed(3),'max hip jump',maxHipStep.toFixed(4));
   }
+  // Gear bonuses can push speed well above the initial class maximum.
+  // The added speed should mostly become longer strides, not frantic steps.
+  const boosted=speed*1.40;
+  let previousPhase:number|undefined,boostCycles=0,boostSpread=0,boostGround=Infinity,boostKneeMin=180,boostKneeMax=0;
+  for(let i=0;i<360;i++){
+    pose.update(1/120,i/120,0,boosted/120,0,1,1,false);
+    if(i<120)continue;
+    const phase=(pose as unknown as {phase:number}).phase;
+    if(previousPhase!==undefined)boostCycles+=T.MathUtils.euclideanModulo(phase-previousPhase,1);previousPhase=phase;
+    const left=pose.bone('FootL').getWorldPosition(new T.Vector3()),right=pose.bone('FootR').getWorldPosition(new T.Vector3());
+    boostSpread=Math.max(boostSpread,Math.abs(left.z-right.z)/heroScale);
+    for(const side of ['L','R']){
+      const hip=pose.bone('Thigh'+side).getWorldPosition(new T.Vector3()),knee=pose.bone('Shin'+side).getWorldPosition(new T.Vector3()),ankle=pose.bone('Foot'+side).getWorldPosition(new T.Vector3());
+      const flexion=180-T.MathUtils.radToDeg(hip.sub(knee).angleTo(ankle.sub(knee)));
+      boostKneeMin=Math.min(boostKneeMin,flexion);boostKneeMax=Math.max(boostKneeMax,flexion);
+    }
+    if(i%8===0){skin.skeleton.update();for(let n=0;n<vertexCount;n+=9){skin.getVertexPosition(n,vertex);boostGround=Math.min(boostGround,skin.localToWorld(vertex).y/heroScale);}}
+  }
+  const boostSteps=2*boostCycles/(239/120);
+  assert.ok(boostSteps<5.2&&boostSpread>fullSpeedSpread*.95,kind+' boosted gait too short or too fast '+[boostSteps,boostSpread]);
+  assert.ok(boostKneeMin>15&&boostKneeMax<111&&boostGround>-.035,kind+' boosted gait unstable '+[boostKneeMin,boostKneeMax,boostGround]);
+  console.log(kind,'boosted speed',boosted.toFixed(2),'steps/s',boostSteps.toFixed(2),'spread',boostSpread.toFixed(3),'ground',boostGround.toFixed(3));
   for(let i=0;i<120;i++){
     const yaw=i*.031,dt=.05;root.rotation.y=yaw;root.updateMatrixWorld(true);
     pose.update(dt,i*dt,Math.sin(yaw)*speed*dt,Math.cos(yaw)*speed*dt,yaw,1,1,false);

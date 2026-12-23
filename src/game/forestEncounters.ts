@@ -82,5 +82,18 @@ export function forestEncounters():EnemySpawnSpec[] {
       }
     }
   }
-  return [...specs,...extras];
+  const all=[...specs,...extras];
+  // Put a few of the uploaded creatures on the early exploration routes.
+  // Reuse existing encounter slots (no extra crowding or sanctuary spawns).
+  // The deep-forest pools still generate the full-strength variants.
+  const replaceNearest=(kind:EnemyKind,x:number,z:number,eligible:(m:EnemySpawnSpec)=>boolean)=>{
+    const candidate=all.filter(m=>eligible(m)&&forestSpawnAllowed(m.x,m.z,2.4))
+      .sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z))[0];
+    if(candidate){candidate.kind=kind;candidate.elite=false;}
+  };
+  replaceNearest('bear',-5,-31,m=>m.kind==='wolf'&&forestDanger(m.x,m.z)<.22&&Math.hypot(m.x-camp.x,m.z-camp.z)>29);
+  replaceNearest('bear',14,39,m=>m.kind==='wolf'&&forestDanger(m.x,m.z)<.22&&Math.hypot(m.x-camp.x,m.z-camp.z)>29);
+  replaceNearest('golem',-68,-4,m=>m.kind==='mushroom'&&forestDanger(m.x,m.z)>.28);
+  replaceNearest('demon',-83,-33,m=>m.kind==='mushroom'&&forestDanger(m.x,m.z)>.40);
+  return all;
 }

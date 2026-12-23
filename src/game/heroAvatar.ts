@@ -34,11 +34,23 @@ const swingKnee=[[0,21],[.16,60],[.38,99],[.53,95],[.72,65],[.90,29],[1,24]] as 
 const recoveryPitch=[[0,.63],[.18,.76],[.43,.30],[.66,-.02],[.87,-.20],[1,-.16]] as const;
 const stancePitch=[[0,-.16],[.24,-.02],[.48,.02],[.76,.25],[1,.63]] as const;
 const runStyles={
-  warrior:{stride:2.46,stance:.35,lean:.24,arm:.38,elbow:1.03,fastStride:.13},
-  rogue:{stride:2.63,stance:.34,lean:.28,arm:.36,elbow:1.09,fastStride:.16},
-  mage:{stride:2.39,stance:.35,lean:.23,arm:.36,elbow:1.02,fastStride:.12},
-  necromancer:{stride:2.42,stance:.35,lean:.24,arm:.37,elbow:1.04,fastStride:.13},
+  warrior:{stride:2.46,stance:.35,lean:.24,arm:.38,elbow:1.03,fastStride:.40},
+  rogue:{stride:2.63,stance:.34,lean:.28,arm:.36,elbow:1.09,fastStride:.42},
+  mage:{stride:2.39,stance:.35,lean:.23,arm:.36,elbow:1.02,fastStride:.40},
+  necromancer:{stride:2.42,stance:.35,lean:.24,arm:.37,elbow:1.04,fastStride:.40},
 };
+
+// The cycle covers a full left + right stride. At higher gear-boosted speeds,
+// extend the stride and shorten ground contact before increasing cadence.
+export function heroRunProfile(kind:HeroClassId,speed:number){
+  const style=runStyles[kind],normal=kind==='rogue'?7.5:kind==='mage'?6.6:kind==='necromancer'?6.5:6.4;
+  const pace=M.smoothstep(speed,0,6.4);
+  const fast=M.smoothstep(speed,3.8,normal);
+  const over=Math.max(0,speed/normal-1);
+  const stride=M.lerp(1.05,style.stride,pace)*(1+style.fastStride*fast)*(1+Math.min(.36,over*.72));
+  const stance=M.lerp(.38,style.stance,pace)-.040*fast-Math.min(.045,over*.10);
+  return {pace,fast,stride,stance,reachRatio:M.lerp(.43,kind==='rogue'?.72:.69,fast)};
+}
 
 // All characters use the original authored mesh/material, with independent
 // skin weights and a shared 17-joint naming convention.
@@ -89,13 +101,10 @@ export class HeroAvatarPose {
     const speed=Math.hypot(dx,dz)/Math.max(dt,.001);
     const style=runStyles[this.kind];
     const scale=this.model.getWorldScale(v()).y;
-    this.visualSpeed=M.damp(this.visualSpeed,Math.min(speed,10),14,dt);
-    const pace=M.smoothstep(this.visualSpeed,0,6.4);
-    // Slow movement retains the current step. Increase stride, not cadence, at running speed.
-    const fast=M.smoothstep(this.visualSpeed,3.8,rogue?7.5:6.4);
+    this.visualSpeed=M.damp(this.visualSpeed,Math.min(speed,dash?10:13),14,dt);
+    const {pace,fast,stride,stance,reachRatio}=heroRunProfile(this.kind,this.visualSpeed);
     this.move=M.damp(this.move,dead?0:Math.min(1,speed/1.35),18,dt);
     const w=this.move;
-    const stride=M.lerp(1.05,style.stride,pace)*(1+style.fastStride*fast);
     this.phase=M.euclideanModulo(this.phase+this.visualSpeed*dt/(stride*scale),1);
     if(speed>.05){const dist=Math.hypot(dx,dz);this.forward=M.damp(this.forward,(dx*Math.sin(yaw)+dz*Math.cos(yaw))/dist,18,dt);this.side=M.damp(this.side,(dx*Math.cos(yaw)-dz*Math.sin(yaw))/dist,18,dt);}
     const cycle=this.phase*Math.PI*2;
@@ -110,18 +119,17 @@ export class HeroAvatarPose {
     this.model.rotation.x=0;this.model.position.y=0;
     // Two flight arcs per stride: body compresses under the support leg,
     // rises at push-off and falls before the next landing.
-    const stance=M.lerp(.38,style.stance,pace);
     const stepPhase=M.euclideanModulo(this.phase*2,1);
     const spring=runSpring(this.phase,stance,pace,fast)*w*(1-.65*contact)*(dash?.35:1);
     const hips=this.bone('Hips');
     // Baseline flight arc; the planted-leg constraint below refines the pelvis height.
     const landingWeight=(.5+.5*Math.cos(Math.PI*2*(stepPhase-.08)))**2;
-    const landingDrop=fast*w*.030*landingWeight;
-    const bounce=-.027-.030*Math.cos(Math.PI*2*(stepPhase-.18));
+    const landingDrop=fast*w*.016*landingWeight;
+    const bounce=-.024-.022*Math.cos(Math.PI*2*(stepPhase-.18));
     hips.position.y+=M.lerp(-.025,bounce,w)-landingDrop-.043*contact-(dash?.045:0)-.025*hurt;
     // Shift the pelvis towards the loaded leg, with a small opposing ribcage
     // tilt and axial rotation. In particular, do not jump at phase wrap.
-    hips.position.x-=.010*support;
+    hips.position.x-=.008*support;
     this.rotate('Hips',.055*w,.042*counter,-.018*support);
     this.rotate('Spine',style.lean*.58*w+.018*breath+.10*contact-.06*prep-.10*hurt,-.045*counter-.10*sweep,.012*support);
     this.rotate('Chest',style.lean*.42*w+.13*contact-.07*prep,-.09*counter+(caster?.23:.65)*sweep-.11*contact,.018*support-.07*sweep);
@@ -143,7 +151,7 @@ export class HeroAvatarPose {
       const u=swing?(phase-stance)/(1-stance):phase/stance;
       // Stance is shorter than half the cycle so there is no double support.
       // During contact the foot travels backwards at the same rate as the body.
-      const reach=Math.min((a+b)/scale*M.lerp(.43,rogue?.57:.53,fast),stride*stance*.5);
+      const reach=Math.min((a+b)/scale*reachRatio,stride*stance*.5);
       // Match the swing tangent to the planted-foot velocity at both ends.
       const tangent=-2*(1-stance)/stance;
       const track=w*reach*(swing?curve(recoveryZ,u,tangent,tangent):1-2*u);
@@ -180,7 +188,7 @@ export class HeroAvatarPose {
     }
     const desiredHipY=hips.position.y+(hipCorrection/Math.max(1,supportWeight)+spring)/scale;
     // The pelvis has inertia; smooth the lift immediately after push-off.
-    this.smoothHipY=M.damp(this.smoothHipY??desiredHipY,desiredHipY,72,dt);
+    this.smoothHipY=M.damp(this.smoothHipY??desiredHipY,desiredHipY,M.lerp(72,26,fast),dt);
     hips.position.y=this.smoothHipY;
     this.model.updateWorldMatrix(true,true);
     for(const {sign,thigh,shin,foot,a,b,swing,restAnkle,pitch,length} of goals){
@@ -241,7 +249,7 @@ export class HeroAvatarPose {
       // the leading thigh, and the elbow bends around its anatomical axis.
       const attackArm=rogue&&combo===0?i===0:i===1;
       const armDrive=-sign*legLead;
-      const pump=armDrive*style.arm*(1+.14*fast);
+      const pump=armDrive*style.arm*(1+.22*fast);
       let armPitch=M.lerp(.06,-.12,w)+pump,spread=M.lerp(1.38,1.30,w),flex=M.lerp(.22,style.elbow,w)-.075*armDrive;
       let twist=0;
       if(caster){

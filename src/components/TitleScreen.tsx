@@ -47,6 +47,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <p className="mt-3 text-sm sm:text-base text-stone-400 leading-relaxed">
             Возьмите задание у следопыта и соберитесь в путь. Зелёная тропа для новичков, янтарная для опытных, лиловая для самых смелых.
           </p>
+          <a href="?monsters=1" className="inline-block mt-3 text-sm text-amber-400 underline underline-offset-4 hover:text-amber-200">Посмотреть новые модели монстров</a>
         </header>
 
         {unavailable && <div role="alert" className="fixed top-3 left-3 right-3 z-50 p-4 bg-stone-950 border border-amber-500 rounded-xl text-amber-100 text-center">

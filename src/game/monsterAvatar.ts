@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader,type GLTF} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
+import {gunzipSync} from 'three/addons/libs/fflate.module.js';
 import type {ArticulatedActor,BossArchetypeId,EnemyKind} from './models';
 
 type Species='bear'|'golem'|'demon';
@@ -13,19 +14,30 @@ export function importedMonsterSpecies(kind:EnemyKind,boss?:BossArchetypeId):Spe
 }
 function loadMonster(kind:Species):Promise<GLTF>{
   const cached=pending.get(kind);if(cached)return cached;
-  const promise=(async()=>{
+  async function attempt(retry:boolean){
     const parts=await Promise.all(Array.from({length:assets[kind]},async(_,i)=>{
-      const response=await fetch('./assets/monsters/'+kind+'/part-'+i+'.bin');
+      const response=await fetch('./assets/monsters/'+kind+'/part-'+i+'.bin',retry?{cache:'reload'}:undefined);
       if(!response.ok)throw Error('Monster asset HTTP '+response.status);
       return response.arrayBuffer();
     }));
-    const raw=await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const compressed=new Blob(parts);
+    let raw:ArrayBuffer;
+    // Some mobile browsers have no native streaming gzip support.
+    // The bundled inflater also handles a failed native decode.
+    try{
+      raw=await new Response(compressed.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    }catch{
+      const data=gunzipSync(new Uint8Array(await compressed.arrayBuffer()));
+      raw=Uint8Array.from(data).buffer;
+    }
     const gltf=await new GLTFLoader().parseAsync(raw,'');
     if(!['Idle','Walk','Attack','Hurt'].every(n=>gltf.animations.some(c=>c.name===n)))throw Error('Incomplete monster animations');
     return gltf;
-  })().catch(error=>{pending.delete(kind);throw error;});
+  }
+  const promise=attempt(false).catch(()=>attempt(true)).catch(error=>{pending.delete(kind);throw error;});
   pending.set(kind,promise);return promise;
 }
+export function preloadMonsterAssets(){return Promise.allSettled((Object.keys(assets) as Species[]).map(loadMonster));}
 type Contact={mesh:T.SkinnedMesh,index:number};
 // Select actual sole vertices, not a generic bounding box, to keep the feet
 // near the ground in the creature's asymmetric source pose.
@@ -40,7 +52,7 @@ function soleContacts(mesh:T.SkinnedMesh,kind:Species){
   }
   return [...groups.values()].flatMap(g=>g.sort((a,b)=>a.y-b.y).slice(0,6).map(({index})=>({mesh,index})));
 }
-export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=false){
+export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=false,heightOverride?:number){
   let disposed=false,wrapper:T.Group|undefined,mixer:T.AnimationMixer|undefined;
   const ownedMaterials=new Set<T.Material>(),skins=new Set<T.Skeleton>();
   const actions=new Map<string,T.AnimationAction>(),contacts:Contact[]=[];
@@ -88,7 +100,7 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     const naturalHeight=box.max.y-box.min.y;
     if(!Number.isFinite(naturalHeight)||naturalHeight<.1)throw Error('Invalid imported monster bounds');
     // Maintain existing combat radii, tier variation, forest scale and bars.
-    const height=actor.bodyGroup.scale.x*(kind==='bear'?1.36:kind==='golem'?1.90:isBoss?1.67:1.75);
+    const height=heightOverride??actor.bodyGroup.scale.x*(kind==='bear'?1.36:kind==='golem'?1.90:isBoss?1.67:1.75);
     wrapper=new T.Group();wrapper.scale.setScalar(height/naturalHeight);wrapper.add(model);
     model.position.y=-box.min.y;
     const hitMeshes:T.Mesh[]=[];
@@ -115,7 +127,7 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     update(lastTime,lastPhase,lastTravel,lastSwing,lastHurt,lastWindup);
     // Only hide the procedural fallback once a fully loaded animated mesh exists.
     actor.hitMeshes.splice(0,actor.hitMeshes.length,...hitMeshes);
-    if(actor.hpBarGroup)actor.hpBarGroup.position.y=height+.32;
+    if(actor.hpBarGroup?.parent===actor.root)actor.hpBarGroup.position.y=height+.32;
     actor.bodyGroup.visible=false;wrapper.visible=true;return true;
   }).catch(error=>{
     if(!disposed)console.warn('Monster model unavailable; keeping fallback',kind,error);

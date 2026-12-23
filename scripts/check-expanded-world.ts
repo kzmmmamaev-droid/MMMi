@@ -26,6 +26,11 @@ for(let angle=0;angle<Math.PI*2;angle+=Math.PI/8){
   }
 }
 console.log('Nearest encounter to camp:',Math.min(...spawns.map(m=>Math.hypot(m.x-camp.x,m.z-camp.z))).toFixed(2));
+for(const [kind,maxDistance] of [['bear',38],['golem',80],['demon',95]] as const){
+  const nearest=spawns.filter(m=>m.kind===kind).reduce((d,m)=>Math.min(d,Math.hypot(m.x-camp.x,m.z-camp.z)),Infinity);
+  assert.ok(nearest>campSafeRadius+10&&nearest<maxDistance,kind+' inaccessible or too close to camp: '+nearest);
+  console.log(kind,'nearest encounter',nearest.toFixed(1));
+}
 assert.ok(spawns.some(m=>Math.hypot(m.x,m.z)>350));
 assert.ok(forestDanger(-300,-100)>forestDanger(-80,-30));
 console.log('Crypt distances from camp:',trails.map(g=>Math.round(Math.hypot(g.x-camp.x,g.z-camp.z))),'forest encounters:',spawns.length);

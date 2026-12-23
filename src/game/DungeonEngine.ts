@@ -3,7 +3,7 @@ import {damageGrowth,damageRankMultiplier} from './damageGrowth';
 import {mountHeroAvatar} from './heroAvatar';
 import {animateEnemyPose} from './enemyMotion';
 import {mountSummonedSkeleton} from './summonedSkeleton';
-import {importedMonsterSpecies,mountMonsterAvatar} from './monsterAvatar';
+import {importedMonsterSpecies,mountMonsterAvatar,preloadMonsterAssets} from './monsterAvatar';
 import {storySites,bellReward,village,belfry,templeEntrance,templeClearingRadius,villageName,storyBossName,storyCombatStage,storyCompleteStage,graveyard,villageRadius} from './camp';
 import type {PassiveKey} from './types';
 import {type Companion,buildCompanion,familiars} from './companions';
@@ -943,6 +943,7 @@ export class DungeonEngine {
     this.forestRespawnClock=0;
     this.nextForestRespawn=0;
     this.setStealth(0);
+    for(const ally of this.allies)if(ally.dead)ally.visualDispose?.();
     this.allies=this.allies.filter(a=>!a.dead);
     for(const a of this.allies)a.actor.root.removeFromParent();
     this.projectiles = [];
@@ -991,6 +992,7 @@ export class DungeonEngine {
       this.rimLight.intensity = .89;
       this.playerX = returning ? this.route.x : .7;
       this.playerZ = returning ? this.route.z+3.1 : 5.6;
+      void preloadMonsterAssets();
       this.pendingForestSpawns=forestEncounters();
       this.totalFloorEnemies=this.pendingForestSpawns.length;
       this.spawnNearbyForestEnemies(12);
@@ -1716,7 +1718,7 @@ export class DungeonEngine {
     // Heavy species, bosses and elite variants are tougher everywhere;
     // all encounters in the established high-danger forest band are strong.
     // Keep starter enemies, damage, loot and XP unchanged.
-    const strong = isBoss || isElite || isMiniBoss || Boolean(original.heavySlam) || original.hp >= 135 ||
+    const strong = isBoss || isElite || isMiniBoss || Boolean(original.heavySlam) || (original.hp >= 135 && !(kind==='bear'&&!this.floor&&danger<.22)) ||
       (!this.floor && danger >= .55);
     const strengthHpMult = strong ? (this.floor ? 2 : 3) : 1;
     const maxHp = Math.round(
@@ -2570,6 +2572,16 @@ export class DungeonEngine {
         radius:cfg.radius,hp:maxHp,maxHp,damage,speed:cfg.speed,attackRange:cfg.reach,
         attackCooldown:cfg.interval,attackTimer:.25,hitFlashTimer:0,walkPhase:0,orbitAngle:0,
         dead:false,deathTimer:0};
+      if(kind==='bear'){
+        const fallback=a.animate,visual=mountMonsterAvatar(a.actor,'bear',false,1.66);
+        let imported=false;
+        void visual.ready.then(ready=>{imported=ready===true;});
+        a.animate=(t,phase,travel,swing)=>{
+          if(!imported)fallback?.(t,phase,travel,swing);
+          visual.animate(t,phase,travel,swing);
+        };
+        a.visualDispose=visual.dispose;
+      }
       this.allies.push(a);
     }else{
       Object.assign(a,{hp:maxHp,maxHp,damage});
