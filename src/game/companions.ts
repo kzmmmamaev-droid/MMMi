@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {addShadow,type ArticulatedActor} from './models';
 import type {DungeonTextureSet} from './textures';
+import {normalizedCreatureStride} from './creatureGait';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 export type Companion='bear'|'panther'|'spirit';
@@ -239,7 +240,7 @@ export function buildCompanion(kind:Companion,textures:DungeonTextureSet){
   const [leftArm,leftLeg,rightArm,rightLeg]=joints;
   const actor:ArticulatedActor={root,bodyGroup,leftArm,leftLeg,rightArm,rightLeg,weaponPivot:head,hitMeshes,hpBarFill,hpBarGroup};
   function animate(t:number,phase:number,travel:number,swing:number){
-    const w=M.clamp(travel,0,1),bite=Math.sin(Math.PI*M.clamp(swing,0,1));
+    const w=normalizedCreatureStride(M.clamp(travel,0,1)).amplitude,bite=Math.sin(Math.PI*M.clamp(swing,0,1));
     if(spirit){
       bodyGroup.position.y=.075*Math.sin(t*2.7);bodyGroup.rotation.x=.12*bite;
       bodyGroup.rotation.z=.025*Math.sin(t*1.6);head.rotation.y=.12*Math.sin(t*1.7);

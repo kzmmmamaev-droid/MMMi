@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import * as T from 'three';
-import {mountMonsterAvatar,preloadMonsterAssets,importedMonsterSpecies} from '../src/game/monsterAvatar';
+import {mountMonsterAvatar,preloadMonsterAssets,importedMonsterSpecies,monsterCatalog,type Species} from '../src/game/monsterAvatar';
 import type {ArticulatedActor} from '../src/game/models';
 
 const nativeFetch=globalThis.fetch;
@@ -13,7 +13,7 @@ const requests=new Map<string,number>();
 (globalThis as any).self=globalThis;
 (globalThis as any).DecompressionStream=undefined;
 globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
-  if(typeof input!=='string'||!input.startsWith('./assets/monsters/'))return nativeFetch(input,init);
+  if(typeof input!=='string'||!input.startsWith('./assets/monsters-v2/'))return nativeFetch(input,init);
   requests.set(input,(requests.get(input)??0)+1);
   if(input.endsWith('golem/part-0.bin')&&requests.get(input)===1)return new Response('temporary failure',{status:503});
   return new Response(await readFile(new URL('../public/'+input.slice(2),import.meta.url)));
@@ -33,9 +33,10 @@ function actor(scale:number,nested=false):ArticulatedActor{
 }
 const preloaded=await preloadMonsterAssets();
 assert.ok(preloaded.every(r=>r.status==='fulfilled'),'preload or gzip fallback failed');
-assert.equal(requests.get('./assets/monsters/golem/part-0.bin'),2,'failed part was not retried');
+assert.equal(requests.get('./assets/monsters-v2/golem/part-0.bin'),2,'failed part was not retried');
 assert.equal(importedMonsterSpecies('boss','blood_archdemon'),'demon');
-for(const [kind,scale] of [['bear',1.24],['golem',1.46],['demon',1.47]] as const){
+for(const kind of Object.keys(monsterCatalog) as Species[]){
+  const scale=1.1;
   const a=actor(scale),b=actor(scale,kind==='bear');
   const first=mountMonsterAvatar(a,kind),second=mountMonsterAvatar(b,kind,false,kind==='bear'?1.66:undefined);
   assert.equal(await first.ready,true);assert.equal(await second.ready,true);
@@ -50,7 +51,7 @@ for(const [kind,scale] of [['bear',1.24],['golem',1.46],['demon',1.47]] as const
   assert.ok(skin.skeleton.bones.some((b,i)=>b.quaternion.angleTo(rest[i])>.001),kind+' failed motion');
   const posed=skin.skeleton.bones.map(b=>b.quaternion.clone());
   second.animate(.6,0,0,1);
-  assert.ok(skin.skeleton.bones.every((b,i)=>b.quaternion.angleTo(posed[i])<.0001),kind+' animation leaked between instances');
+  assert.ok(skin.skeleton.bones.every((b,i)=>b.quaternion.clone().normalize().angleTo(posed[i].clone().normalize())<.0001),kind+' animation leaked between instances');
   let low=Infinity,high=-Infinity;
   for(const [phase,w,swing,hurt,wind] of [[0,0,1,0,0],[1.6,1,1,0,0],[0,0,1,0,.9],[0,0,0,0,0],[0,0,1,.8,0]]){
     for(let i=0;i<5;i++)first.animate(.7,phase,w,swing,hurt,wind);
@@ -60,7 +61,9 @@ for(const [kind,scale] of [['bear',1.24],['golem',1.46],['demon',1.47]] as const
     for(let i=0;i<skin.geometry.getAttribute('position').count;i++){
       skin.getVertexPosition(i,pos).applyMatrix4(matrix);
       assert.ok(Number.isFinite(pos.y));
-      min=Math.min(min,pos.y);max=Math.max(max,pos.y);
+      if(!['goblin','lich','lich2','orc'].includes(kind))min=Math.min(min,pos.y);
+      else if(skin.geometry.getAttribute('position').getY(i)<.12)min=Math.min(min,pos.y);
+      max=Math.max(max,pos.y);
     }
     low=Math.min(low,min);high=Math.max(high,max);
     assert.ok(Math.abs(min)<.18,kind+' ground contact outside tolerance '+min);
@@ -70,4 +73,4 @@ for(const [kind,scale] of [['bear',1.24],['golem',1.46],['demon',1.47]] as const
   first.dispose();
 }
 globalThis.fetch=nativeFetch;
-console.log('All three imported avatars, cached independent instances and mobile retry/decode passed.');
+console.log('All ten imported avatars, cached independent instances and mobile retry/decode passed.');

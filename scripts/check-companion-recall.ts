@@ -53,3 +53,22 @@ for(let f=0;f<250;f++){run.playerX+=9*.05;run.updateAllies(.05,f*.05);assert.ok(
 assert.ok(Math.abs(run.playerX-a.x)<companionLeash.returnAt);
 assert.equal(findCompanionLanding({x:0,z:0},0,()=>false),null);
 console.log('Wall recovery and fast-running owner tests passed.');
+
+// A small owner movement and a turn do not drag an ally along, then when
+// the hero stops each idle timer starts a separate short wander.
+const loose=mock(),pet=ally('bear',5,-3.1,0),guard=ally(undefined,2,2.7,0);
+loose.allies=[pet,guard];loose.allies.forEach((v:any)=>loose.levelGroup.add(v.actor.root));
+const before=[pet.x,pet.z,guard.x,guard.z];
+for(let step=0;step<20;step++){loose.playerYaw+=.2;loose.playerX+=.035;loose.updateAllies(.05,step*.05);}
+assert.deepEqual([pet.x,pet.z,guard.x,guard.z],before,'small owner movement or rotation dragged a companion');
+let petWalk=0,guardWalk=0;
+for(let step=0;step<240;step++){
+  const p=[pet.x,pet.z],g=[guard.x,guard.z];
+  loose.updateAllies(.05,1+step*.05);
+  petWalk+=Math.hypot(pet.x-p[0],pet.z-p[1]);guardWalk+=Math.hypot(guard.x-g[0],guard.z-g[1]);
+  assert.ok(Math.hypot(pet.x-loose.playerX,pet.z-loose.playerZ)<6.5);
+  assert.ok(Math.hypot(guard.x-loose.playerX,guard.z-loose.playerZ)<6.5);
+}
+assert.ok(petWalk>.5&&guardWalk>.5,'companions did not wander independently');
+assert.ok(pet.walkPhase!==guard.walkPhase,'companions moved in lockstep');
+console.log('Loose follow, independent idle movement and no yaw lockstep passed.');

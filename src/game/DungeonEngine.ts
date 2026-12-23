@@ -7,7 +7,8 @@ import {importedMonsterSpecies,mountMonsterAvatar,preloadMonsterAssets} from './
 import {storySites,bellReward,village,belfry,templeEntrance,templeClearingRadius,villageName,storyBossName,storyCombatStage,storyCompleteStage,graveyard,villageRadius} from './camp';
 import type {PassiveKey} from './types';
 import {type Companion,buildCompanion,familiars} from './companions';
-import {companionLeash,findCompanionLanding,shouldReturnToHero} from './companionFollow';
+import {companionLeash,findCompanionLanding,shouldReturnToHero,companionFollowBand,shouldCatchUp,companionRoamPoint} from './companionFollow';
+import {creatureGait,normalizedCreatureStride} from './creatureGait';
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
 import {camp,forestRadius,trails,cellar,cellarExit,cellarRoute,residents,hunt,expeditionReward,offers,type Offer,type Resident} from './camp';
@@ -162,28 +163,28 @@ interface MonsterCombatSpec {
 }
 
 const MONSTER_COMBAT_SPECS: Record<EnemyKind, MonsterCombatSpec> = {
-  skeleton: { name: 'Скелет-Копейщик', hp: 84, dmg: 12, spd: 3.9, range: 2.2, ranged: false, cd: 0.48, radius: 0.68, xp: 24 },
-  knight: { name: 'Тёмный Рыцарь', hp: 162, dmg: 18, spd: 3.5, range: 2.5, ranged: false, cd: 0.56, radius: 0.86, xp: 52, heavySlam: true },
-  wraith: { name: 'Призрак Бездны', hp: 78, dmg: 14, spd: 4.7, range: 2.2, ranged: false, cd: 0.44, radius: 0.68, xp: 30 },
-  brute: { name: 'Мясник-Тюремщик', hp: 205, dmg: 20, spd: 2.9, range: 2.5, ranged: false, cd: 0.64, radius: 0.94, xp: 56, heavySlam: true, toxicTheme: true },
+  skeleton: { name: 'Гуль-Страж', hp: 84, dmg: 12, spd: 3.9, range: 2.2, ranged: false, cd: 0.48, radius: 0.68, xp: 24 },
+  knight: { name: 'Орк-Рыцарь', hp: 162, dmg: 18, spd: 3.5, range: 2.5, ranged: false, cd: 0.56, radius: 0.86, xp: 52, heavySlam: true },
+  wraith: { name: 'Лич Бездны', hp: 78, dmg: 14, spd: 4.7, range: 2.2, ranged: false, cd: 0.44, radius: 0.68, xp: 30 },
+  brute: { name: 'Орк-Мясник', hp: 205, dmg: 20, spd: 2.9, range: 2.5, ranged: false, cd: 0.64, radius: 0.94, xp: 56, heavySlam: true, toxicTheme: true },
   goblin: { name: 'Гоблин-Мародёр', hp: 62, dmg: 10, spd: 4.8, range: 1.9, ranged: false, cd: 0.38, radius: 0.6, xp: 20 },
-  ratman: { name: 'Крысолюд-Алхимик', hp: 68, dmg: 12, spd: 4.1, range: 9.8, ranged: true, cd: 0.64, radius: 0.64, xp: 26, projectileColor: 0x22c55e },
-  kobold: { name: 'Кобольд-Шаман', hp: 70, dmg: 13, spd: 3.7, range: 10.2, ranged: true, cd: 0.62, radius: 0.64, xp: 28, projectileColor: 0xf97316 },
-  ogre: { name: 'Огр-Громила', hp: 230, dmg: 22, spd: 2.8, range: 2.6, ranged: false, cd: 0.68, radius: 0.96, xp: 62, heavySlam: true },
+  ratman: { name: 'Гоблин-Алхимик', hp: 68, dmg: 12, spd: 4.1, range: 9.8, ranged: true, cd: 0.64, radius: 0.64, xp: 26, projectileColor: 0x22c55e },
+  kobold: { name: 'Лич-Шаман', hp: 70, dmg: 13, spd: 3.7, range: 10.2, ranged: true, cd: 0.62, radius: 0.64, xp: 28, projectileColor: 0xf97316 },
+  ogre: { name: 'Орк-Громила', hp: 230, dmg: 22, spd: 2.8, range: 2.6, ranged: false, cd: 0.68, radius: 0.96, xp: 62, heavySlam: true },
   spider: { name: 'Пещерный Паук', hp: 66, dmg: 11, spd: 5.2, range: 1.95, ranged: false, cd: 0.36, radius: 0.72, xp: 22 },
-  beetle: { name: 'Бронированный Жук', hp: 145, dmg: 15, spd: 3.4, range: 2.15, ranged: false, cd: 0.54, radius: 0.84, xp: 42 },
-  imp: { name: 'Вампирская Летучая Мышь', hp: 56, dmg: 10, spd: 5.4, range: 1.9, ranged: false, cd: 0.36, radius: 0.62, xp: 20 },
+  beetle: { name: 'Панцирный Паук', hp: 145, dmg: 15, spd: 3.4, range: 2.15, ranged: false, cd: 0.54, radius: 0.84, xp: 42 },
+  imp: { name: 'Малый Демон', hp: 56, dmg: 10, spd: 5.4, range: 1.9, ranged: false, cd: 0.36, radius: 0.62, xp: 20 },
   wolf: { name: 'Лютый Волк', hp: 78, dmg: 13, spd: 5.5, range: 2.05, ranged: false, cd: 0.4, radius: 0.7, xp: 26 },
   bear: { name: 'Лютый Медведь', hp: 148, dmg: 16, spd: 4.1, range: 2.4, ranged: false, cd: .85, radius: .96, xp: 40 },
   demon: { name: 'Рогатый Демон', hp: 226, dmg: 22, spd: 3.8, range: 2.55, ranged: false, cd: .8, radius: .94, xp: 64, heavySlam: true },
   golem: { name: 'Мшистый Голем', hp: 245, dmg: 21, spd: 2.6, range: 2.6, ranged: false, cd: 0.7, radius: 0.98, xp: 66, heavySlam: true, toxicTheme: true },
-  gargoyle: { name: 'Каменная Гаргулья', hp: 148, dmg: 17, spd: 4.1, range: 2.35, ranged: false, cd: 0.52, radius: 0.82, xp: 46, heavySlam: true },
-  sentinel: { name: 'Ржавый Алебардист', hp: 138, dmg: 16, spd: 3.6, range: 2.7, ranged: false, cd: 0.54, radius: 0.78, xp: 44, heavySlam: true },
-  mimic: { name: 'Сундук-Мимик', hp: 152, dmg: 19, spd: 3.8, range: 2.15, ranged: false, cd: 0.5, radius: 0.76, xp: 48 },
-  mushroom: { name: 'Грибной Громила', hp: 175, dmg: 18, spd: 2.9, range: 2.4, ranged: false, cd: 0.62, radius: 0.88, xp: 50, heavySlam: true, toxicTheme: true },
-  toad: { name: 'Болотная Жаба', hp: 112, dmg: 14, spd: 3.6, range: 2.3, ranged: false, cd: 0.52, radius: 0.78, xp: 34, toxicTheme: true },
-  leshy: { name: 'Древний Леший', hp: 135, dmg: 15, spd: 3.3, range: 10.0, ranged: true, cd: 0.66, radius: 0.8, xp: 44, projectileColor: 0x84cc16 },
-  cultist: { name: 'Культист Бездны', hp: 76, dmg: 14, spd: 3.4, range: 10.6, ranged: true, cd: 0.6, radius: 0.7, xp: 32, projectileColor: 0xf59e0b },
+  gargoyle: { name: 'Каменный Страж', hp: 148, dmg: 17, spd: 4.1, range: 2.35, ranged: false, cd: 0.52, radius: 0.82, xp: 46, heavySlam: true },
+  sentinel: { name: 'Орк-Страж', hp: 138, dmg: 16, spd: 3.6, range: 2.7, ranged: false, cd: 0.54, radius: 0.78, xp: 44, heavySlam: true },
+  mimic: { name: 'Паук-Засадник', hp: 152, dmg: 19, spd: 3.8, range: 2.15, ranged: false, cd: 0.5, radius: 0.76, xp: 48 },
+  mushroom: { name: 'Мшистый Громила', hp: 175, dmg: 18, spd: 2.9, range: 2.4, ranged: false, cd: 0.62, radius: 0.88, xp: 50, heavySlam: true, toxicTheme: true },
+  toad: { name: 'Болотный Паук', hp: 112, dmg: 14, spd: 3.6, range: 2.3, ranged: false, cd: 0.52, radius: 0.78, xp: 34, toxicTheme: true },
+  leshy: { name: 'Лич Древнего Леса', hp: 135, dmg: 15, spd: 3.3, range: 10.0, ranged: true, cd: 0.66, radius: 0.8, xp: 44, projectileColor: 0x84cc16 },
+  cultist: { name: 'Лич-Культист', hp: 76, dmg: 14, spd: 3.4, range: 10.6, ranged: true, cd: 0.6, radius: 0.7, xp: 32, projectileColor: 0xf59e0b },
   boss: { name: 'Повелитель Бездны', hp: 1680, dmg: 26, spd: 7.6, range: 3.5, ranged: false, cd: 0.62, radius: 1.45, xp: 160, heavySlam: true },
 };
 
@@ -306,6 +307,9 @@ interface AllyEntity {
   returning?:boolean;
   followStall?:number;
   recallRetry?:number;
+  catchingUp?:boolean;
+  roamTimer?:number;
+  roamGoal?:{x:number,z:number}|null;
   id: number;
   actor: ArticulatedActor;
   x: number;
@@ -450,6 +454,8 @@ export class DungeonEngine {
   private heroActor!: ArticulatedActor;
   private playerX = 0;
   private playerZ = 31;
+  private allyOwnerLast?:{x:number,z:number};
+  private allyOwnerQuiet=0;
   private playerYaw = Math.PI;
   private moveInputX = 0;
   private moveInputY = 0;
@@ -1737,7 +1743,7 @@ export class DungeonEngine {
       id: this.nextEntityId++,
       kind,
       bossArchetype:bossArch,
-      visual:kind==='skeleton'?mountSummonedSkeleton(actor,true):imported?mountMonsterAvatar(actor,imported,isBoss):undefined,
+      visual:mountMonsterAvatar(actor,imported,isBoss),
       name,
       actor,
       x,
@@ -2546,7 +2552,7 @@ export class DungeonEngine {
       // owner position when the room has no free formation slot.
       a.x=this.playerX;a.z=this.playerZ;this.constrainToArena(a);
     }
-    a.returning=false;a.followStall=0;a.recallRetry=0;a.stride=0;
+    a.returning=false;a.followStall=0;a.recallRetry=0;a.stride=0;a.catchingUp=false;a.roamGoal=null;a.roamTimer=1.2+(a.id%7)*.47;
     a.attackTimer=Math.max(a.attackTimer,.22);
     a.actor.root.position.set(a.x,this.getGroundY(a.x,a.z),a.z);
     a.actor.root.rotation.y=a.yaw=this.playerYaw;
@@ -4297,6 +4303,10 @@ export class DungeonEngine {
   }
 
   private updateAllies(dt: number, elapsed: number): void {
+    const ownerMovement=this.allyOwnerLast?Math.hypot(this.playerX-this.allyOwnerLast.x,this.playerZ-this.allyOwnerLast.z):0;
+    this.allyOwnerLast={x:this.playerX,z:this.playerZ};
+    this.allyOwnerQuiet=ownerMovement>dt*.12?0:(this.allyOwnerQuiet??0)+dt;
+    const ownerQuiet=this.allyOwnerQuiet>.7;
     for (let i = this.allies.length - 1; i >= 0; i--) {
       const a = this.allies[i];
       if (a.dead) {
@@ -4343,7 +4353,8 @@ export class DungeonEngine {
       a.returning=shouldReturnToHero(distanceFromHero,!!a.returning,connected);
 
       let target: EnemyEntity | null = null;
-      const phase=a.walkPhase;
+      const motionX=a.x,motionZ=a.z;
+      const face=(dx:number,dz:number)=>{const target=Math.atan2(dx,dz),turn=target-a.yaw;a.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-11*dt));a.actor.root.rotation.y=a.yaw;};
       let bestDist = a.kind?10:11.5;
       if(!a.returning)for (let k = 0; k < this.enemies.length; k++) {
         const e = this.enemies[k];
@@ -4356,12 +4367,11 @@ export class DungeonEngine {
       }
 
       if (target) {
-        a.followStall=0;
+        a.followStall=0;a.roamGoal=null;a.catchingUp=false;
         const dx = target.x - a.x;
         const dz = target.z - a.z;
         const dist = Math.max(0.01, Math.hypot(dx, dz));
-        a.yaw = Math.atan2(dx, dz);
-        a.actor.root.rotation.y = a.yaw;
+        face(dx,dz);
 
         if (dist > a.attackRange + target.radius * 0.6) {
           const nx = dx / dist;
@@ -4390,12 +4400,6 @@ export class DungeonEngine {
             this.constrainToArena(a);
           }
 
-          a.walkPhase += dt * a.speed * 2.5;
-          const sw = Math.sin(a.walkPhase) * 0.65;
-          a.actor.leftLeg.rotation.x = sw;
-          a.actor.rightLeg.rotation.x = -sw;
-          a.actor.leftArm.rotation.x = -sw * 0.5;
-          a.actor.rightArm.rotation.x = sw * 0.5;
         } else if (a.attackTimer <= 0) {
           a.attackTimer = a.attackCooldown;
           a.actor.rightArm.rotation.x = -1.45;
@@ -4423,62 +4427,68 @@ export class DungeonEngine {
           this.applyDamageToEnemy(target,a.damage*power,a.kind==='spirit'?0:.75,0,0,false);
         }
       } else {
-        // Stable formation; speed scales with the owner's equipment so the
-        // slowest bear or skeleton can keep up with a fast-running character.
-        const ang = this.allyFormationAngle(a);
-        let goalX = this.playerX + Math.cos(ang) * 2.65;
-        let goalZ = this.playerZ + Math.sin(ang) * 2.65;
-        if(distanceFromHero>companionLeash.settledAt&&this.isPointInsideWall(goalX,goalZ,a.radius)){
-          goalX=this.playerX;goalZ=this.playerZ;
-        }
-        const dx = goalX - a.x;
-        const dz = goalZ - a.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist > 0.55) {
-          const speed=Math.max(a.speed*1.15,this.getMoveSpeed()*(a.returning?1.40:1.12));
-          const moveSpd = Math.min(speed, dist * 4.5);
-          const oldX=a.x,oldZ=a.z;
-          a.yaw = Math.atan2(dx, dz);
-          a.actor.root.rotation.y = a.yaw;
-          a.x += (dx / dist) * moveSpd * dt;
-          a.z += (dz / dist) * moveSpd * dt;
-          const hitWall=this.constrainToArena(a);
-          if(hitWall&&Math.hypot(a.x-oldX,a.z-oldZ)<moveSpd*dt*.30){
-            const q=a.id%2===0?1:-1;
-            a.x-=dz/dist*moveSpd*dt*.8*q;a.z+=dx/dist*moveSpd*dt*.8*q;
-            this.constrainToArena(a);
+        // Independent, loose follow: a companion waits inside its own band,
+        // catches up in a burst, then stops rather than copying the owner.
+        a.catchingUp=!!a.returning||shouldCatchUp(distanceFromHero,!!a.catchingUp,a.id);
+        const band=companionFollowBand(a.id);
+        if(a.catchingUp||!ownerQuiet)a.roamGoal=null;
+        if(!a.catchingUp&&ownerQuiet){
+          a.roamTimer=(a.roamTimer??(1+a.id%5*.57))-dt;
+          if(!a.roamGoal&&a.roamTimer<=0){
+            a.roamTimer=2.8+(a.id%5)*.49;
+            a.roamGoal=companionRoamPoint({x:this.playerX,z:this.playerZ},a,a.id,elapsed,(x,z)=>
+              !this.isPointInsideWall(x,z,a.radius)&&this.hasLineOfSight(a.x,a.z,x,z)&&
+              Math.abs(this.getGroundY(x,z)-this.getGroundY(a.x,a.z))<.7&&
+              !this.allies.some(o=>o!==a&&!o.dead&&Math.hypot(x-o.x,z-o.z)<a.radius+o.radius+.25));
           }
-          const progress=dist-Math.hypot(goalX-a.x,goalZ-a.z);
-          if(distanceFromHero>companionLeash.settledAt&&(!connected||progress<dt*.55)){
-            a.followStall=(a.followStall??0)+dt;
-          }else a.followStall=Math.max(0,(a.followStall??0)-dt*2);
-          if((a.followStall??0)>=companionLeash.stallSeconds&&this.recallAlly(a))continue;
-          const actualMove=Math.hypot(a.x-oldX,a.z-oldZ);
-          a.walkPhase += actualMove * 2.4;
-          const sw = Math.sin(a.walkPhase) * 0.58;
-          a.actor.leftLeg.rotation.x = sw;
-          a.actor.rightLeg.rotation.x = -sw;
-          a.actor.leftArm.rotation.x = -sw * 0.45;
-          a.actor.rightArm.rotation.x = sw * 0.45;
-        } else {
-          a.followStall=0;
-          a.actor.leftLeg.rotation.x = THREE.MathUtils.damp(a.actor.leftLeg.rotation.x, 0, 8, dt);
-          a.actor.rightLeg.rotation.x = THREE.MathUtils.damp(a.actor.rightLeg.rotation.x, 0, 8, dt);
-          a.actor.leftArm.rotation.x = THREE.MathUtils.damp(a.actor.leftArm.rotation.x, 0, 8, dt);
-          a.actor.rightArm.rotation.x = THREE.MathUtils.damp(a.actor.rightArm.rotation.x, 0, 8, dt);
-          a.actor.bodyGroup.position.y = Math.sin(elapsed * 2.3 + a.id) * 0.025;
         }
+        const goal=a.catchingUp?{x:this.playerX,z:this.playerZ}:a.roamGoal;
+        const stop=a.catchingUp?band.stop:.15;
+        if(goal){
+          const dx=goal.x-a.x,dz=goal.z-a.z,dist=Math.hypot(dx,dz);
+          if(dist>stop+.035){
+            const cap=a.catchingUp?Math.max(a.speed*1.15,this.getMoveSpeed()*1.42):.65+(a.id%4)*.09;
+            const facing=Math.cos(Math.atan2(dx,dz)-a.yaw);
+            const moveSpd=Math.min(cap,Math.max(.35,(dist-stop)*4),Math.max(0,dist-stop)/Math.max(.001,dt))*(a.catchingUp?Math.max(.45,facing):Math.max(0,facing));
+            const oldX=a.x,oldZ=a.z;
+            face(dx,dz);
+            a.x+=dx/dist*moveSpd*dt;a.z+=dz/dist*moveSpd*dt;
+            // Do not circle through another summoned creature.
+            for(const other of this.allies){
+              if(other===a||other.dead)continue;
+              const ox=a.x-other.x,oz=a.z-other.z,d=Math.hypot(ox,oz),minD=a.radius+other.radius;
+              if(d>1e-4&&d<minD){a.x+=ox/d*(minD-d);a.z+=oz/d*(minD-d);}
+            }
+            const hitWall=this.constrainToArena(a);
+            if(hitWall&&Math.hypot(a.x-oldX,a.z-oldZ)<moveSpd*dt*.30){
+              const q=a.id%2===0?1:-1;
+              a.x-=dz/dist*moveSpd*dt*.8*q;a.z+=dx/dist*moveSpd*dt*.8*q;
+              this.constrainToArena(a);
+            }
+            const progress=dist-Math.hypot(goal.x-a.x,goal.z-a.z);
+            if(a.catchingUp&&distanceFromHero>companionLeash.settledAt&&(!connected||progress<dt*.55)){
+              a.followStall=(a.followStall??0)+dt;
+            }else a.followStall=Math.max(0,(a.followStall??0)-dt*2);
+            if((a.followStall??0)>=companionLeash.stallSeconds&&this.recallAlly(a))continue;
+            if(!a.catchingUp&&facing>.75&&progress<dt*.08){a.roamGoal=null;a.roamTimer=1.5;}
+          }else{a.roamGoal=null;a.followStall=0;a.catchingUp=false;a.roamTimer=2.2+(a.id%5)*.49;}
+        }else a.followStall=0;
       }
-
+      const actualMove=Math.hypot(a.x-motionX,a.z-motionZ);
+      const gait=creatureGait(actualMove/Math.max(.001,dt),a.kind==='bear'?1.25:a.kind==='panther'?.88:1,!a.kind);
+      a.walkPhase+=actualMove/gait.distance*2*Math.PI;
+      a.stride=THREE.MathUtils.damp(a.stride??0,gait.travel,14,dt);
+      const w=normalizedCreatureStride(a.stride).amplitude,sw=Math.sin(a.walkPhase)*w;
+      const damp=(o:THREE.Object3D,value:number)=>{o.rotation.x=THREE.MathUtils.damp(o.rotation.x,value,14,dt);};
+      damp(a.actor.leftLeg,sw*.58);damp(a.actor.rightLeg,-sw*.58);
+      damp(a.actor.leftArm,-sw*.3);
+      const swing=Math.min(1,(a.attackCooldown-a.attackTimer)/.32);
+      damp(a.actor.rightArm,sw*.3-(1-swing)*1.35);
       if(!a.kind&&a.actor.leftKnee&&a.actor.rightKnee){
-        const moving=phase!==a.walkPhase;
-        a.actor.leftKnee.rotation.x=THREE.MathUtils.damp(a.actor.leftKnee.rotation.x,moving?Math.max(0,Math.sin(a.walkPhase))*0.48:0,12,dt);
-        a.actor.rightKnee.rotation.x=THREE.MathUtils.damp(a.actor.rightKnee.rotation.x,moving?Math.max(0,-Math.sin(a.walkPhase))*0.48:0,12,dt);
+        damp(a.actor.leftKnee,Math.max(0,sw)*.58);
+        damp(a.actor.rightKnee,Math.max(0,-sw)*.58);
       }
-      if(a.animate){
-        a.stride=THREE.MathUtils.damp(a.stride??0,phase!==a.walkPhase?1:0,12,dt);
-        a.animate(elapsed,a.walkPhase,a.stride,Math.min(1,(a.attackCooldown-a.attackTimer)/.32));
-      }
+      if(a.animate)a.animate(elapsed+a.id*.173,a.walkPhase,a.stride,swing);
       a.actor.root.position.set(a.x, this.getGroundY(a.x, a.z), a.z);
     }
   }
@@ -4581,7 +4591,7 @@ export class DungeonEngine {
       if (e.stunTimer > 0) {
         e.stunTimer -= dt;
         e.moveBlend=THREE.MathUtils.damp(e.moveBlend,0,16,dt);
-        animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:e.moveBlend,time:elapsed+e.id*.37,windup:0,impact:0,hurt:.65},dt);
+        animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:normalizedCreatureStride(e.moveBlend).amplitude,time:elapsed+e.id*.37,windup:0,impact:0,hurt:.65},dt);
         e.visual?.animate(elapsed,e.walkPhase,e.moveBlend,1,.65);
         continue;
       }
@@ -4792,14 +4802,13 @@ export class DungeonEngine {
         e.attackAnimTimer<=0 && e.alertTimer<=0 && !this.loadedCustomMap &&
         this.wander(e,dt,slowMoveMul);
       const moved=Math.hypot(e.x-motionX,e.z-motionZ);
-      const travel=Math.min(1,moved/Math.max(.001,dt*e.speed*slowMoveMul))*(roaming?.8:1);
-      e.moveBlend=THREE.MathUtils.damp(e.moveBlend,travel,12,dt);
-      const strideLength=Math.max(.35,e.baseScale*e.actor.root.scale.x*(e.isBoss?1.55:e.kind==='wolf'||e.kind==='bear'?1.25:1.05));
-      e.walkPhase+=moved/strideLength*Math.PI*2;
+      const gait=creatureGait(moved/Math.max(.001,dt),e.baseScale*e.actor.root.scale.x);
+      e.moveBlend=THREE.MathUtils.damp(e.moveBlend,gait.travel,14,dt);
+      e.walkPhase+=moved/gait.distance*Math.PI*2;
       const windup=e.isWindingUp?1-Math.max(0,e.windupTimer)/Math.max(.05,e.windupDuration):0;
       const impact=THREE.MathUtils.clamp(e.attackAnimTimer/.38,0,1);
       const hurt=THREE.MathUtils.clamp(e.hitFlashTimer/.14,0,1);
-      animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:e.moveBlend,time:elapsed+e.id*.37,windup,impact,hurt},dt);
+      animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:normalizedCreatureStride(e.moveBlend).amplitude,time:elapsed+e.id*.37,windup,impact,hurt},dt);
       e.visual?.animate(elapsed+e.id*.37,e.walkPhase,e.moveBlend,1-impact,hurt,windup);
 
       e.actor.root.position.set(e.x, this.getGroundY(e.x, e.z), e.z);

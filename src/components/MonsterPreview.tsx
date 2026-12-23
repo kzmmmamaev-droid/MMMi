@@ -1,14 +1,14 @@
 import {useEffect,useRef,useState} from 'react';
 import * as T from 'three';
-import {mountMonsterAvatar} from '../game/monsterAvatar';
+import {mountMonsterAvatar,monsterCatalog,type Species} from '../game/monsterAvatar';
 import type {ArticulatedActor} from '../game/models';
 
-const creatures=[{kind:'bear',name:'Лютый медведь',scale:1.24},{kind:'golem',name:'Мшистый голем',scale:1.46},{kind:'demon',name:'Рогатый демон',scale:1.47}] as const;
-const motions=[['idle','Стойка'],['walk','Ходьба'],['attack','Атака'],['hurt','Получение урона']] as const;
+const creatures=(Object.keys(monsterCatalog) as Species[]).map(kind=>({kind,...monsterCatalog[kind],scale:1}));
+const motions=[['idle','Стойка'],['creep','Медленный шаг'],['walk','Ходьба'],['attack','Атака'],['hurt','Получение урона']] as const;
 type Motion=typeof motions[number][0];
 export default function MonsterPreview(){
-  const view=useRef<HTMLDivElement>(null),opts=useRef({motion:'idle' as Motion,angle:-24,selection:-1});
-  const [motion,setMotion]=useState<Motion>('idle'),[angle,setAngle]=useState(-24),[selection,setSelection]=useState(-1);
+  const view=useRef<HTMLDivElement>(null),opts=useRef({motion:'idle' as Motion,angle:-24,selection:0});
+  const [motion,setMotion]=useState<Motion>('idle'),[angle,setAngle]=useState(-24),[selection,setSelection]=useState(0);
   const [status,setStatus]=useState('Загрузка моделей…');
   useEffect(()=>{opts.current={motion,angle,selection};},[motion,angle,selection]);
   useEffect(()=>{
@@ -51,13 +51,14 @@ export default function MonsterPreview(){
       const spread=selection<0?3.5:0;
       rigs.forEach(({actor,visual},i)=>{
         actor.root.visible=selection<0||selection===i;
-        actor.root.position.x=(i-1)*spread;
+        actor.root.position.x=selection<0?(i%5-2)*3.25:0;
+        actor.root.position.z=selection<0?(Math.floor(i/5)-.5)*3.9:0;
         actor.root.rotation.y=T.MathUtils.degToRad(angle);
-        visual.animate(t,t*5.4,motion==='walk'?1:0,swing,hurt,wind);
+        visual.animate(t,t*(motion==='creep'?4.4:5.4),motion==='walk'?1:motion==='creep'?.25:0,swing,hurt,wind);
       });
-      const fitWidth=selection<0?11.2:4.7;
-      const distance=Math.max(selection<0?7.4:5.0,fitWidth/(2*Math.tan(T.MathUtils.degToRad(18))*camera.aspect));
-      camera.position.set(0,1.5+distance*.21,distance);camera.lookAt(0,1.25,0);
+      const fitWidth=selection<0?18.5:2.9;
+      const distance=Math.max(selection<0?13.4:5.0,fitWidth/(2*Math.tan(T.MathUtils.degToRad(18))*camera.aspect));
+      camera.position.set(0,1.5+distance*(selection<0?.45:.21),distance);camera.lookAt(0,selection<0?1.25:creatures[selection].height*.54,0);
       renderer.render(scene,camera);
     };
     animate();

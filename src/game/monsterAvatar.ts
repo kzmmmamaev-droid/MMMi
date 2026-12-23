@@ -4,19 +4,38 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {gunzipSync} from 'three/addons/libs/fflate.module.js';
 import type {ArticulatedActor,BossArchetypeId,EnemyKind} from './models';
 
-type Species='bear'|'golem'|'demon';
-const assets:Record<Species,number>={bear:5,golem:5,demon:5};
+import {monsterAssetParts as assets} from './monsterAssetParts';
+import {normalizedCreatureStride} from './creatureGait';
+export type Species=keyof typeof assets;
+export const monsterCatalog:Record<Species,{name:string,height:number}> = {
+  goblin:{name:'Гоблин',height:1.35},wolf:{name:'Волк',height:1.15},
+  bear:{name:'Медведь',height:1.36},spider:{name:'Паук',height:.90},
+  ghoul:{name:'Гуль',height:1.67},orc:{name:'Орк',height:1.75},
+  golem:{name:'Голем',height:1.90},demon:{name:'Демон',height:1.75},
+  lich:{name:'Лич',height:1.78},lich2:{name:'Лич-колдун',height:1.78},
+};
+const enemyModels: Record<EnemyKind,Species> = {
+  skeleton:'ghoul',knight:'orc',wraith:'lich',brute:'orc',goblin:'goblin',
+  ratman:'goblin',kobold:'lich2',ogre:'orc',spider:'spider',beetle:'spider',
+  imp:'demon',wolf:'wolf',bear:'bear',demon:'demon',golem:'golem',
+  gargoyle:'golem',sentinel:'orc',mimic:'spider',mushroom:'golem',
+  toad:'spider',leshy:'lich2',cultist:'lich',boss:'demon',
+};
+const bossModels: Record<BossArchetypeId,Species> = {
+  bone_reaper:'lich',ash_inquisitor:'lich2',plague_colossus:'ghoul',
+  iron_tyrant:'golem',blood_archdemon:'demon',
+};
 const pending=new Map<Species,Promise<GLTF>>();
 const restBounds=new Map<Species,T.Box3>();
 const M=T.MathUtils;
-export function importedMonsterSpecies(kind:EnemyKind,boss?:BossArchetypeId):Species|undefined{
-  return kind==='bear'||kind==='golem'||kind==='demon'?kind:boss==='blood_archdemon'?'demon':undefined;
+export function importedMonsterSpecies(kind:EnemyKind,boss?:BossArchetypeId):Species{
+  return kind==='boss'&&boss?bossModels[boss]:enemyModels[kind];
 }
 function loadMonster(kind:Species):Promise<GLTF>{
   const cached=pending.get(kind);if(cached)return cached;
   async function attempt(retry:boolean){
     const parts=await Promise.all(Array.from({length:assets[kind]},async(_,i)=>{
-      const response=await fetch('./assets/monsters/'+kind+'/part-'+i+'.bin',retry?{cache:'reload'}:undefined);
+      const response=await fetch('./assets/monsters-v2/'+kind+'/part-'+i+'.bin',retry?{cache:'reload'}:undefined);
       if(!response.ok)throw Error('Monster asset HTTP '+response.status);
       return response.arrayBuffer();
     }));
@@ -31,7 +50,7 @@ function loadMonster(kind:Species):Promise<GLTF>{
       raw=Uint8Array.from(data).buffer;
     }
     const gltf=await new GLTFLoader().parseAsync(raw,'');
-    if(!['Idle','Walk','Attack','Hurt'].every(n=>gltf.animations.some(c=>c.name===n)))throw Error('Incomplete monster animations');
+    if(!['Idle','Creep','Walk','Attack','Hurt'].every(n=>gltf.animations.some(c=>c.name===n)))throw Error('Incomplete monster animations');
     return gltf;
   }
   const promise=attempt(false).catch(()=>attempt(true)).catch(error=>{pending.delete(kind);throw error;});
@@ -42,15 +61,19 @@ type Contact={mesh:T.SkinnedMesh,index:number};
 // Select actual sole vertices, not a generic bounding box, to keep the feet
 // near the ground in the creature's asymmetric source pose.
 function soleContacts(mesh:T.SkinnedMesh,kind:Species){
-  const pos=mesh.geometry.getAttribute('position'),groups=new Map<string,{index:number,y:number}[]>();
-  const v=new T.Vector3();
+  const pos=mesh.geometry.getAttribute('position'),ix=mesh.geometry.getAttribute('skinIndex'),wt=mesh.geometry.getAttribute('skinWeight');
+  const groups=new Map<string,{index:number,y:number}[]>();
   for(let i=0;i<pos.count;i++){
-    v.fromBufferAttribute(pos,i);
-    if(v.y>.20)continue;
-    const key=(v.x<0?'R':'L')+(kind==='bear'?(v.z<0?'rear':'front'):'');
-    const arr=groups.get(key)??[];arr.push({index:i,y:v.y});groups.set(key,arr);
+    const y=pos.getY(i);if(y>.21)continue;
+    let name='',weight=0;
+    for(let j=0;j<4;j++){
+      const n=mesh.skeleton.bones[ix.getComponent(i,j)]?.name??'';
+      if(/Foot|Paw|Tip|Hem/.test(n)&&wt.getComponent(i,j)>weight){weight=wt.getComponent(i,j);name=n;}
+    }
+    if(!name||weight<.2)continue;
+    const set=groups.get(name)??[];set.push({index:i,y});groups.set(name,set);
   }
-  return [...groups.values()].flatMap(g=>g.sort((a,b)=>a.y-b.y).slice(0,6).map(({index})=>({mesh,index})));
+  return [...groups.values()].flatMap(g=>g.sort((a,b)=>a.y-b.y).slice(0,10).map(({index})=>({mesh,index})));
 }
 export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=false,heightOverride?:number){
   let disposed=false,wrapper:T.Group|undefined,mixer:T.AnimationMixer|undefined;
@@ -67,12 +90,14 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
   function update(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0){
     lastTime=t;lastPhase=phase;lastTravel=travel;lastSwing=swing;lastHurt=hurt;lastWindup=windup;
     if(!wrapper||!mixer)return;
-    const walking=M.clamp(travel,0,1),impact=1-M.clamp(swing,0,1);
+    const walking=M.clamp(travel,0,1),{active,full}=normalizedCreatureStride(walking),impact=1-M.clamp(swing,0,1);
     const atk=impact>0?M.smoothstep(impact,0,.24):M.smoothstep(windup,0,.22);
     const pain=M.clamp(hurt,0,1)*.52*(1-atk);
     const base=1-atk-pain;
-    sample('Idle',M.euclideanModulo(t,3),base*(1-walking));
-    sample('Walk',M.euclideanModulo(phase/(Math.PI*2),1),base*walking);
+    const cycle=M.euclideanModulo(phase/(Math.PI*2),1);
+    sample('Idle',M.euclideanModulo(t,3),base*(1-active));
+    sample('Creep',cycle,base*active*(1-full));
+    sample('Walk',cycle,base*active*full);
     sample('Attack',impact>0?.5+.499*swing:.375*windup,atk);
     sample('Hurt',.25,pain);
     mixer.update(0);
@@ -85,9 +110,9 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
       c.mesh.getVertexPosition(c.index,point).applyMatrix4(local);
       lowest=Math.min(lowest,point.y);
     }
-    const target=Number.isFinite(lowest)?M.clamp(-lowest,-.23,.26):0;
-    groundOffset=M.lerp(groundOffset,target,.55);
-    wrapper.position.y=groundOffset+(kind==='bear'?.018:.025)*walking*Math.abs(Math.sin(phase));
+    const target=Number.isFinite(lowest)?M.clamp(-lowest,-.28,.32):0;
+    groundOffset=M.lerp(groundOffset,target,.86);
+    wrapper.position.y=groundOffset;
   }
   const ready=loadMonster(kind).then(gltf=>{
     if(disposed)return;
@@ -100,7 +125,7 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     const naturalHeight=box.max.y-box.min.y;
     if(!Number.isFinite(naturalHeight)||naturalHeight<.1)throw Error('Invalid imported monster bounds');
     // Maintain existing combat radii, tier variation, forest scale and bars.
-    const height=heightOverride??actor.bodyGroup.scale.x*(kind==='bear'?1.36:kind==='golem'?1.90:isBoss?1.67:1.75);
+    const height=heightOverride??actor.bodyGroup.scale.x*(isBoss?Math.max(1.58,monsterCatalog[kind].height):monsterCatalog[kind].height);
     wrapper=new T.Group();wrapper.scale.setScalar(height/naturalHeight);wrapper.add(model);
     model.position.y=-box.min.y;
     const hitMeshes:T.Mesh[]=[];

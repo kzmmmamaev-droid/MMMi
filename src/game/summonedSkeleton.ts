@@ -2,6 +2,8 @@ import {sizeWeapon} from './weaponProportions';
 import * as T from 'three';
 import {GLTFLoader,type GLTF} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
+import {gunzipSync} from 'three/addons/libs/fflate.module.js';
+import {normalizedCreatureStride} from './creatureGait';
 import type {ArticulatedActor} from './models';
 import type {DungeonTextureSet} from './textures';
 import {npcBones} from './npcMotion';
@@ -18,7 +20,9 @@ function loadSkeleton(){
         if(!res.ok)throw Error('Skeleton asset HTTP '+res.status);
         return res.arrayBuffer();
       }));
-      const raw=await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      const compressed=new Blob(parts);let raw:ArrayBuffer;
+      try{raw=await new Response(compressed.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();}
+      catch{raw=Uint8Array.from(gunzipSync(new Uint8Array(await compressed.arrayBuffer()))).buffer;}
       return new GLTFLoader().parseAsync(raw,'');
     })().catch(error=>{assetPromise=undefined;throw error;});
   }
@@ -65,20 +69,27 @@ export class SummonedSkeletonPose {
   }
   hand(side='R'){return this.joints.get('Hand'+side)?.bone;}
   update(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0){
-    const w=T.MathUtils.clamp(travel,0,1),attack=1-T.MathUtils.smoothstep(swing,0,1);
+    const {active,amplitude:w}=normalizedCreatureStride(T.MathUtils.clamp(travel,0,1)),attack=1-T.MathUtils.smoothstep(swing,0,1);
     const step=Math.sin(phase),other=-step;
     const hips=this.joints.get('Hips');
-    if(hips)hips.bone.position.y=this.hipsY-.045*w;
-    this.rotate('Hips',0,0,2.4*step*w);
+    const weightShift=Math.sin(t*1.15)*(1-active);
+    if(hips)hips.bone.position.y=this.hipsY-.025*w-.012*Math.abs(weightShift);
+    this.rotate('Hips',0,0,2.0*step*w+1.6*weightShift);
     this.rotate('Spine',6*w+2*Math.sin(t*1.9)+6*attack-10*hurt-7*windup,0,1.3*Math.sin(t*2.1));
     this.rotate('Chest',2*w,4*step*w+18*attack-24*windup,0);
     this.rotate('Neck',-4*w);
     this.rotate('Head',-3*w+3*Math.sin(t*1.3),7*Math.sin(t*.72)*(1-attack)+9*hurt);
     for(const [side,gait] of [['L',step],['R',other]] as const){
-      const bend=Math.max(0,gait)*47*w;
-      this.rotate('Thigh'+side,-37*gait*w);
-      this.rotate('Shin'+side,bend+6*w);
-      this.rotate('Foot'+side,-Math.max(0,gait)*22*w+6*gait*w);
+      const cycle=T.MathUtils.euclideanModulo(phase/(Math.PI*2)+(side==='L'?0:.5),1),stance=.62;
+      const u=cycle<stance?cycle/stance:(cycle-stance)/(1-stance);
+      const forward=cycle<stance?1-2*u:2*T.MathUtils.smoothstep(u,0,1)-1;
+      const lift=cycle<stance?0:Math.sin(Math.PI*u);
+      const idleBend=Math.max(0,weightShift*(side==='L'?1:-1))*3;
+      const thigh=-32*forward*w-2*w*lift;
+      const knee=(7+36*lift)*w+idleBend;
+      this.rotate('Thigh'+side,thigh);
+      this.rotate('Shin'+side,knee);
+      this.rotate('Foot'+side,-thigh-knee+4*lift*w);
       if(side==='L'){
         this.rotate('UpperArmL',27*gait*w*(1-attack)+4*Math.sin(t*1.7),0,-5*attack);
         this.rotate('ForearmL',-12-17*w-9*attack);
@@ -112,7 +123,7 @@ export class SummonedSkeletonPose {
       const world=bone.localToWorld(contact.clone());
       ground=Math.min(ground,this.parent.worldToLocal(world).y);
     }
-    if(Number.isFinite(ground))this.model.position.y=T.MathUtils.clamp(-ground,-.15,.13)+w*.025*Math.abs(Math.cos(phase));
+    if(Number.isFinite(ground))this.model.position.y=T.MathUtils.clamp(-ground,-.15,.13);
     this.model.updateWorldMatrix(true,true);
   }
 }
