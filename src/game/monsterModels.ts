@@ -46,6 +46,8 @@ const BASE_SCALES: Record<RegularMonsterKind, number> = {
   beetle: 1.12,
   imp: 1.0,
   wolf: 1.06,
+  bear: 1.24,
+  demon: 1.47,
   golem: 1.46,
   gargoyle: 1.16,
   sentinel: 1.22,
@@ -1750,6 +1752,8 @@ export function buildDetailedMonsterModel(
     beetle: buildBeetle,
     imp: buildBat,
     wolf: buildWolf,
+    bear: buildWolf,
+    demon: buildBrute,
     golem: buildGolem,
     gargoyle: buildGargoyle,
     sentinel: buildSentinel,
@@ -1781,7 +1785,7 @@ export function buildDetailedMonsterModel(
   let hpBarFill: THREE.Mesh | undefined;
   if (showOverheadBar) {
     const barHeight =
-      kind === 'spider' || kind === 'beetle' || kind === 'wolf' || kind === 'toad' || kind === 'mimic'
+      kind === 'spider' || kind === 'beetle' || kind === 'wolf' || kind === 'bear' || kind === 'toad' || kind === 'mimic'
         ? 1.72 * scale
         : 2.26 * scale;
     const bar = createWorldHpBar(barHeight, isElite ? 1.32 : 0.94, isElite);

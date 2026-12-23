@@ -29,6 +29,8 @@ export type EnemyKind =
   | 'beetle'
   | 'imp'
   | 'wolf'
+  | 'bear'
+  | 'demon'
   | 'golem'
   | 'gargoyle'
   | 'sentinel'

@@ -21,7 +21,7 @@ function leg(hip:Object3D,knee:Object3D,ankle:Object3D,p:number,w:number,crouch:
 
 export function animateEnemyPose(a:ArticulatedActor,s:EnemyMotionState,dt:number){
   const {kind,boss,phase:p,time:t}=s,w=M.clamp(s.travel,0,1),wind=M.smoothstep(s.windup,0,1),hit=M.clamp(s.impact,0,1),hurt=s.hurt;
-  const heavy=kind==='boss'||['knight','sentinel','brute','ogre','golem','mushroom','leshy'].includes(kind);
+  const heavy=kind==='boss'||['knight','sentinel','brute','ogre','golem','demon','mushroom','leshy'].includes(kind);
   const stride=Math.sin(p)*w, breath=Math.sin(t*2.1);
   const groundRig=!!(a.leftKnee&&a.rightKnee&&a.leftAnkle&&a.rightAnkle);
   const flying=kind==='imp'||kind==='wraith';
@@ -47,9 +47,9 @@ export function animateEnemyPose(a:ArticulatedActor,s:EnemyMotionState,dt:number
     left=-.27-.18*w;right=-.25-.18*w;
     settle(a.leftLeg,'x',.35*w+.10*Math.sin(t*5));
     settle(a.rightLeg,'x',.35*w-.10*Math.sin(t*5));
-  }else if(['wolf','toad','spider','beetle'].includes(kind)){
+  }else if(['wolf','bear','toad','spider','beetle'].includes(kind)){
     const insect=kind==='spider'||kind==='beetle';
-    const amp=kind==='wolf'?.55:kind==='toad'?.39:.35;
+    const amp=(kind==='wolf'||kind==='bear')?.55:kind==='toad'?.39:.35;
     left=a.locomotionLegs?0:amp*stride;right=-left;
     settle(a.leftLeg,'x',-left);settle(a.rightLeg,'x',left);
     if(insect&&!a.locomotionLegs){lz=.12*Math.max(0,Math.cos(p))*w;rz=-.12*Math.max(0,-Math.cos(p))*w;}

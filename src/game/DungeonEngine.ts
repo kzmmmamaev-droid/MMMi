@@ -3,6 +3,7 @@ import {damageGrowth,damageRankMultiplier} from './damageGrowth';
 import {mountHeroAvatar} from './heroAvatar';
 import {animateEnemyPose} from './enemyMotion';
 import {mountSummonedSkeleton} from './summonedSkeleton';
+import {importedMonsterSpecies,mountMonsterAvatar} from './monsterAvatar';
 import {storySites,bellReward,village,belfry,templeEntrance,templeClearingRadius,villageName,storyBossName,storyCombatStage,storyCompleteStage,graveyard,villageRadius} from './camp';
 import type {PassiveKey} from './types';
 import {type Companion,buildCompanion,familiars} from './companions';
@@ -173,6 +174,8 @@ const MONSTER_COMBAT_SPECS: Record<EnemyKind, MonsterCombatSpec> = {
   beetle: { name: 'Бронированный Жук', hp: 145, dmg: 15, spd: 3.4, range: 2.15, ranged: false, cd: 0.54, radius: 0.84, xp: 42 },
   imp: { name: 'Вампирская Летучая Мышь', hp: 56, dmg: 10, spd: 5.4, range: 1.9, ranged: false, cd: 0.36, radius: 0.62, xp: 20 },
   wolf: { name: 'Лютый Волк', hp: 78, dmg: 13, spd: 5.5, range: 2.05, ranged: false, cd: 0.4, radius: 0.7, xp: 26 },
+  bear: { name: 'Лютый Медведь', hp: 148, dmg: 16, spd: 4.1, range: 2.4, ranged: false, cd: .85, radius: .96, xp: 40 },
+  demon: { name: 'Рогатый Демон', hp: 226, dmg: 22, spd: 3.8, range: 2.55, ranged: false, cd: .8, radius: .94, xp: 64, heavySlam: true },
   golem: { name: 'Мшистый Голем', hp: 245, dmg: 21, spd: 2.6, range: 2.6, ranged: false, cd: 0.7, radius: 0.98, xp: 66, heavySlam: true, toxicTheme: true },
   gargoyle: { name: 'Каменная Гаргулья', hp: 148, dmg: 17, spd: 4.1, range: 2.35, ranged: false, cd: 0.52, radius: 0.82, xp: 46, heavySlam: true },
   sentinel: { name: 'Ржавый Алебардист', hp: 138, dmg: 16, spd: 3.6, range: 2.7, ranged: false, cd: 0.54, radius: 0.78, xp: 44, heavySlam: true },
@@ -289,7 +292,7 @@ interface EnemyEntity {
   isMiniBoss: boolean;
   bossTier?: BossTier;
   bossArchetype?: BossArchetypeId;
-  visual?: ReturnType<typeof mountSummonedSkeleton>;
+  visual?: ReturnType<typeof mountSummonedSkeleton> | ReturnType<typeof mountMonsterAvatar>;
   linkedChestId?: number;
   dead: boolean;
   deathTimer: number;
@@ -1726,12 +1729,13 @@ export class DungeonEngine {
       baseStats.dmg * this.difficulty * (1 + (floorNum - 1) * 0.24) * (isBoss ? tierDmgMult * miniBossDmgMult : 1)
     );
 
+    const imported=importedMonsterSpecies(kind,bossArch);
     const enemy: EnemyEntity = {
       patrol:{x,z,walk:false,timer:Math.random()*2,heading:0},
       id: this.nextEntityId++,
       kind,
       bossArchetype:bossArch,
-      visual:kind==='skeleton'?mountSummonedSkeleton(actor,true):undefined,
+      visual:kind==='skeleton'?mountSummonedSkeleton(actor,true):imported?mountMonsterAvatar(actor,imported,isBoss):undefined,
       name,
       actor,
       x,
@@ -4778,7 +4782,7 @@ export class DungeonEngine {
       const moved=Math.hypot(e.x-motionX,e.z-motionZ);
       const travel=Math.min(1,moved/Math.max(.001,dt*e.speed*slowMoveMul))*(roaming?.8:1);
       e.moveBlend=THREE.MathUtils.damp(e.moveBlend,travel,12,dt);
-      const strideLength=Math.max(.35,e.baseScale*e.actor.root.scale.x*(e.isBoss?1.55:e.kind==='wolf'?1.25:1.05));
+      const strideLength=Math.max(.35,e.baseScale*e.actor.root.scale.x*(e.isBoss?1.55:e.kind==='wolf'||e.kind==='bear'?1.25:1.05));
       e.walkPhase+=moved/strideLength*Math.PI*2;
       const windup=e.isWindingUp?1-Math.max(0,e.windupTimer)/Math.max(.05,e.windupDuration):0;
       const impact=THREE.MathUtils.clamp(e.attackAnimTimer/.38,0,1);

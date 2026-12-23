@@ -899,7 +899,7 @@ export function getFloorBlueprint(floorNum: number): DungeonBlueprint {
     {
       swarmPool: ['wraith', 'imp', 'cultist', 'sentinel'],
       standardPool: ['sentinel', 'golem', 'gargoyle', 'cultist', 'mimic', 'knight'],
-      elitePool: ['golem', 'knight', 'gargoyle'],
+      elitePool: ['golem', 'knight', 'gargoyle', 'demon'],
     },
   ];
   const allRegularMonsters: EnemyKind[] = [

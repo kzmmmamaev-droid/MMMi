@@ -32,8 +32,8 @@ const starterPacks = [
   [-34,6], [33,7], [-24,26], [22,28], [-3,36], [0,18],
 ] as const;
 const low:EnemyKind[]=['spider','goblin','wolf'];
-const mid:EnemyKind[]=['wolf','goblin','beetle','toad','ratman','mushroom','spider'];
-const high:EnemyKind[]=['leshy','golem','ogre','mushroom','wraith','beetle','cultist','wolf','toad'];
+const mid:EnemyKind[]=['wolf','bear','goblin','beetle','toad','ratman','mushroom','spider'];
+const high:EnemyKind[]=['leshy','golem','demon','bear','ogre','mushroom','wraith','beetle','cultist','wolf','toad'];
 
 // Seeded jittered grid covers the entire circular forest, including off-road areas.
 // Entries are cheap spawn descriptors, not allocated Three.js meshes.
