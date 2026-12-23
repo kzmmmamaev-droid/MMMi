@@ -1,5 +1,6 @@
 import {forestTerrain,woodland} from './woodland';
 import {texturedTerrain} from './terrainMaterials';
+import {sampleMist} from './forestMist';
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -393,7 +394,19 @@ export function createForest() {
   const attr=new T.BufferAttribute(motes,3);
   const dust=new T.Points(new T.BufferGeometry().setAttribute('position',attr),new T.PointsMaterial({color:0xffdf82, size:.18,map:glowMap,blending:T.AdditiveBlending,transparent:true,depthWrite:false}));
   dust.frustumCulled=false;root.add(dust);
-  const mist=Array.from({length:30},(_,i)=>glow(range(52),.62,range(52),9,0x7cc9d5,.13));
+  const mist:T.Sprite[]=[];
+  function updateMist(t:number,px:number,pz:number,extra:number){
+    const clouds=sampleMist(px,pz,t,39+extra*.52,forestRadius);
+    for(let i=0;i<clouds.length;i++){
+      const c=clouds[i];
+      const m=mist[i]??(mist[i]=glow(c.x,.62,c.z,c.width,0x7cc9d5,.13));
+      m.position.set(c.x,.62+height(c.x,c.z),c.z);
+      m.scale.set(c.width,c.height,1);
+      m.material.opacity=.13*c.opacity;
+      m.visible=true;
+    }
+    for(let i=clouds.length;i<mist.length;i++)mist[i].visible=false;
+  }
   function update(t:number,px:number,pz:number,camera:T.Vector3,dt:number){
     const extra=Math.min(45,Math.max(0,Math.hypot(camera.x-px,camera.z-pz,camera.y-height(px,pz))-24));
     for(const label of labels)label.visible=Math.hypot(label.position.x-px,label.position.z-pz)<9;
@@ -409,7 +422,7 @@ export function createForest() {
     fire.baseIntensity=25+Math.sin(t*13)*3+Math.sin(t*9)*3;
     ember.material.opacity=fire.baseIntensity/49;
     flameMat.uniforms.time.value=t;
-    mist.forEach((m,i)=>{m.position.x=px+23*Math.sin(i*41+t*.04);m.position.z=pz+18*Math.sin(i*7+t*.055);m.position.y=.62+height(m.position.x,m.position.z);m.scale.y=1.6;});
+    updateMist(t,px,pz,extra);
     for(let i=0;i<180;i++){
       const phase=t*(.43+.03*(i%7))+i*31.618;
       if(i<32)attr.setXYZ(i,x+.44*Math.sin(phase*3),.6+3*(phase%1),z+.43*Math.cos(i));
@@ -439,7 +452,7 @@ export function createForest() {
       return [...local,...vendorSolids.filter(s=>Math.hypot(x-s.x,z-s.z)<s.radius+3)];
     return local;
   }
-  return {root,hamlet,solids,nearby,update,fire,height,dispose(){for(const npc of residentModels)npc.dispose();hamlet.dispose();trees.dispose();mineral.dispose();groundSurface.dispose();}};
+  return {root,hamlet,solids,nearby,update,fire,height,dispose(){for(const npc of residentModels)npc.dispose();hamlet.dispose();trees.dispose();mineral.dispose();groundSurface.dispose();for(const m of mist)m.material.dispose();}};
 }
 
 // Steps rise toward the rear wall, terminating in a dark stairwell or a daylight exit.
