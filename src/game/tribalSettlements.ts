@@ -1,14 +1,18 @@
 import * as T from 'three';
 import {tribalLayouts} from './tribalLayout';
+import {createTribalHouseLoader} from './tribalHouseLoader';
 
-// Original low-poly settlement kits, batched separately per settlement.
-export function buildTribalSettlements(root:T.Group,height:(x:number,z:number)=>number,shade:(x:number,z:number,r:number)=>void){
+// Imported houses with independently batched palisades, gates and props.
+export function buildTribalSettlements(root:T.Group,height:(x:number,z:number)=>number,shade:(x:number,z:number,r:number)=>void,occlusion:(meshes:T.Mesh[])=>void=()=>{}){
   const box=new T.BoxGeometry(), log=new T.CylinderGeometry(.5,.53,1,7), cone=new T.ConeGeometry(.5,1,7), stone=new T.DodecahedronGeometry(.5);
   const geos={box,log,cone,stone};
   const mat=new T.MeshStandardMaterial({roughness:.96});
   const light=new T.MeshBasicMaterial();
   const obj=new T.Object3D();
+  const loader=createTribalHouseLoader();
   const groups:T.Group[]=[];
+  const loadHouses:(()=>void)[]=[];
+  let disposed=false;
   const flames:T.Mesh[]=[];
   for(const layout of tribalLayouts){
     const {v,houses,fences,towers,fire,gap}=layout;
@@ -27,8 +31,17 @@ export function buildTribalSettlements(root:T.Group,height:(x:number,z:number)=>
       const ox=Math.sin(spin)*.04,oz=Math.cos(spin)*.04;
       for(const s of [-1,1])part('box',goblin?0x273b25:0x351e1e,x+ox,y+.08+s*.16,z+oz,.51,.08,.075,spin,s*.65);
     }
+    const pendingHouses:{h:typeof houses[number],fallback:T.Group}[]=[];
+    function flush(parent:T.Group){
+      for(const {geo,glow,items} of batches.values()){
+        const mesh=new T.InstancedMesh(geo,glow?light:mat,items.length);
+        items.forEach((item,i)=>{mesh.setMatrixAt(i,item.matrix);mesh.setColorAt(i,item.color);});
+        mesh.castShadow=!glow;mesh.receiveShadow=!glow;mesh.computeBoundingSphere();parent.add(mesh);
+      }
+      batches.clear();
+    }
     for(const h of houses){
-      const {x,z,w,d,height:y,front}=h;
+      const {x,z,w,d,front}=h,y=Math.min(h.height*.56,goblin?2.45:3.9);
       const frontZ=z+front*(d/2+.055);
       part('box',goblin?0x514839:0x68655b,x,.19,z,w+.14,.38,d+.14);
       part('box',timber,x,y/2+.16,z,w,y,d);
@@ -76,7 +89,23 @@ export function buildTribalSettlements(root:T.Group,height:(x:number,z:number)=>
         if(h.chief)banner(x,z+front*(d/2+.23),y+.65,front>0?0:Math.PI);
       }
       shade(x,z,Math.max(w,d)*.7);
+      const fallback=new T.Group();fallback.name='House loading placeholder';group.add(fallback);flush(fallback);
+      pendingHouses.push({h,fallback});
     }
+    // Lazy loading: no house assets compete with the player's starting area.
+    // Replace each placeholder only after its complete textured GLTF is ready.
+    let started=false;
+    loadHouses.push(()=>{
+      if(started||disposed)return;started=true;
+      for(const {h,fallback} of pendingHouses){
+        void loader.mount(h,height(h.x,h.z)).then(({root:house,meshes})=>{
+          if(disposed)return;
+          group.add(house);house.updateWorldMatrix(true,true);occlusion(meshes);
+          fallback.removeFromParent();
+          fallback.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();});
+        }).catch(e=>{if(!disposed)console.warn('Keeping tribal house placeholder',h.model,e);});
+      }
+    });
     // Palisade: individually varied stakes and pointed caps, four open gates.
     for(const f of fences){
       const dx=f.x2-f.x1,dz=f.z2-f.z1,len=Math.hypot(dx,dz),n=Math.ceil(len/.60);
@@ -114,13 +143,16 @@ export function buildTribalSettlements(root:T.Group,height:(x:number,z:number)=>
     for(let i=0;i<5;i++)part('log',0x4a2d23,fire.x,.17,fire.z,.22,fire.radius*1.4,.22,i*1.3,1.57);
     const flame=new T.Mesh(cone,new T.MeshBasicMaterial({color:0xff9a32,transparent:true,opacity:.9}));
     flame.position.set(fire.x,height(fire.x,fire.z)+.68,fire.z);flame.scale.set(.9,1.4,.9);group.add(flame);flames.push(flame);
-    for(const {geo,glow,items} of batches.values()){
-      const mesh=new T.InstancedMesh(geo,glow?light:mat,items.length);
-      items.forEach((item,i)=>{mesh.setMatrixAt(i,item.matrix);mesh.setColorAt(i,item.color);});
-      mesh.castShadow=!glow;mesh.receiveShadow=!glow;mesh.computeBoundingSphere();group.add(mesh);
-    }
+    flush(group);
     group.visible=false;
   }
   return {walls:tribalLayouts.flatMap(l=>l.walls),fires:tribalLayouts.map(l=>l.fire),
-    update(t:number,x:number,z:number,extra:number){groups.forEach((g,i)=>{const v=tribalLayouts[i].v;g.visible=Math.hypot(x-v.x,z-v.z)<v.clearing+75+extra;flames[i].scale.set(.9+.12*Math.sin(t*8),1.4+.22*Math.sin(t*11+i),.9);});}};
+    update(t:number,x:number,z:number,extra:number){groups.forEach((g,i)=>{
+      const v=tribalLayouts[i].v,dist=Math.hypot(x-v.x,z-v.z);
+      if(dist<v.clearing+155+extra)loadHouses[i]();
+      g.visible=dist<v.clearing+75+extra;
+      flames[i].scale.set(.9+.12*Math.sin(t*8),1.4+.22*Math.sin(t*11+i),.9);
+    });},
+    dispose(){disposed=true;loader.dispose();groups.forEach(g=>g.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();}));flames.forEach(f=>f.material instanceof T.Material&&f.material.dispose());Object.values(geos).forEach(g=>g.dispose());mat.dispose();light.dispose();}
+  };
 }

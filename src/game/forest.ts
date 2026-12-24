@@ -410,7 +410,7 @@ export function createForest() {
   }
   for(const group of gateGroups.values())sceneryOcclusion.add(group);
   const hamlet=buildVillage(root,height,shade,vendors);
-  const tribes=buildTribalSettlements(root,height,shade);solids.push(...tribes.fires);
+  const tribes=buildTribalSettlements(root,height,shade,sceneryOcclusion.add);solids.push(...tribes.fires);
   const groundSurface=texturedTerrain(texture(soil),new T.CanvasTexture(control.canvas),hamlet.grainMap);
   const groundTiles=geometries.map(geometry=>{const mesh=new T.Mesh(geometry,groundSurface.material);mesh.receiveShadow=true;mesh.visible=false;root.add(mesh);return mesh;});
   const motes=new Float32Array(180*3);
@@ -477,7 +477,7 @@ export function createForest() {
       return [...local,...vendorSolids.filter(s=>Math.hypot(x-s.x,z-s.z)<s.radius+3)];
     return local;
   }
-  return {root,hamlet,tribalWalls:tribes.walls,solids,nearby,update,fire,height,dispose(){for(const npc of residentModels)npc.dispose();hamlet.dispose();trees.dispose();mineral.dispose();groundSurface.dispose();for(const m of mist)m.material.dispose();}};
+  return {root,hamlet,tribalWalls:tribes.walls,solids,nearby,update,fire,height,dispose(){for(const npc of residentModels)npc.dispose();hamlet.dispose();tribes.dispose();trees.dispose();mineral.dispose();groundSurface.dispose();for(const m of mist)m.material.dispose();}};
 }
 
 // Steps rise toward the rear wall, terminating in a dark stairwell or a daylight exit.
