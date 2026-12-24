@@ -1,5 +1,5 @@
 import { MagicVfx } from './magicVfx';
-import {nextSlashDirection,type SlashDirection} from './heroCombatPose';
+import {nextSlashDirection,randomAttackSide,advanceMelee,meleeFrame,MELEE_CONTACT,type MeleeClock,type MeleeFrame,type SlashDirection} from './heroCombatPose';
 import {damageGrowth,damageRankMultiplier} from './damageGrowth';
 import {mountHeroAvatar} from './heroAvatar';
 import {animateEnemyPose} from './enemyMotion';
@@ -290,6 +290,8 @@ interface EnemyEntity {
   walkPhase: number;
   baseScale: number;
   attackAnimTimer: number;
+  meleeSwing?:MeleeClock;
+  attackDirection?:SlashDirection;
   moveBlend: number;
   telegraphRing: THREE.Mesh | null;
   xpValue: number;
@@ -307,6 +309,7 @@ interface EnemyEntity {
 }
 
 interface AllyEntity {
+  meleeSwing?:MeleeClock;
   kind?:Companion;
   animate?:ReturnType<typeof buildCompanion>['animate'];
   visualDispose?:()=>void;
@@ -2421,7 +2424,7 @@ export class DungeonEngine {
     this.strikePending=true;
     this.skillSwing=false;
     this.attackCombo = (this.attackCombo + 1) % 3;
-    if(this.heroClass==='warrior')this.slashDirection=nextSlashDirection(this.slashDirection);
+    this.slashDirection=nextSlashDirection(this.slashDirection);
 
     if (this.cursorAimActive) {
       this.aimTowardCursor();
@@ -2445,7 +2448,7 @@ export class DungeonEngine {
     this.spawnSlashArc(
       this.playerX + dirX * 1.1, py + 1.1, this.playerZ + dirZ * 1.1,
       this.playerYaw, cls.attackRange * 0.85, slashColor,
-      this.heroClass==='warrior'?this.slashDirection:this.heroClass==='rogue'?1:this.attackCombo===0?-1:1
+      this.slashDirection
     );
     const dmgMult = this.attackCombo === 2 ? 1.35 : 1.0;
     this.damageEnemiesInCone(
@@ -2506,7 +2509,7 @@ export class DungeonEngine {
       // owner position when the room has no free formation slot.
       a.x=this.playerX;a.z=this.playerZ;this.constrainToArena(a);
     }
-    a.returning=false;a.followStall=0;a.recallRetry=0;a.stride=0;a.catchingUp=false;a.roamGoal=null;a.roamTimer=1.2+(a.id%7)*.47;
+    a.meleeSwing=undefined;a.returning=false;a.followStall=0;a.recallRetry=0;a.stride=0;a.catchingUp=false;a.roamGoal=null;a.roamTimer=1.2+(a.id%7)*.47;
     a.attackTimer=Math.max(a.attackTimer,.22);
     a.actor.root.position.set(a.x,this.getGroundY(a.x,a.z),a.z);
     a.actor.root.rotation.y=a.yaw=this.playerYaw;
@@ -2536,9 +2539,9 @@ export class DungeonEngine {
         const fallback=a.animate,visual=mountMonsterAvatar(a.actor,kind,false,kind==='bear'?1.66:1.20);
         let imported=false;
         void visual.ready.then(ready=>{imported=ready===true;});
-        a.animate=(t,phase,travel,swing,strideRatio)=>{
-          if(!imported)fallback?.(t,phase,travel,swing,strideRatio);
-          visual.animate(t,phase,travel,swing,0,0,strideRatio);
+        a.animate=(t,phase,travel,swing,strideRatio,strike)=>{
+          if(!imported)fallback?.(t,phase,travel,swing,strideRatio,strike);
+          visual.animate(t,phase,travel,swing,0,0,strideRatio,strike);
         };
         a.visualDispose=visual.dispose;
       }
@@ -2579,7 +2582,7 @@ export class DungeonEngine {
     this.allies.push({
       id: this.nextEntityId++,
       actor,
-      animate:visual.animate,
+      animate:(t,phase,travel,swing,strideRatio,strike)=>visual.animate(t,phase,travel,swing,0,0,strideRatio,strike),
       visualDispose:visual.dispose,
       x: body.x,
       z: body.z,
@@ -4114,7 +4117,7 @@ export class DungeonEngine {
     const progress=1-this.attackSwingTimer/this.swingDuration;
     if(this.heroAvatar?.ready)this.heroAvatar.update(dt,elapsed,this.playerX-oldX,this.playerZ-oldZ,this.playerYaw,progress,this.attackCombo,this.skillSwing,THREE.MathUtils.clamp(this.hitFlashTimer/.16,0,1),jump,false,this.slashDirection);
     else this.motion.update(dt,elapsed,this.playerX-oldX,this.playerZ-oldZ,this.playerYaw,progress,this.attackCombo,this.skillSwing,this.slashDirection,jump);
-    if(this.strikePending && progress>=.43)this.resolveBasicStrike();
+    if(this.strikePending && progress>=MELEE_CONTACT)this.resolveBasicStrike();
 
     this.playerLight.position.set(this.playerX, playerY + 3.4, this.playerZ);
     this.keyLight.position.set(this.playerX + 14, playerY + 24, this.playerZ + 12);
@@ -4220,6 +4223,37 @@ export class DungeonEngine {
     }
   }
 
+  private resolveAllyStrike(a:AllyEntity,target:EnemyEntity){
+          const dx=target.x-a.x,dz=target.z-a.z;
+          const ay = this.getGroundY(a.x, a.z);
+          const ty=this.getGroundY(target.x,target.z)+1;
+          const color=a.kind?familiars[a.kind].color:0x2dd4bf;
+          if(a.kind==='spirit'){
+            // Single short-lived arc, relative to the caster.
+            const path=new THREE.CurvePath<THREE.Vector3>();
+            let prev=new THREE.Vector3();
+            for(let j=1;j<=8;j++){
+              const u=j/8;
+              const next=new THREE.Vector3(dx*u,(ty-ay-1.55)*u+(j===8?0:.18*Math.sin(j*2.4)),dz*u);
+              path.add(new THREE.LineCurve3(prev,next));
+              prev=next;
+            }
+            const mesh=new THREE.Mesh(new THREE.TubeGeometry(path,24,.046,4,false),
+              new THREE.MeshBasicMaterial({color:0xc9bbff,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
+            mesh.position.set(a.x,ay+1.55,a.z);
+            const glowSamples=Math.min(32,Math.max(4,Math.ceil(path.getLength()/.24)));
+            for(let j=0;j<=glowSamples;j++){
+              const pt=path.getPoint(j/glowSamples);
+              this.magicVfx.arcGlow(a.x+pt.x,ay+1.55+pt.y,a.z+pt.z,0xc9bbff);
+            }
+            this.vfxGroup.add(mesh);
+            this.particles.push({mesh,vx:0,vy:0,vz:0,gravity:0,life:.21,maxLife:.21});
+          }
+          this.spawnParticles(target.x,ty,target.z,color,5,3.8);
+          const power=a.kind?1:1+damageGrowth(.15*this.passives.offense);
+          this.applyDamageToEnemy(target,a.damage*power,a.kind==='spirit'?0:.75,0,0,false);
+  }
+
   private updateAllies(dt: number, elapsed: number): void {
     const ownerMovement=this.allyOwnerLast?Math.hypot(this.playerX-this.allyOwnerLast.x,this.playerZ-this.allyOwnerLast.z):0;
     this.allyOwnerLast={x:this.playerX,z:this.playerZ};
@@ -4285,7 +4319,14 @@ export class DungeonEngine {
         }
       }
 
-      if (target) {
+      if(a.returning)a.meleeSwing=undefined;
+      if(a.meleeSwing){
+        const clock=a.meleeSwing;
+        const victim=this.enemies.find(e=>e.id===clock.targetId&&!e.dead);
+        if(victim)face(victim.x-a.x,victim.z-a.z);
+        if(advanceMelee(clock,dt)&&victim&&Math.hypot(victim.x-a.x,victim.z-a.z)<=a.attackRange+victim.radius*.6+.5&&this.hasLineOfSight(a.x,a.z,victim.x,victim.z))this.resolveAllyStrike(a,victim);
+        if(clock.elapsed>=clock.duration)a.meleeSwing=undefined;
+      }else if (target) {
         a.followStall=0;a.roamGoal=null;a.catchingUp=false;
         const dx = target.x - a.x;
         const dz = target.z - a.z;
@@ -4321,34 +4362,8 @@ export class DungeonEngine {
 
         } else if (a.attackTimer <= 0) {
           a.attackTimer = a.attackCooldown;
-          a.actor.rightArm.rotation.x = -1.45;
-          const ay = this.getGroundY(a.x, a.z);
-          const ty=this.getGroundY(target.x,target.z)+1;
-          const color=a.kind?familiars[a.kind].color:0x2dd4bf;
-          if(a.kind==='spirit'){
-            // Single short-lived arc, relative to the caster.
-            const path=new THREE.CurvePath<THREE.Vector3>();
-            let prev=new THREE.Vector3();
-            for(let j=1;j<=8;j++){
-              const u=j/8;
-              const next=new THREE.Vector3(dx*u,(ty-ay-1.55)*u+(j===8?0:.18*Math.sin(j*2.4)),dz*u);
-              path.add(new THREE.LineCurve3(prev,next));
-              prev=next;
-            }
-            const mesh=new THREE.Mesh(new THREE.TubeGeometry(path,24,.046,4,false),
-              new THREE.MeshBasicMaterial({color:0xc9bbff,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
-            mesh.position.set(a.x,ay+1.55,a.z);
-            const glowSamples=Math.min(32,Math.max(4,Math.ceil(path.getLength()/.24)));
-            for(let j=0;j<=glowSamples;j++){
-              const pt=path.getPoint(j/glowSamples);
-              this.magicVfx.arcGlow(a.x+pt.x,ay+1.55+pt.y,a.z+pt.z,0xc9bbff);
-            }
-            this.vfxGroup.add(mesh);
-            this.particles.push({mesh,vx:0,vy:0,vz:0,gravity:0,life:.21,maxLife:.21});
-          }
-          this.spawnParticles(target.x,ty,target.z,color,5,3.8);
-          const power=a.kind?1:1+damageGrowth(.15*this.passives.offense);
-          this.applyDamageToEnemy(target,a.damage*power,a.kind==='spirit'?0:.75,0,0,false);
+          if(a.kind==='spirit')this.resolveAllyStrike(a,target);
+          else a.meleeSwing={duration:Math.min(a.attackCooldown,.46),elapsed:0,direction:randomAttackSide(),targetId:target.id};
         }
       } else {
         // Independent, loose follow: a companion waits inside its own band,
@@ -4416,7 +4431,9 @@ export class DungeonEngine {
         damp(a.actor.rightKnee,Math.max(0,-sw)*.58);
       }
       a.actor.root.position.set(a.x, this.getGroundY(a.x, a.z), a.z);
-      if(a.animate)a.animate(elapsed+a.id*.173,a.walkPhase,a.stride,swing,a.quadrupedStride);
+      const strike=a.meleeSwing?meleeFrame(a.meleeSwing):undefined;
+      if(!a.kind&&strike)animateEnemyPose(a.actor,{kind:'skeleton',phase:a.walkPhase,travel:0,time:elapsed,windup:0,impact:0,hurt:0,strike},dt);
+      if(a.animate)a.animate(elapsed+a.id*.173,a.walkPhase,a.stride,swing,a.quadrupedStride,strike);
     }
   }
 
@@ -4524,6 +4541,7 @@ export class DungeonEngine {
 
       if (e.stunTimer > 0) {
         e.stunTimer -= dt;
+        e.meleeSwing=undefined;e.attackAnimTimer=0;
         e.moveBlend=THREE.MathUtils.damp(e.moveBlend,0,16,dt);
         animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:isQuadruped(e.kind)?e.moveBlend:normalizedCreatureStride(e.moveBlend).amplitude,time:elapsed+e.id*.37,windup:0,impact:0,hurt:.65,strideRatio:e.quadrupedStride},dt);
         e.visual?.animate(elapsed,e.walkPhase,e.moveBlend,1,.65,0,e.quadrupedStride);
@@ -4581,7 +4599,18 @@ export class DungeonEngine {
       const motionX=e.x,motionZ=e.z;
       const enemyGroundY = this.getGroundY(e.x, e.z);
       let isChasingMove = false;
-      if (e.isWindingUp) {
+      const species=importedMonsterSpecies(e.kind,e.bossArchetype);
+      const usesSweep=species!=='spider'&&!e.isRanged;
+      if(e.meleeSwing){
+        const clock=e.meleeSwing;
+        const victim=clock.targetId===undefined?undefined:this.allies.find(a=>a.id===clock.targetId&&!a.dead);
+        const tx=victim?.x??this.playerX,tz=victim?.z??this.playerZ;
+        if(advanceMelee(clock,dt*slowActionMul)&&(clock.targetId===undefined||victim)&&
+          Math.hypot(tx-e.x,tz-e.z)<=e.attackRange+.85&&this.hasLineOfSight(e.x,e.z,tx,tz)){
+          if(victim)this.damageAlly(victim,e.damage);else this.damagePlayer(e.damage);
+        }
+        if(clock.elapsed>=clock.duration)e.meleeSwing=undefined;
+      }else if (e.isWindingUp) {
         e.windupTimer -= dt * slowActionMul;
         if (e.telegraphRing) {
           const mat = e.telegraphRing.material as THREE.MeshBasicMaterial;
@@ -4720,15 +4749,18 @@ export class DungeonEngine {
       } else if (!e.isRanged && canAggro && dist <= e.attackRange + 0.5 && e.attackTimer <= 0) {
         if (e.heavySlam) {
           e.isWindingUp = true;
+          e.attackDirection=randomAttackSide();
           e.windupTimer = e.windupDuration;
         } else {
           e.attackTimer = e.attackCooldown;
           e.attackAnimTimer = 0.38;
-          if (targetAlly) {
-            this.damageAlly(targetAlly, e.damage);
-          } else {
-            this.damagePlayer(e.damage);
-          }
+          if(usesSweep){
+            e.attackDirection=randomAttackSide();
+            const duration=Math.min(e.attackCooldown,isQuadruped(species)?.48:.42);
+            e.attackAnimTimer=duration;
+            e.meleeSwing={duration,elapsed:0,direction:e.attackDirection,targetId:targetAlly?.id};
+          }else if(targetAlly)this.damageAlly(targetAlly,e.damage);
+          else this.damagePlayer(e.damage);
         }
       }
 
@@ -4736,7 +4768,6 @@ export class DungeonEngine {
         e.attackAnimTimer<=0 && e.alertTimer<=0 && !this.loadedCustomMap &&
         this.wander(e,dt,slowMoveMul);
       const moved=Math.hypot(e.x-motionX,e.z-motionZ);
-      const species=importedMonsterSpecies(e.kind,e.bossArchetype);
       const speed=moved/Math.max(.001,dt),scale=e.baseScale*e.actor.root.scale.x;
       const height=scale*monsterCatalog[species].height;
       const quad=isQuadruped(species)?quadrupedGait(speed,height,species):undefined;
@@ -4747,8 +4778,11 @@ export class DungeonEngine {
       const windup=e.isWindingUp?1-Math.max(0,e.windupTimer)/Math.max(.05,e.windupDuration):0;
       const impact=THREE.MathUtils.clamp(e.attackAnimTimer/.38,0,1);
       const hurt=THREE.MathUtils.clamp(e.hitFlashTimer/.14,0,1);
-      animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:isQuadruped(species)?e.moveBlend:normalizedCreatureStride(e.moveBlend).amplitude,time:elapsed+e.id*.37,windup,impact,hurt,strideRatio:e.quadrupedStride},dt);
-      e.visual?.animate(elapsed+e.id*.37,e.walkPhase,e.moveBlend,1-impact,hurt,windup,e.quadrupedStride);
+      const strike:MeleeFrame|undefined=e.meleeSwing?meleeFrame(e.meleeSwing):
+        usesSweep&&e.heavySlam&&(e.isWindingUp||e.attackAnimTimer>0)?
+        {direction:e.attackDirection??1,progress:e.isWindingUp?windup*MELEE_CONTACT:MELEE_CONTACT+(1-MELEE_CONTACT)*(1-THREE.MathUtils.clamp(e.attackAnimTimer/.42,0,1))}:undefined;
+      animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:isQuadruped(species)?e.moveBlend:normalizedCreatureStride(e.moveBlend).amplitude,time:elapsed+e.id*.37,windup,impact,hurt,strideRatio:e.quadrupedStride,strike},dt);
+      e.visual?.animate(elapsed+e.id*.37,e.walkPhase,e.moveBlend,1-impact,hurt,windup,e.quadrupedStride,strike);
 
       e.actor.root.position.set(e.x, this.getGroundY(e.x, e.z), e.z);
     }

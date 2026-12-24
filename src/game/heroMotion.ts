@@ -97,8 +97,8 @@ export class HeroMotion {
     const hit = smoothstep(progress, 0.22, 0.46) * (1 - smoothstep(progress, 0.5, 0.96));
     const follow = smoothstep(progress, 0.39, 0.66) * (1 - smoothstep(progress, 0.66, 1));
     const sweep = wind - 0.92 * follow;
-    const reverse = warrior&&!skill?slashDirection<0:combo===0;
-    const offhand = rogue && reverse && !skill && !a.shieldPivot?.visible;
+    const reverse = !skill?slashDirection<0:combo===0;
+    const offhand = rogue && reverse && skill && !a.shieldPivot?.visible;
     const strength = skill ? 1.12 : combo === 2 ? 1 : 0.87;
     // The staff is used as a physical weapon for basic attacks; only spells use the channel pose.
     const casting = ranged && skill;
@@ -211,7 +211,7 @@ export class HeroMotion {
         sign * (0.15 + 0.075 * run + 0.19 * wind * pulse + 0.12 * hit * pulse),
         'YXZ',
       );
-      if(warrior&&!skill&&i===1){
+      if(!skill&&i===1){
         const arc=swordArc(progress,slashDirection);
         arm.rotation.y=lerp(arm.rotation.y,arc.handAngle,arc.weight);
         arm.rotation.x=lerp(arm.rotation.x,-1.02+arc.handHeight,arc.weight);
@@ -228,7 +228,7 @@ export class HeroMotion {
           -0.13 - 0.18 * follow * pulse,
           'YXZ',
         );
-        if(warrior&&!skill&&progress<1){
+        if(!skill&&progress<1){
           const arc=swordArc(progress,slashDirection);
           a.weaponPivot.parent!.updateWorldMatrix(true,false);
           const world=a.root.getWorldQuaternion(new Quaternion()).multiply(new Quaternion().setFromEuler(new Euler(arc.bladePitch,arc.bladeAngle,.10*slashDirection,'YXZ')));

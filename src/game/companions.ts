@@ -1,3 +1,4 @@
+import {pawSwipePose,type MeleeFrame} from './heroCombatPose';
 import * as T from 'three';
 import {addShadow,type ArticulatedActor} from './models';
 import type {DungeonTextureSet} from './textures';
@@ -244,7 +245,7 @@ export function buildCompanion(kind:Companion,textures:DungeonTextureSet){
   hpBarFill.position.set(-.65,0,.008);hpBarGroup.add(bg,hpBarFill);hpBarGroup.visible=false;
   const [leftArm,leftLeg,rightArm,rightLeg]=joints;
   const actor:ArticulatedActor={root,bodyGroup,leftArm,leftLeg,rightArm,rightLeg,weaponPivot:head,hitMeshes,hpBarFill,hpBarGroup};
-  function animate(t:number,phase:number,travel:number,swing:number,strideRatio?:number){
+  function animate(t:number,phase:number,travel:number,swing:number,strideRatio?:number,strike?:MeleeFrame){
     const bite=Math.sin(Math.PI*M.clamp(swing,0,1));
     if(spirit){
       bodyGroup.position.y=.075*Math.sin(t*2.7);bodyGroup.rotation.x=.12*bite;
@@ -253,20 +254,24 @@ export function buildCompanion(kind:Companion,textures:DungeonTextureSet){
       leftArm.rotation.set(-.20-.84*bite,.08,.04);rightArm.rotation.set(-.20-.84*bite,-.08,-.04);
       leftLeg.rotation.set(0,0,0);rightLeg.rotation.set(0,0,0);
     }else{
-      const profile=quadrupedProfile(bear?'bear':'wolf',travel,strideRatio);
+      const swipe=strike?pawSwipePose(strike.progress,strike.direction):undefined;
+      const profile=quadrupedProfile(bear?'bear':'wolf',travel*(1-(swipe?.weight??0)),strideRatio);
       const height=bear?1.66:1.20,cycle=M.euclideanModulo(phase/(Math.PI*2),1);
       const body=quadrupedBody(profile,cycle,height);
       bodyGroup.position.y=body.y+.009*Math.sin(t*2.5)*(1-profile.active);
-      bodyGroup.rotation.z=body.roll;
-      bodyGroup.rotation.x=body.pitch;
+      bodyGroup.position.y+=(swipe?.bodyY??0)*height;
+      bodyGroup.position.z=(swipe?.forward??0)*height;
+      bodyGroup.rotation.z=body.roll+(swipe?.roll??0);
+      bodyGroup.rotation.x=body.pitch+(swipe?.pitch??0);
       // The fallback follows the same footfall sequence as the imported skin.
       for(const leg of legs){
         const step=quadrupedFoot(profile,cycle,leg.front,leg.side<0?'R':'L',height);
-        const y=(bear?.12:.085)-leg.height-bodyGroup.position.y+step.lift+leg.upper.position.z*body.pitch;
-        const angles=solveQuadrupedLeg(y,step.z,leg.upperLen,leg.lowerLen,leg.front);
+        const hitting=swipe&&leg.front&&leg.side===(swipe.direction===-1?1:-1);
+        const y=(bear?.12:.085)-leg.height-bodyGroup.position.y+step.lift+leg.upper.position.z*bodyGroup.rotation.x+(hitting?swipe.lift*height:0);
+        const angles=solveQuadrupedLeg(y,step.z-bodyGroup.position.z+(hitting?swipe.reach*height:0),leg.upperLen,leg.lowerLen,leg.front);
         leg.upper.rotation.set(angles.upper,0,0);
         leg.lower.rotation.set(angles.lower,0,0);
-        leg.paw.rotation.set(angles.paw+step.pitch-body.pitch,0,0);
+        leg.paw.rotation.set(angles.paw+step.pitch-bodyGroup.rotation.x+(hitting?swipe.pawPitch:0),0,0);
       }
       head.rotation.x=-body.pitch*.6+.045*body.gather*profile.gallop+.17*bite;
       head.position.z=(bear?.96:.92)+.14*bite;

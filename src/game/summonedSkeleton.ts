@@ -1,3 +1,5 @@
+import {HumanoidStrikeRig} from './humanoidStrikeRig';
+import type {MeleeFrame} from './heroCombatPose';
 import {sizeWeapon} from './weaponProportions';
 import {loadImportedWeapon} from './importedWeapons';
 import type {ItemIconId} from './types';
@@ -36,6 +38,7 @@ const X=new T.Vector3(1,0,0),Y=new T.Vector3(0,1,0),Z=new T.Vector3(0,0,1);
 // The asset is posed once before construction. Rotations always start from
 // that neutral pose, so neither the idle nor the run can revert to a T-pose.
 export class SummonedSkeletonPose {
+  private slashRig:HumanoidStrikeRig;
   private joints=new Map<string,Joint>();
   private hipsY=0;
   private palmAxes=new Map<string,T.Vector3>();
@@ -44,6 +47,7 @@ export class SummonedSkeletonPose {
   private feet:{bone:T.Bone,contacts:T.Vector3[]}[]=[];
   private q=new T.Quaternion();
   constructor(private model:T.Group,private parent:T.Group){
+    this.slashRig=new HumanoidStrikeRig(model,'R');
     model.updateWorldMatrix(true,true);
     const world=model.getWorldQuaternion(new T.Quaternion());
     for(const [name,bone] of npcBones(model)){
@@ -61,6 +65,7 @@ export class SummonedSkeletonPose {
       const foot=this.joints.get('Foot'+side)?.bone;if(!foot)continue;
       this.feet.push({bone:foot,contacts:[-.01,.105].map(z=>foot.worldToLocal(model.localToWorld(new T.Vector3(s*.125,0,z))))});
     }
+    const grip=this.grips.get('R');if(grip)this.slashRig.setGripAxis(grip.axis);
   }
   private rotate(name:string,rx=0,ry=0,rz=0){
     const j=this.joints.get(name);if(!j)return;
@@ -70,7 +75,9 @@ export class SummonedSkeletonPose {
     if(rz)q.multiply(this.q.setFromAxisAngle(j.z,T.MathUtils.degToRad(rz)));
   }
   hand(side='R'){return this.joints.get('Hand'+side)?.bone;}
-  update(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0,_strideRatio?:number){
+  update(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0,_strideRatio?:number,strike?:MeleeFrame){
+    this.slashRig.restoreClip();
+    if(strike){swing=1;windup=0;travel=0;}
     const {active,amplitude:w}=normalizedCreatureStride(T.MathUtils.clamp(travel,0,1)),attack=1-T.MathUtils.smoothstep(swing,0,1);
     const step=Math.sin(phase),other=-step;
     const hips=this.joints.get('Hips');
@@ -119,6 +126,7 @@ export class SummonedSkeletonPose {
         }
       }
     }
+    if(strike)this.slashRig.apply(strike);
     // Keep the lowest heel/toe near the terrain while the other leg swings.
     let ground=Infinity;
     for(const {bone,contacts} of this.feet)for(const contact of contacts){
@@ -272,8 +280,8 @@ export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false,textu
   }).catch(error=>{if(!disposed)console.warn('Summoned skeleton asset unavailable; using built-in model',error);});
   return {
     weaponIcon,
-    animate(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0,_strideRatio?:number){
-      pose?.update(t,phase,travel,swing,hurt,windup);positionWeapon();
+    animate(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0,_strideRatio?:number,strike?:MeleeFrame){
+      pose?.update(t,phase,travel,swing,hurt,windup,_strideRatio,strike);positionWeapon();
     },
     dispose(){
       disposed=true;

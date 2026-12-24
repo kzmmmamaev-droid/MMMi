@@ -1,8 +1,9 @@
+import {pawSwipePose,swordArc,type MeleeFrame} from './heroCombatPose';
 import {MathUtils as M, type Object3D} from 'three';
 import {isQuadruped,quadrupedProfile,quadrupedBody,quadrupedFoot,solveQuadrupedLeg} from './quadrupedGait';
 import type {ArticulatedActor,EnemyKind,BossArchetypeId} from './models';
 
-export type EnemyMotionState={kind:EnemyKind;boss?:BossArchetypeId;phase:number;travel:number;time:number;windup:number;impact:number;hurt:number;strideRatio?:number};
+export type EnemyMotionState={kind:EnemyKind;boss?:BossArchetypeId;phase:number;travel:number;time:number;windup:number;impact:number;hurt:number;strideRatio?:number;strike?:MeleeFrame};
 const tau=2*Math.PI;
 function leg(hip:Object3D,knee:Object3D,ankle:Object3D,p:number,w:number,crouch:number,heavy:boolean){
   const cycle=M.euclideanModulo(p/tau,1),stance=heavy?.64:.56;
@@ -26,23 +27,26 @@ export function animateEnemyPose(a:ArticulatedActor,s:EnemyMotionState,dt:number
   const stride=Math.sin(p)*w, breath=Math.sin(t*2.1);
   const groundRig=!!(a.leftKnee&&a.rightKnee&&a.leftAnkle&&a.rightAnkle);
   const flying=kind==='imp'||kind==='wraith';
-  const attack=hit>0?M.smoothstep(hit,0,1):0;
-  const anticipation=wind*(1-attack);
+  const attack=s.strike?0:hit>0?M.smoothstep(hit,0,1):0;
+  const anticipation=s.strike?0:wind*(1-attack);
   const settle=(o:Object3D|undefined,axis:'x'|'y'|'z',target:number,rate=15)=>{if(o)o.rotation[axis]=M.damp(o.rotation[axis],target,rate,dt);};
   if(isQuadruped(kind)&&a.locomotionLegs?.length){
-    const phase=M.euclideanModulo(p/tau,1),profile=quadrupedProfile(kind,w*(1-.65*attack)*(1-.5*anticipation),s.strideRatio);
+    const swipe=s.strike?pawSwipePose(s.strike.progress,s.strike.direction):undefined;
+    const phase=M.euclideanModulo(p/tau,1),profile=quadrupedProfile(kind,w*(1-(swipe?.weight??0))*(1-.65*attack)*(1-.5*anticipation),s.strideRatio);
     const height=1.15,body=quadrupedBody(profile,phase,height);
-    const pitch=body.pitch-.10*anticipation+.12*attack;
-    const y=body.y-.035*anticipation+.025*attack;
-    a.bodyGroup.rotation.set(pitch,0,body.roll);
+    const pitch=body.pitch+(swipe?.pitch??(-.10*anticipation+.12*attack));
+    const y=body.y+(swipe?.bodyY??(-.035*anticipation+.025*attack))*height;
+    a.bodyGroup.rotation.set(pitch,0,body.roll+(swipe?.roll??0));
+    a.bodyGroup.position.z=(swipe?.forward??0)*height*a.bodyGroup.scale.x;
     a.bodyGroup.position.y=y*a.bodyGroup.scale.x;
     for(const limb of a.locomotionLegs){
       if(!limb.ankle)continue;
       const front=limb.index===0,step=quadrupedFoot(profile,phase,front,limb.side>0?'L':'R',height);
-      const angles=solveQuadrupedLeg(.05-limb.hip.position.y-y+step.lift+limb.hip.position.z*pitch,
-        step.z,Math.abs(limb.knee.position.y),Math.abs(limb.ankle.position.y),front);
+      const hitting=swipe&&front&&limb.side===(swipe.direction===-1?1:-1);
+      const angles=solveQuadrupedLeg(.05-limb.hip.position.y-y+step.lift+limb.hip.position.z*pitch+(hitting?swipe.lift*height:0),
+        step.z-(swipe?.forward??0)*height+(hitting?swipe.reach*height:0),Math.abs(limb.knee.position.y),Math.abs(limb.ankle.position.y),front);
       limb.hip.rotation.set(angles.upper,0,0);limb.knee.rotation.set(angles.lower,0,0);
-      limb.ankle.rotation.set(angles.paw+step.pitch-pitch,0,0);
+      limb.ankle.rotation.set(angles.paw+step.pitch-pitch+(hitting?swipe.pawPitch:0),0,0);
     }
     settle(a.tailPivot,'x',.11*body.gather*profile.gallop);
     settle(a.tailPivot,'y',Math.sin(t*2.7+p)*(kind==='bear'?.07:.18));
@@ -110,6 +114,17 @@ export function animateEnemyPose(a:ArticulatedActor,s:EnemyMotionState,dt:number
   settle(a.leftArm,'x',left);settle(a.rightArm,'x',right);
   settle(a.leftArm,'z',lz);settle(a.rightArm,'z',rz);
   settle(a.leftElbow,'x',-el);settle(a.rightElbow,'x',-er);
+  if(s.strike){
+    const arc=swordArc(s.strike.progress,s.strike.direction);
+    a.rightArm.rotation.x=M.lerp(right,-1.47+arc.handHeight,arc.weight);
+    a.rightArm.rotation.y=-arc.handAngle*arc.weight;
+    a.rightArm.rotation.z=M.lerp(rz,-.24,arc.weight);
+    if(a.rightElbow)a.rightElbow.rotation.x=M.lerp(-er,-.36,arc.weight);
+    yaw+=arc.bodyTurn;
+    if(a.weaponPivot)a.weaponPivot.rotation.y=arc.bladeAngle*.30*arc.weight;
+  }else{
+    settle(a.rightArm,'y',0);settle(a.weaponPivot,'y',0);
+  }
   // Elbows bend forward; knees fold backwards and the ankle counter-rotates.
   settle(a.weaponPivot,'x',.12*stride-.22*anticipation+.20*attack);
   settle(a.headGroup,'x',-pitch*.55+.08*hurt);

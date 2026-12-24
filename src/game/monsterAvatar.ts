@@ -8,6 +8,8 @@ import {monsterAssetParts as assets,monsterAssetRevision} from './monsterAssetPa
 import {normalizedCreatureStride} from './creatureGait';
 import {isQuadruped} from './quadrupedGait';
 import {QuadrupedRig} from './quadrupedRig';
+import {HumanoidStrikeRig} from './humanoidStrikeRig';
+import type {MeleeFrame} from './heroCombatPose';
 export type Species=keyof typeof assets;
 export const monsterCatalog:Record<Species,{name:string,height:number}> = {
   goblin:{name:'Гоблин',height:1.35},wolf:{name:'Волк',height:1.15},
@@ -82,29 +84,31 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
   const ownedMaterials=new Set<T.Material>(),skins=new Set<T.Skeleton>();
   const actions=new Map<string,T.AnimationAction>(),contacts:Contact[]=[];
   const point=new T.Vector3(),inverse=new T.Matrix4(),local=new T.Matrix4();
-  let groundOffset=0,quadRig:QuadrupedRig|undefined;
+  let groundOffset=0,quadRig:QuadrupedRig|undefined,slashRig:HumanoidStrikeRig|undefined;
+  let lastStrike:MeleeFrame|undefined;
   let lastTime=0,lastPhase=0,lastTravel=0,lastSwing=1,lastHurt=0,lastWindup=0,lastStride:number|undefined;
   function sample(name:string,time:number,weight:number){
     const action=actions.get(name);if(!action)return;
     action.time=M.clamp(time,0,Math.max(0,action.getClip().duration-.0001));
     action.setEffectiveWeight(weight);
   }
-  function update(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0,strideRatio?:number){
-    lastTime=t;lastPhase=phase;lastTravel=travel;lastSwing=swing;lastHurt=hurt;lastWindup=windup;lastStride=strideRatio;
+  function update(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0,strideRatio?:number,strike?:MeleeFrame){
+    lastTime=t;lastPhase=phase;lastTravel=travel;lastSwing=swing;lastHurt=hurt;lastWindup=windup;lastStride=strideRatio;lastStrike=strike;
     if(!wrapper||!mixer)return;
-    const walking=M.clamp(travel,0,1),{active,full}=normalizedCreatureStride(walking),impact=1-M.clamp(swing,0,1);
-    const atk=impact>0?M.smoothstep(impact,0,.24):M.smoothstep(windup,0,.22);
+    const walking=M.clamp(strike?0:travel,0,1),{active,full}=normalizedCreatureStride(walking),impact=1-M.clamp(swing,0,1);
+    const atk=strike&&(quadRig||slashRig)?0:impact>0?M.smoothstep(impact,0,.24):M.smoothstep(windup,0,.22);
     const pain=M.clamp(hurt,0,1)*.52*(1-atk);
     const base=1-atk-pain;
     const cycle=M.euclideanModulo(phase/(Math.PI*2),1);
-    quadRig?.restoreClip();
+    quadRig?.restoreClip();slashRig?.restoreClip();
     sample('Idle',M.euclideanModulo(t,3),quadRig?base:base*(1-active));
     sample('Creep',cycle,quadRig?0:base*active*(1-full));
     sample('Walk',cycle,quadRig?0:base*active*full);
     sample('Attack',impact>0?.5+.499*swing:.375*windup,atk);
     sample('Hurt',.25,pain);
     mixer.update(0);
-    const airborne=quadRig?.apply(t,phase,walking,base,strideRatio)??false;
+    const airborne=quadRig?.apply(t,phase,walking,base,strideRatio,strike)??false;
+    if(strike)slashRig?.apply(strike);
     // Keep the contact of the planted lowest paw / hoof on the terrain.
     wrapper.position.y=0;wrapper.updateWorldMatrix(true,false);wrapper.updateMatrixWorld(true);
     inverse.copy(actor.root.matrixWorld).invert();
@@ -150,11 +154,12 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     if(!skins.size)throw Error('Monster has no skin');
     wrapper.visible=false;actor.root.add(wrapper);
     if(isQuadruped(kind))quadRig=new QuadrupedRig(model,kind,naturalHeight,skins,contacts);
+    else if(kind!=='spider')slashRig=new HumanoidStrikeRig(model);
     mixer=new T.AnimationMixer(model);
     for(const c of gltf.animations){
       const action=mixer.clipAction(c);action.play();action.paused=true;action.setEffectiveWeight(0);actions.set(c.name,action);
     }
-    update(lastTime,lastPhase,lastTravel,lastSwing,lastHurt,lastWindup,lastStride);
+    update(lastTime,lastPhase,lastTravel,lastSwing,lastHurt,lastWindup,lastStride,lastStrike);
     // Only hide the procedural fallback once a fully loaded animated mesh exists.
     actor.hitMeshes.splice(0,actor.hitMeshes.length,...hitMeshes);
     if(actor.hpBarGroup?.parent===actor.root)actor.hpBarGroup.position.y=height+.32;
@@ -163,12 +168,12 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     if(!disposed)console.warn('Monster model unavailable; keeping fallback',kind,error);
     wrapper?.removeFromParent();wrapper=undefined;
     for(const mat of ownedMaterials)mat.dispose();for(const skin of skins)skin.dispose();
-    ownedMaterials.clear();skins.clear();actions.clear();contacts.length=0;mixer=undefined;quadRig=undefined;return false;
+    ownedMaterials.clear();skins.clear();actions.clear();contacts.length=0;mixer=undefined;quadRig=undefined;slashRig=undefined;return false;
   });
   return {ready,animate:update,dispose(){
     disposed=true;mixer?.stopAllAction();wrapper?.removeFromParent();
     for(const m of ownedMaterials)m.dispose();for(const skin of skins)skin.dispose();
     // Geometry and texture data belong to the shared cached GLTF.
-    wrapper=undefined;mixer=undefined;quadRig=undefined;actions.clear();contacts.length=0;
+    wrapper=undefined;mixer=undefined;quadRig=undefined;slashRig=undefined;actions.clear();contacts.length=0;
   }};
 }

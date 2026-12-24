@@ -1,19 +1,40 @@
 import {MathUtils as M} from 'three';
 export type SlashDirection=-1|1;
-// Slightly favour reversing the last stroke, while still allowing repeated
-// forehands/backhands. This is purely visual: damage combos remain unchanged.
+export type MeleeFrame={progress:number,direction:SlashDirection};
+export type MeleeClock={duration:number,elapsed:number,direction:SlashDirection,targetId?:number};
+export const MELEE_CONTACT=.43;
+export function randomAttackSide(roll=Math.random()):SlashDirection{return roll<.5?-1:1;}
 export function nextSlashDirection(previous:SlashDirection,roll=Math.random()):SlashDirection {
   return roll<.73?(previous===1?-1:1):previous;
 }
+export function advanceMelee(clock:MeleeClock,dt:number){
+  const before=clock.elapsed/clock.duration;
+  clock.elapsed=Math.min(clock.duration,clock.elapsed+dt);
+  return before<MELEE_CONTACT&&clock.elapsed/clock.duration>=MELEE_CONTACT;
+}
+export function meleeFrame(clock:MeleeClock):MeleeFrame{return {progress:clock.elapsed/clock.duration,direction:clock.direction};}
 export function swordArc(progress:number,direction:SlashDirection){
   const p=M.clamp(progress,0,1);
-  const travel=M.smoothstep(p,.18,.73);
+  // Load to one side, cross the target at contact, follow through, recover.
+  const travel=M.smoothstep(p,.17,.69);
+  const weight=M.smoothstep(p,0,.17)*(1-M.smoothstep(p,.72,1));
   return {
-    weight:M.smoothstep(p,0,.18)*(1-M.smoothstep(p,.73,1)),
-    handAngle:direction*M.lerp(1.03,-.99,travel),
-    bladeAngle:direction*M.lerp(1.34,-1.26,travel),
-    // A diagonal cut is slightly higher at wind-up, lower in follow-through.
-    handHeight:M.lerp(.09,-.19,travel),
-    bladePitch:M.lerp(-.24,.18,travel),
+    weight,
+    handAngle:direction*M.lerp(1.28,-1.23,travel),
+    bladeAngle:direction*M.lerp(1.58,-1.52,travel),
+    bodyTurn:direction*M.lerp(.70,-.70,travel)*weight,
+    handHeight:M.lerp(.14,-.17,travel),
+    bladePitch:M.lerp(-.28,.19,travel),
   };
+}
+export function pawSwipePose(progress:number,direction:SlashDirection){
+  const p=M.clamp(progress,0,1);
+  const load=M.smoothstep(p,0,.14)*(1-M.smoothstep(p,.14,.29));
+  const lunge=M.smoothstep(p,.14,.32)*(1-M.smoothstep(p,.50,.92));
+  const lift=M.smoothstep(p,.13,.32)*(1-M.smoothstep(p,.45,.72));
+  const reach=M.smoothstep(p,.24,MELEE_CONTACT)*(1-M.smoothstep(p,.55,.88));
+  return {weight:M.smoothstep(p,0,.12)*(1-M.smoothstep(p,.86,1)),
+    direction,forward:.15*lunge-.045*load,bodyY:-.04*load+.024*lunge,
+    pitch:-.075*load+.14*lunge,roll:direction*.10*lift,
+    reach:.30*reach,lift:.20*lift,spread:.045*lift,pawPitch:-.20*reach+.12*lift};
 }

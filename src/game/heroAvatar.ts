@@ -79,9 +79,7 @@ export class HeroAvatarPose {
   private side=0;
   private death=0;
   private swordGripOffset:T.Quaternion|undefined;
-  private swordJoints=new Map<string,T.Quaternion>();
-  private swordRecovery=0;
-  setSwordGripOffset(q:T.Quaternion){this.swordGripOffset=q.clone();}
+    setSwordGripOffset(q:T.Quaternion){this.swordGripOffset=q.clone();}
   constructor(private model:T.Group,private kind:HeroClassId){
     this.bones=npcBones(model);
     if(this.bones.size!==17)throw new Error('Hero rig is incomplete');
@@ -127,7 +125,7 @@ export class HeroAvatarPose {
     const contact=M.smoothstep(p,.19,.43)*(1-M.smoothstep(p,.44,.94));
     const follow=M.smoothstep(p,.42,.64)*(1-M.smoothstep(p,.65,1));
     const power=skill?1.13:1;
-    const sweep=(prep-follow*.9)*(this.kind==='warrior'&&!skill?slashDirection:combo===0?-1:1)*power;
+    const sweep=(prep-follow*.9)*(!skill?slashDirection:combo===0?-1:1)*power;
     this.reset();
     this.model.rotation.x=0;this.model.position.y=0;
     // Two flight arcs per stride: body compresses under the support leg,
@@ -145,7 +143,7 @@ export class HeroAvatarPose {
     hips.position.x-=.008*support;
     this.rotate('Hips',.055*w+.055*flight.crouch,.042*counter,-.018*support);
     this.rotate('Spine',style.lean*.58*w+.13*flight.crouch+.09*flight.tuck+.018*breath+.10*contact-.06*prep-.10*hurt,-.045*counter-.10*sweep,.012*support);
-    this.rotate('Chest',style.lean*.42*w+.08*flight.crouch+.045*flight.tuck+.13*contact-.07*prep,-.09*counter+(casting?.23:.65)*sweep-.11*contact,.018*support-.07*sweep);
+    this.rotate('Chest',style.lean*.42*w+.08*flight.crouch+.045*flight.tuck+.13*contact-.07*prep,-.09*counter+(casting?.23:.88)*sweep-.11*contact,.018*support-.07*sweep);
     this.rotate('Neck',-.12*w-.11*flight.crouch-.07*flight.tuck-.1*contact);
     this.rotate('Head',-.105*w+.015*breath+.08*hurt,.04*Math.sin(time*.82)*(1-contact)*(1-w)+.06*counter);
     this.model.updateWorldMatrix(true,true);
@@ -264,7 +262,7 @@ export class HeroAvatarPose {
       const sign=i===0?-1:1;
       // Shoulder Z lowers the T-pose; the opposite shoulder advances with
       // the leading thigh, and the elbow bends around its anatomical axis.
-      const attackArm=rogue&&combo===0?i===0:i===1;
+      const attackArm=skill&&rogue&&combo===0?i===0:i===1;
       const armDrive=-sign*legLead;
       const pump=armDrive*style.arm*(1+.22*fast);
       let armPitch=M.lerp(.06,-.12,w)+pump,spread=M.lerp(1.38,1.30,w),flex=M.lerp(.22,style.elbow,w)-.075*armDrive;
@@ -272,7 +270,7 @@ export class HeroAvatarPose {
       if(casting){
         armPitch-= (attackArm?.95:.65)*contact+.48*prep;
         flex+=.62*prep-.12*contact;spread-=.18*prep+.12*contact;twist=sign*.12*prep;
-      }else if(attackArm&&(this.kind!=='warrior'||skill)){
+      }else if(attackArm&&skill){
         armPitch+=.64*prep-1.42*contact-.24*follow;
         flex+=.78*prep-.16*contact;spread-=.35*prep+.23*contact;
         twist=-sign*(.6*prep-.55*contact);
@@ -292,7 +290,7 @@ export class HeroAvatarPose {
         this.palmAxes.get(label)!,this.kind==='rogue'?v(0,0,1):v(0,1,0),sign,
         casting?.23*contact:.12*contact);
     }
-    if(this.kind==='warrior'&&!skill&&this.swordGripOffset&&p<1){
+    if(!skill&&this.swordGripOffset&&p<1){
       // Guide the right hand along an arc in front of the chest, with an
       // anatomical elbow pole. The sword stays attached to the same grip.
       const arc=swordArc(p,slashDirection);
@@ -300,7 +298,7 @@ export class HeroAvatarPose {
       const baseUpper=upper.quaternion.clone(),baseElbow=elbow.quaternion.clone();
       const shoulder=upper.getWorldPosition(v());
       const a=shoulder.distanceTo(elbow.getWorldPosition(v())),b=elbow.getWorldPosition(v()).distanceTo(hand.getWorldPosition(v()));
-      const reach=(a+b)*.70;
+      const reach=(a+b)*.84;
       const goal=shoulder.clone().add(v(Math.sin(arc.handAngle)*reach,arc.handHeight*scale,Math.cos(arc.handAngle)*reach).applyQuaternion(rootQ));
       const target=goal;
       const dir=target.clone().sub(shoulder),len=M.clamp(dir.length(),Math.abs(a-b)+.02*scale,a+b-.022*scale);
@@ -312,7 +310,7 @@ export class HeroAvatarPose {
       upper.quaternion.copy(baseUpper.slerp(upper.quaternion,arc.weight));
       elbow.quaternion.copy(baseElbow.slerp(elbow.quaternion,arc.weight));
       upper.updateWorldMatrix(true,true);
-      alignRelaxedHand(hand,elbow,rootQ,this.palmAxes.get('R')!,v(0,1,0),1);
+      alignRelaxedHand(hand,elbow,rootQ,this.palmAxes.get('R')!,this.kind==='rogue'?v(0,0,1):v(0,1,0),1);
       const swordWorld=rootQ.clone().multiply(quat().setFromEuler(new T.Euler(arc.bladePitch,arc.bladeAngle,0,'YXZ')));
       const bladeAxis=v(0,0,1).applyQuaternion(swordWorld);
       const desired=swordWorld.multiply(this.swordGripOffset.clone().invert());
@@ -334,21 +332,6 @@ export class HeroAvatarPose {
       }
       const local=hand.parent!.getWorldQuaternion(quat()).invert().multiply(desired);
       hand.quaternion.slerp(local,arc.weight);
-    }
-    if(this.kind==='warrior'){
-      const active=!skill&&p<1&&!!this.swordGripOffset;
-      this.swordRecovery=active?.13:Math.max(0,this.swordRecovery-dt);
-      // The shortest quaternion interpolation can change hemisphere near a
-      // fully pronated wrist. Cap angular change between actual rendered
-      // frames so the sword never teleports during the diagonal arc.
-      for(const name of ['UpperArmR','ForearmR','HandR']){
-        const bone=this.bone(name),prev=this.swordJoints.get(name);
-        if(prev&&(active||this.swordRecovery>0)){
-          const rate=name==='HandR'?20:17;
-          bone.quaternion.copy(prev.clone().rotateTowards(bone.quaternion,rate*dt));
-        }
-        this.swordJoints.set(name,bone.quaternion.clone());
-      }
     }
     this.death=M.damp(this.death,dead?1:0,dead?6:20,dt);
     this.model.rotation.x=this.death*1.52;
@@ -395,7 +378,7 @@ export function mountHeroAvatar(actor:ArticulatedActor,kind:HeroClassId,onReady:
     const axis=new T.Vector3(...(built?.userData.gripAxis??[0,0,1]) as [number,number,number]);
     weaponCenter.set(...(built?.userData.gripCenter??[0,.02,-.06]) as [number,number,number]);
     gripOffset.premultiply(quat().setFromUnitVectors(axis.applyQuaternion(gripOffset),pose.grip().axis));
-    if(kind==='warrior')pose.setSwordGripOffset(gripOffset);
+    pose.setSwordGripOffset(gripOffset.clone().multiply(quat().setFromUnitVectors(v(0,0,1),new T.Vector3(...(built?.userData.gripAxis??[0,0,1]) as [number,number,number]))));
   }
   function replaceWeapon(group:T.Group){
     const container=visualContainer();

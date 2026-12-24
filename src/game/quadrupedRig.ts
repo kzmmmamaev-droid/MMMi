@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {quadrupedProfile,quadrupedBody,quadrupedFoot,type Quadruped} from './quadrupedGait';
+import {pawSwipePose,type MeleeFrame} from './heroCombatPose';
 const V=()=>new T.Vector3(),Q=()=>new T.Quaternion(),X=new T.Vector3(1,0,0),M=T.MathUtils;
 type BonePose={bone:T.Bone,restP:T.Vector3,restQ:T.Quaternion,clipP:T.Vector3,clipQ:T.Quaternion};
 type Leg={front:boolean,side:'L'|'R',upper:T.Bone,lower:T.Bone,paw:T.Bone,restP:T.Vector3,restQ:T.Quaternion,soleOffset:T.Vector3};
@@ -56,18 +57,20 @@ export class QuadrupedRig {
     bone.quaternion.copy(bone.parent!.getWorldQuaternion(this.desired).invert().multiply(this.current));
     bone.updateWorldMatrix(true,true);
   }
-  apply(time:number,phaseRad:number,travel:number,weight:number,strideRatio?:number){
+  apply(time:number,phaseRad:number,travel:number,weight:number,strideRatio?:number,strike?:MeleeFrame){
     // Remember mixer pose BEFORE procedural edits, even when idle.
     for(const p of this.poses){p.clipP.copy(p.bone.position);p.clipQ.copy(p.bone.quaternion);}
-    const profile=quadrupedProfile(this.kind,travel,strideRatio),w=profile.active*M.clamp(weight,0,1);
+    const swipe=strike?pawSwipePose(strike.progress,strike.direction):undefined;
+    const profile=quadrupedProfile(this.kind,travel*(1-(swipe?.weight??0)),strideRatio),w=Math.max(profile.active*M.clamp(weight,0,1),swipe?.weight??0);
     if(w<.001)return false;
     const phase=M.euclideanModulo(phaseRad/(Math.PI*2),1),bear=this.kind==='bear';
     const body=quadrupedBody(profile,phase,this.height),r=profile.gallop,g=body.gather;
     for(const p of this.poses){p.bone.position.copy(p.restP);p.bone.quaternion.copy(p.restQ);}
     const pelvis=this.bones.get('Pelvis')!;
-    pelvis.position.y+=body.y;
+    pelvis.position.y+=body.y+(swipe?.bodyY??0)*this.height;
+    pelvis.position.z+=(swipe?.forward??0)*this.height;
     pelvis.position.z+=(bear?.045*body.transfer:.028*g*r)*this.height;
-    pelvis.quaternion.premultiply(new T.Quaternion().setFromEuler(new T.Euler(body.pitch-(bear?.025:.095)*g*r,0,body.roll,'YXZ')));
+    pelvis.quaternion.premultiply(new T.Quaternion().setFromEuler(new T.Euler(body.pitch-(bear?.025:.095)*g*r+(swipe?.pitch??0),0,body.roll+(swipe?.roll??0),'YXZ')));
     // Flex and extend the lumbar spine at different amplitudes. Ursids keep
     // a more flexed, stable back rather than using a cheetah-like spinal arc.
     this.rotate('Spine',(bear?.07:.21)*g*r);
@@ -82,11 +85,13 @@ export class QuadrupedRig {
     const scale=this.model.getWorldScale(this.worldScale).y;
     for(const leg of this.legs){
       const step=quadrupedFoot(profile,phase,leg.front,leg.side,this.height);
-      const pitch=Q().setFromAxisAngle(X,step.pitch);
+      const attacking=swipe&&leg.front&&leg.side===(swipe.direction===-1?'L':'R');
+      const pitch=Q().setFromAxisAngle(X,step.pitch+(attacking?swipe.pawPitch:0));
       // The paw rolls about its sole; use the actual sole offset to avoid
       // planting the ankle rather than the bottom of the paw.
       const target=leg.restP.clone().add(leg.soleOffset).sub(leg.soleOffset.clone().applyQuaternion(pitch));
-      target.z+=step.z;target.y+=step.lift;
+      target.z+=step.z+(attacking?swipe.reach*this.height:0);target.y+=step.lift+(attacking?swipe.lift*this.height:0);
+      if(attacking)target.x+=(leg.side==='L'?1:-1)*swipe.spread*this.height;
       // Subtle outward placement in the broad bear gait, never crossed paws.
       target.x+=(leg.side==='L'?1:-1)*(bear?.035:.029)*this.height*profile.active;
       this.model.localToWorld(target);
@@ -97,7 +102,7 @@ export class QuadrupedRig {
       // flank. Clamp in the animal's local upright frame, not world yaw.
       if(!bear){
         const localTarget=this.model.worldToLocal(target.clone()),localHip=this.model.worldToLocal(hip.clone());
-        localTarget.y=Math.min(localTarget.y,localHip.y-(a+b)/scale*.52);
+        localTarget.y=Math.min(localTarget.y,localHip.y-(a+b)/scale*(attacking?.28:.52));
         localTarget.x=(leg.side==='L'?1:-1)*Math.max(Math.abs(localTarget.x),Math.abs(localHip.x)*.97);
         this.model.localToWorld(localTarget);target.copy(localTarget);
       }
