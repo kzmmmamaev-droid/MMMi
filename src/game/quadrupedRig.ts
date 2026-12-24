@@ -88,17 +88,29 @@ export class QuadrupedRig {
       const target=leg.restP.clone().add(leg.soleOffset).sub(leg.soleOffset.clone().applyQuaternion(pitch));
       target.z+=step.z;target.y+=step.lift;
       // Subtle outward placement in the broad bear gait, never crossed paws.
-      target.x+=(leg.side==='L'?1:-1)*(bear?.035:.010)*this.height*profile.active;
+      target.x+=(leg.side==='L'?1:-1)*(bear?.035:.029)*this.height*profile.active;
       this.model.localToWorld(target);
       const hip=leg.upper.getWorldPosition(V()),knee=leg.lower.getWorldPosition(V()),paw=leg.paw.getWorldPosition(V());
-      const a=hip.distanceTo(knee),b=knee.distanceTo(paw),direction=target.clone().sub(hip);
+      const a=hip.distanceTo(knee),b=knee.distanceTo(paw);
+      // Keep the ankle below the shoulder/hip. In the previous gallop the
+      // rear paw approached its hip so closely that the knee flipped into the
+      // flank. Clamp in the animal's local upright frame, not world yaw.
+      if(!bear){
+        const localTarget=this.model.worldToLocal(target.clone()),localHip=this.model.worldToLocal(hip.clone());
+        localTarget.y=Math.min(localTarget.y,localHip.y-(a+b)/scale*.52);
+        localTarget.x=(leg.side==='L'?1:-1)*Math.max(Math.abs(localTarget.x),Math.abs(localHip.x)*.97);
+        this.model.localToWorld(localTarget);target.copy(localTarget);
+      }
+      const direction=target.clone().sub(hip);
       // Keep an actual knee bend at maximum extension: a nearly straight
       // two-bone triangle makes small target changes look like knee snaps.
       const bendMin=bear?.27:.34;
       const maxLen=Math.min(a+b-.008*scale,Math.sqrt(a*a+b*b+2*a*b*Math.cos(bendMin)));
-      const length=M.clamp(direction.length(),Math.abs(a-b)+.022*scale,maxLen);
+      const maxBend=bear?2.36:leg.front?1.75:1.86;
+      const minLen=Math.max(Math.abs(a-b)+.022*scale,Math.sqrt(a*a+b*b+2*a*b*Math.cos(maxBend)));
+      const length=M.clamp(direction.length(),minLen,maxLen);
       direction.normalize();target.copy(hip).addScaledVector(direction,length);
-      const pole=new T.Vector3((leg.side==='L'?1:-1)*(bear?.11:.045),0,leg.front?-1:1).applyQuaternion(this.baseQ);
+      const pole=new T.Vector3((leg.side==='L'?1:-1)*(bear?.11:.20),0,leg.front?-1:1).applyQuaternion(this.baseQ);
       pole.addScaledVector(direction,-pole.dot(direction));
       if(pole.lengthSq()<1e-6)pole.set(1,0,0);
       pole.normalize();

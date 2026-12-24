@@ -67,8 +67,8 @@ export function quadrupedFoot(profile:ReturnType<typeof quadrupedProfile>,phase:
   }else{
     z=reach*(2*smoother(u)-1);
     const arc=Math.sin(Math.PI*u);
-    const amplitude=M.lerp(M.lerp(.06,.12,profile.mid),bear?.19:.22,profile.gallop);
-    lift=height*amplitude*arc*arc*(front?1:bear?1.03:1.10);
+    const amplitude=M.lerp(M.lerp(.06,.12,profile.mid),bear?.19:.152,profile.gallop);
+    lift=height*amplitude*arc*arc*(front?1:1.03);
     pitch=pitchScale*(M.lerp(.25,-.12,smoother(u))+.22*arc*arc*(1-u));
   }
   return {stance,u,z:z*profile.active,lift:lift*profile.active,pitch:pitch*profile.active};
@@ -88,7 +88,7 @@ export function quadrupedBody(profile:ReturnType<typeof quadrupedProfile>,phase:
   const rock=bear?(M.lerp(.06,.205,gallop)*transfer+.047*gallop*Math.cos(2*Math.PI*(phase-.63)))*active:
     .075*gallop*Math.sin(phase*Math.PI*2);
   const bob=(bear?.019:.018)*Math.cos(phase*Math.PI*4)*active;
-  const y=height*(-.063*active-(bear?.045:.08)*gallop+bob-(bear?.027:.012)*(front+hind))+flight*(bear?.80:.65);
+  const y=height*(-(bear?.063:.028)*active-(bear?.045:.044)*gallop+bob-(bear?.027:.012)*(front+hind))+flight*(bear?.80:.65);
   return {airborne,gather,y,flight,pitch:rock,transfer,
     roll:(bear?.042:.014)*Math.sin(phase*Math.PI*2)*active*(1-.65*gallop)};
 }
@@ -97,7 +97,8 @@ export function quadrupedBody(profile:ReturnType<typeof quadrupedProfile>,phase:
 // Elbows point backwards; rear knees point forwards.
 export function solveQuadrupedLeg(y:number,z:number,a:number,b:number,front:boolean){
   const max=Math.sqrt(a*a+b*b+2*a*b*Math.cos(.26));
-  const d=M.clamp(Math.hypot(y,z),Math.abs(a-b)+.006,Math.max(Math.abs(a-b)+.007,max));
+  const min=Math.sqrt(a*a+b*b+2*a*b*Math.cos(1.92));
+  const d=M.clamp(Math.hypot(y,z),min,Math.max(min+.001,max));
   const k=d/Math.max(.0001,Math.hypot(y,z));y*=k;z*=k;
   const ny=y/d,nz=z/d,along=(a*a+d*d-b*b)/(2*d);
   const bend=Math.sqrt(Math.max(0,a*a-along*along))*(front?1:-1);

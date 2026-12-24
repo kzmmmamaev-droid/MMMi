@@ -49,7 +49,7 @@ for(const kind of ['wolf','bear'] as Quadruped[]){
   }
   assert.equal(soleGroups.size,4);
   for(const list of soleGroups.values())list.sort((a,b)=>positions.getY(a)-positions.getY(b)).splice(25);
-  let min=Infinity,flightMax=0,plantError=0,maxTravel=0,previous:T.Quaternion[]|undefined;
+  let min=Infinity,flightMax=0,plantError=0,maxTravel=0,maxFold=0,kneeIntoBody=0,previous:T.Quaternion[]|undefined;
   const pawZ=new Map<string,{min:number,max:number}>();
   for(const speed of [.15,.40,.65,1]){
     for(let i=0;i<120;i++){
@@ -58,6 +58,17 @@ for(const kind of ['wolf','bear'] as Quadruped[]){
       actor.root.updateMatrixWorld(true);
       const matrix=actor.root.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
       const posed=mesh.skeleton.bones.map(b=>b.quaternion.clone());
+      if(kind==='wolf'&&speed>=.4){
+        for(const limb of ['Front','Hind'])for(const side of ['L','R']){
+          const bone=(part:string)=>mesh.skeleton.bones.find(b=>b.name===limb+part+side)!;
+          const local=(b:T.Bone)=>actor.root.worldToLocal(b.getWorldPosition(new T.Vector3()));
+          const hip=local(bone('Upper')),knee=local(bone('Lower')),paw=local(bone('Paw'));
+          const fold=180-knee.clone().sub(hip).angleTo(knee.clone().sub(paw))*180/Math.PI;
+          maxFold=Math.max(maxFold,fold);
+          kneeIntoBody=Math.max(kneeIntoBody,knee.y-hip.y);
+          assert.ok(Math.sign(paw.x)===Math.sign(hip.x),'wolf paw crossed body midline');
+        }
+      }
       if(previous&&i>0&&speed===1)for(let k=0;k<posed.length;k++)maxTravel=Math.max(maxTravel,posed[k].angleTo(previous[k]));
       previous=posed;
       let bottom=Infinity;
@@ -80,6 +91,7 @@ for(const kind of ['wolf','bear'] as Quadruped[]){
       if(speed===1&&quadrupedBody(p,phase,h).airborne)flightMax=Math.max(flightMax,bottom);
     }
   }
+  if(kind==='wolf'){assert.ok(maxFold<112,'wolf knee over-flexes '+maxFold);assert.ok(kneeIntoBody<.025,'wolf knee folds into torso '+kneeIntoBody);console.log('wolf max knee flexion',maxFold.toFixed(1),'deg; max knee rise above hip',kneeIntoBody.toFixed(3));}
   assert.ok(min>-.12,kind+' paws sink '+min);
   assert.ok(flightMax>.018,kind+' is never airborne '+flightMax);
   assert.ok(plantError<.21,kind+' stance above terrain '+plantError);

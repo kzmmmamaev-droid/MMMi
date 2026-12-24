@@ -1,7 +1,10 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import type {ArticulatedActor} from './models';
-import {HERO_HEIGHT,HERO_MODEL_SCALE,type HeroClassId} from './types';
+import {HERO_HEIGHT,HERO_MODEL_SCALE,type HeroClassId,type LootItem} from './types';
+import {buildEquippedWeaponGroup,disposeChildVisualGroup} from './equipmentVisuals';
+import {loadImportedWeapon,starterWeaponIcon,authoredWeaponIcon,weaponSheets} from './importedWeapons';
+import type {DungeonTextureSet} from './textures';
 import {npcBones} from './npcMotion';
 import {alignRelaxedHand,fittedHandAxis,curveHand,type HandGrip} from './handPose';
 import {swordArc,type SlashDirection} from './heroCombatPose';
@@ -375,13 +378,57 @@ export function heroScaleForModel(model:T.Object3D){
   return height>.5&&Number.isFinite(height)?HERO_HEIGHT/height:HERO_MODEL_SCALE;
 }
 
-export function mountHeroAvatar(actor:ArticulatedActor,kind:HeroClassId,onReady:()=>void){
+export function mountHeroAvatar(actor:ArticulatedActor,kind:HeroClassId,onReady:()=>void,textures:DungeonTextureSet){
   let disposed=false,model:T.Group|undefined,pose:HeroAvatarPose|undefined;
   const weapon=new T.Group();
   const offhand=new T.Group();
+  weapon.name='HeldWeapon';offhand.name='OffhandWeapon';
   const offhandParts:{part:T.Object3D,position:T.Vector3,quaternion:T.Quaternion}[]=[];
-  let hand:T.Bone|undefined,gripOffset=quat(),weaponCenter=v();
+  let hand:T.Bone|undefined,gripOffset=quat(),neutralGrip=quat(),weaponCenter=v();
   let offhandOffset=quat();
+  let selectedKey='',weaponRequest=0,offhandImported:T.Group|undefined;
+  const visualContainer=()=>model?.visible?weapon:actor.weaponPivot as T.Group;
+  function fitGrip(){
+    if(!model||!hand||!pose)return;
+    const built=weapon.children[0];
+    gripOffset.copy(neutralGrip);
+    const axis=new T.Vector3(...(built?.userData.gripAxis??[0,0,1]) as [number,number,number]);
+    weaponCenter.set(...(built?.userData.gripCenter??[0,.02,-.06]) as [number,number,number]);
+    gripOffset.premultiply(quat().setFromUnitVectors(axis.applyQuaternion(gripOffset),pose.grip().axis));
+    if(kind==='warrior')pose.setSwordGripOffset(gripOffset);
+  }
+  function replaceWeapon(group:T.Group){
+    const container=visualContainer();
+    disposeChildVisualGroup(container);
+    container.add(group);
+    if(actor.equipMaterials)actor.equipMaterials.weapon=[];
+    actor.weaponAccentMaterials=[];
+    fitGrip();positionWeapon();onReady();
+  }
+  function setWeapon(item:LootItem|null){
+    if(disposed)return;
+    const icon=item?.iconId??starterWeaponIcon[kind],key=icon+':'+(item?.material??'default');
+    if(key===selectedKey)return;
+    const first=!selectedKey;selectedKey=key;const request=++weaponRequest;
+    const fallback=()=>{
+      if(first&&icon===starterWeaponIcon[kind]&&visualContainer().children.length)return;
+      const built=buildEquippedWeaponGroup(item,kind,textures);
+      replaceWeapon(built.group);
+    };
+    // Retain the current weapon until the selected atlas is ready, avoiding
+    // a procedural flash. Unsupported models keep the existing fallback.
+    if(!weaponSheets[authoredWeaponIcon(icon)]){fallback();return;}
+    void loadImportedWeapon(icon).then(group=>{
+      if(!group)return;
+      if(disposed||request!==weaponRequest){disposeChildVisualGroup(group);return;}
+      replaceWeapon(group);
+    }).catch(error=>{
+      if(!disposed&&request===weaponRequest){
+        console.warn('Weapon unavailable; using existing visual',icon,error);
+        fallback();
+      }
+    });
+  }
   function positionWeapon(){
     if(!model||!hand||!pose)return;
     const grip=hand.localToWorld(pose.grip().center.clone());
@@ -410,12 +457,7 @@ export function mountHeroAvatar(actor:ArticulatedActor,kind:HeroClassId,onReady:
     pose=new HeroAvatarPose(model,kind);
     pose.update(1/60,0,0,0,0,1,1,false);
     hand=pose.bone('HandR');
-    gripOffset=hand.getWorldQuaternion(quat()).invert().multiply(model.getWorldQuaternion(quat()));
-    const built=actor.weaponPivot.children[0];
-    const rawAxis=new T.Vector3(...(built?.userData.gripAxis??[0,0,1]) as [number,number,number]);
-    weaponCenter.set(...(built?.userData.gripCenter??[0,.02,-.06]) as [number,number,number]);
-    gripOffset.premultiply(quat().setFromUnitVectors(rawAxis.applyQuaternion(gripOffset),pose.grip().axis));
-    if(kind==='warrior')pose.setSwordGripOffset(gripOffset);
+    neutralGrip=hand.getWorldQuaternion(quat()).invert().multiply(model.getWorldQuaternion(quat()));
     // Transfer the existing class-specific offhand as well. Keep authored
     // visual offsets relative to the grip instead of to the old forearm.
     const left=pose.bone('HandL');
@@ -430,21 +472,31 @@ export function mountHeroAvatar(actor:ArticulatedActor,kind:HeroClassId,onReady:
       // Offhand dagger/focus should be smaller than the main weapon.
       offhand.scale.setScalar(kind==='rogue'?.74:.80);model.add(offhand);
     }
-    // Keep only the class's standard weapon; armor, helmet and other equipped
-    // gear never replace any part of the uploaded appearance.
+    // Transfer the current weapon to the rigged palm. Armor, helmet and other
+    // gear still do not replace any part of the uploaded character appearance.
     for(const part of [...actor.weaponPivot.children])weapon.add(part);
-    model.add(weapon);positionWeapon();
+    model.add(weapon);fitGrip();positionWeapon();
     actor.bodyGroup.visible=false;model.visible=true;onReady();
+    if(kind==='rogue'&&offhand.children.length){
+      void loadImportedWeapon('wpn_ruby_dagger').then(group=>{
+        if(!group)return;
+        if(disposed){disposeChildVisualGroup(group);return;}
+        for(const entry of offhandParts)entry.part.visible=false;
+        offhandImported=group;offhand.add(group);onReady();
+      }).catch(()=>{});
+    }
   })().catch(error=>{if(!disposed)console.warn('Hero avatar unavailable; using built-in model',error);});
   return {
     get ready(){return !!pose&&!!model?.visible;},
+    setWeapon,
     update(dt:number,time:number,dx:number,dz:number,yaw:number,progress:number,combo:number,skill:boolean,hurt=0,jump:JumpPose|false=false,dead=false,slashDirection:SlashDirection=1){
       pose?.update(dt,time,dx,dz,yaw,progress,combo,skill,hurt,jump,dead,slashDirection);positionWeapon();
     },
     dispose(){
-      disposed=true;
+      disposed=true;weaponRequest++;
+      if(offhandImported){offhandImported.removeFromParent();disposeChildVisualGroup(offhandImported);}
       // The weapon belongs to the old actor and is disposed with it.
-      if(model){for(const part of [...weapon.children])actor.weaponPivot.add(part);for(const {part,position,quaternion} of offhandParts){actor.leftArm.add(part);part.position.copy(position);part.quaternion.copy(quaternion);}offhand.removeFromParent();weapon.removeFromParent();model.removeFromParent();releaseModel(model);}
+      if(model){for(const part of [...weapon.children])actor.weaponPivot.add(part);for(const {part,position,quaternion} of offhandParts){part.visible=true;actor.leftArm.add(part);part.position.copy(position);part.quaternion.copy(quaternion);}offhand.removeFromParent();weapon.removeFromParent();model.removeFromParent();releaseModel(model);}
       model=undefined;pose=undefined;hand=undefined;
     }
   };

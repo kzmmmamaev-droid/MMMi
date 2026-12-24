@@ -858,7 +858,8 @@ export class DungeonEngine {
     this.heroActor.root.scale.setScalar(HERO_MODEL_SCALE);
     this.motion = new HeroMotion(this.heroActor,this.heroClass);
     this.scene.add(this.heroActor.root);
-    this.heroAvatar=mountHeroAvatar(this.heroActor,this.heroClass,()=>{const remaining=this.stealth;if(remaining){this.setStealth(0);this.setStealth(remaining);}});
+    this.heroAvatar=mountHeroAvatar(this.heroActor,this.heroClass,()=>{const remaining=this.stealth;if(remaining){this.setStealth(0);this.setStealth(remaining);}},this.textures);
+    this.heroAvatar.setWeapon(this.equipped.weapon);
   }
 
   private clearGroup(group: THREE.Group): void {
@@ -2813,10 +2814,10 @@ export class DungeonEngine {
   }
 
   public triggerJump(): void {
-    if(this.isDead||this.isPaused||this.jumpTime>=0||this.cooldowns.jump>0||this.attackSwingTimer>0||this.strikePending)return;
-    this.cooldowns.jump=HERO_CLASSES[this.heroClass].skills.jump.cooldown;
+    if(this.isDead||this.isPaused||this.jumpTime>=0||this.attackSwingTimer>0||this.strikePending)return;
+    this.cooldowns.jump=0;
     this.jumpTime=0;
-    // Keep the former dodge's short protection and cooldown for balance.
+    // Keep brief protection at takeoff; another jump is allowed after landing.
     this.invulnTimer=.34;
     soundEngine.playSpell('jump');
     this.pushHudSnapshot();
@@ -4538,8 +4539,8 @@ export class DungeonEngine {
       e.alertTimer = Math.max(0, e.alertTimer - dt);
 
       // Target closest visible among hero and allied skeletons (increased aggro radius)
-      const aggroRadius = e.isBoss ? 14.5 : !this.floor ? 7.8 : 11.5;
-      const sightRadius = e.alertTimer > 0 ? aggroRadius + 4.5 : aggroRadius;
+      const aggroRadius = e.isBoss ? 29 : !this.floor ? 15.6 : 23;
+      const sightRadius = e.alertTimer > 0 ? aggroRadius + 9 : aggroRadius;
 
       let targetX = this.playerX;
       let targetZ = this.playerZ;
@@ -5050,6 +5051,7 @@ export class DungeonEngine {
   }
 
   private pushHudSnapshot(): void {
+    this.heroAvatar?.setWeapon(this.equipped.weapon);
     const companion=this.allies.find(a=>!a.dead&&a.kind)?.kind;
     const cls = HERO_CLASSES[this.heroClass];
 
