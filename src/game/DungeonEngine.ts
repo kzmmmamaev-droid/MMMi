@@ -11,6 +11,7 @@ import {type Companion,buildCompanion,familiars} from './companions';
 import {companionLeash,findCompanionLanding,shouldReturnToHero,companionFollowBand,shouldCatchUp,companionRoamPoint} from './companionFollow';
 import {creatureGait,normalizedCreatureStride} from './creatureGait';
 import {isQuadruped,quadrupedGait} from './quadrupedGait';
+import {CORPSE_LIFETIME,CorpseMotion} from './corpseMotion';
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
 import {advanceJump,jumpPose} from './heroJump';
@@ -301,6 +302,8 @@ interface EnemyEntity {
   linkedChestId?: number;
   dead: boolean;
   deathTimer: number;
+  corpse?:CorpseMotion;
+  quadrupedStride?:number;
 }
 
 interface AllyEntity {
@@ -308,6 +311,7 @@ interface AllyEntity {
   animate?:ReturnType<typeof buildCompanion>['animate'];
   visualDispose?:()=>void;
   stride?:number;
+  quadrupedStride?:number;
   returning?:boolean;
   followStall?:number;
   recallRetry?:number;
@@ -2531,9 +2535,9 @@ export class DungeonEngine {
         const fallback=a.animate,visual=mountMonsterAvatar(a.actor,kind,false,kind==='bear'?1.66:1.20);
         let imported=false;
         void visual.ready.then(ready=>{imported=ready===true;});
-        a.animate=(t,phase,travel,swing)=>{
-          if(!imported)fallback?.(t,phase,travel,swing);
-          visual.animate(t,phase,travel,swing);
+        a.animate=(t,phase,travel,swing,strideRatio)=>{
+          if(!imported)fallback?.(t,phase,travel,swing,strideRatio);
+          visual.animate(t,phase,travel,swing,0,0,strideRatio);
         };
         a.visualDispose=visual.dispose;
       }
@@ -3374,8 +3378,15 @@ export class DungeonEngine {
   }
 
   private killEnemy(e: EnemyEntity): void {
+    if(e.dead)return;
     e.dead = true;
-    e.deathTimer = 0.45;
+    e.deathTimer = CORPSE_LIFETIME;
+    const ground=this.getGroundY(e.x,e.z),species=importedMonsterSpecies(e.kind,e.bossArchetype);
+    e.actor.root.position.set(e.x,ground,e.z);
+    // End the movement/attack pose before laying the actor down.
+    animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:0,time:0,windup:0,impact:0,hurt:0},.20);
+    e.visual?.animate(0,e.walkPhase,0,1);
+    e.corpse=new CorpseMotion(e.actor,ground,e.id%2?1:-1,isQuadruped(species));
     if(!this.floor&&!e.isBoss&&!e.isMiniBoss){
       this.forestRespawns.push({
         spec:{x:e.patrol.x,z:e.patrol.z,kind:e.kind,elite:e.isElite},
@@ -4388,8 +4399,10 @@ export class DungeonEngine {
       }
       const actualMove=Math.hypot(a.x-motionX,a.z-motionZ);
       const speed=actualMove/Math.max(.001,dt);
-      const gait=a.kind&&isQuadruped(a.kind)?quadrupedGait(speed,a.kind==='bear'?1.66:1.20,a.kind):creatureGait(speed,1,!a.kind);
-      a.walkPhase+=actualMove/gait.distance*2*Math.PI;
+      const quad=a.kind&&isQuadruped(a.kind)?quadrupedGait(speed,a.kind==='bear'?1.66:1.20,a.kind):undefined;
+      const gait=quad??creatureGait(speed,1,!a.kind);
+      if(quad)a.quadrupedStride=THREE.MathUtils.damp(a.quadrupedStride??quad.strideRatio,quad.strideRatio,10,dt);
+      a.walkPhase+=gait.cycles*dt*2*Math.PI;
       a.stride=THREE.MathUtils.damp(a.stride??0,gait.travel,14,dt);
       const w=normalizedCreatureStride(a.stride).amplitude,sw=Math.sin(a.walkPhase)*w;
       const damp=(o:THREE.Object3D,value:number)=>{o.rotation.x=THREE.MathUtils.damp(o.rotation.x,value,14,dt);};
@@ -4401,8 +4414,8 @@ export class DungeonEngine {
         damp(a.actor.leftKnee,Math.max(0,sw)*.58);
         damp(a.actor.rightKnee,Math.max(0,-sw)*.58);
       }
-      if(a.animate)a.animate(elapsed+a.id*.173,a.walkPhase,a.stride,swing);
       a.actor.root.position.set(a.x, this.getGroundY(a.x, a.z), a.z);
+      if(a.animate)a.animate(elapsed+a.id*.173,a.walkPhase,a.stride,swing,a.quadrupedStride);
     }
   }
 
@@ -4439,9 +4452,8 @@ export class DungeonEngine {
       const e = this.enemies[i];
       if (e.dead) {
         e.deathTimer -= dt;
-        const p = Math.max(0, e.deathTimer / 0.45);
-        e.actor.root.scale.setScalar(THREE.MathUtils.smoothstep(p,0,.35)*(this.floor||e.isBoss ? 1 : .86));
-        e.actor.root.rotation.x = 1.43*THREE.MathUtils.smoothstep(1-p,0,.82);
+        e.corpse?.advance(dt);
+        if(!this.floor)e.actor.root.visible=Math.hypot(e.x-this.playerX,e.z-this.playerZ)<42;
         if (e.deathTimer <= 0) {
           e.visual?.dispose();
           this.levelGroup.remove(e.actor.root);
@@ -4512,8 +4524,8 @@ export class DungeonEngine {
       if (e.stunTimer > 0) {
         e.stunTimer -= dt;
         e.moveBlend=THREE.MathUtils.damp(e.moveBlend,0,16,dt);
-        animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:isQuadruped(e.kind)?e.moveBlend:normalizedCreatureStride(e.moveBlend).amplitude,time:elapsed+e.id*.37,windup:0,impact:0,hurt:.65},dt);
-        e.visual?.animate(elapsed,e.walkPhase,e.moveBlend,1,.65);
+        animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:isQuadruped(e.kind)?e.moveBlend:normalizedCreatureStride(e.moveBlend).amplitude,time:elapsed+e.id*.37,windup:0,impact:0,hurt:.65,strideRatio:e.quadrupedStride},dt);
+        e.visual?.animate(elapsed,e.walkPhase,e.moveBlend,1,.65,0,e.quadrupedStride);
         continue;
       }
 
@@ -4725,15 +4737,17 @@ export class DungeonEngine {
       const moved=Math.hypot(e.x-motionX,e.z-motionZ);
       const species=importedMonsterSpecies(e.kind,e.bossArchetype);
       const speed=moved/Math.max(.001,dt),scale=e.baseScale*e.actor.root.scale.x;
-      const gait=isQuadruped(species)?quadrupedGait(speed,scale*monsterCatalog[species].height,species)
-        :creatureGait(speed,scale,false,species==='golem'||species==='demon',species==='goblin');
+      const height=scale*monsterCatalog[species].height;
+      const quad=isQuadruped(species)?quadrupedGait(speed,height,species):undefined;
+      const gait=quad??creatureGait(speed,scale,false,species==='golem'||species==='demon',species==='goblin',height);
+      if(quad)e.quadrupedStride=THREE.MathUtils.damp(e.quadrupedStride??quad.strideRatio,quad.strideRatio,10,dt);
       e.moveBlend=THREE.MathUtils.damp(e.moveBlend,gait.travel,14,dt);
-      e.walkPhase+=moved/gait.distance*Math.PI*2;
+      e.walkPhase+=gait.cycles*dt*Math.PI*2;
       const windup=e.isWindingUp?1-Math.max(0,e.windupTimer)/Math.max(.05,e.windupDuration):0;
       const impact=THREE.MathUtils.clamp(e.attackAnimTimer/.38,0,1);
       const hurt=THREE.MathUtils.clamp(e.hitFlashTimer/.14,0,1);
-      animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:isQuadruped(species)?e.moveBlend:normalizedCreatureStride(e.moveBlend).amplitude,time:elapsed+e.id*.37,windup,impact,hurt},dt);
-      e.visual?.animate(elapsed+e.id*.37,e.walkPhase,e.moveBlend,1-impact,hurt,windup);
+      animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:isQuadruped(species)?e.moveBlend:normalizedCreatureStride(e.moveBlend).amplitude,time:elapsed+e.id*.37,windup,impact,hurt,strideRatio:e.quadrupedStride},dt);
+      e.visual?.animate(elapsed+e.id*.37,e.walkPhase,e.moveBlend,1-impact,hurt,windup,e.quadrupedStride);
 
       e.actor.root.position.set(e.x, this.getGroundY(e.x, e.z), e.z);
     }

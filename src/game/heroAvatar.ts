@@ -7,6 +7,7 @@ import {alignRelaxedHand,fittedHandAxis,curveHand,type HandGrip} from './handPos
 import {swordArc,type SlashDirection} from './heroCombatPose';
 import {bindHeroLegs,aimLegJoint,type HeroLegBinding} from './heroLegRig';
 import {runSpring} from './runSpring';
+import {locomotionCadence} from './locomotionCadence';
 import {NO_JUMP,type JumpPose} from './heroJump';
 
 const M=T.MathUtils;
@@ -45,7 +46,7 @@ const runStyles={
 // extend the stride and shorten ground contact before increasing cadence.
 export const MAX_HERO_RUN_CYCLES=2.5;
 export function heroRunCadence(speed:number,worldStride:number){
-  return Math.min(MAX_HERO_RUN_CYCLES,Math.max(0,speed)/Math.max(.001,worldStride));
+  return locomotionCadence(speed,worldStride).cycles;
 }
 export function heroRunProfile(kind:HeroClassId,speed:number){
   const style=runStyles[kind],normal=kind==='rogue'?7.5:kind==='mage'?6.6:kind==='necromancer'?6.5:6.4;
@@ -53,7 +54,7 @@ export function heroRunProfile(kind:HeroClassId,speed:number){
   const fast=M.smoothstep(speed,3.8,normal);
   const over=Math.max(0,speed/normal-1);
   const stride=M.lerp(1.05,style.stride,pace)*(1+style.fastStride*fast)*(1+Math.min(.36,over*.72));
-  const stance=M.lerp(.38,style.stance,pace)-.040*fast-Math.min(.045,over*.10);
+  const stance=M.lerp(.62,style.stance,M.smoothstep(speed,1.4,3.8))-.040*fast-Math.min(.045,over*.10);
   return {pace,fast,stride,stance,reachRatio:M.lerp(.43,kind==='rogue'?.72:.69,fast)};
 }
 
@@ -108,10 +109,13 @@ export class HeroAvatarPose {
     const style=runStyles[this.kind];
     const scale=this.model.getWorldScale(v()).y;
     this.visualSpeed=M.damp(this.visualSpeed,Math.min(speed,30),14,dt);
-    const {pace,fast,stride,stance,reachRatio}=heroRunProfile(this.kind,this.visualSpeed);
+    const {pace,fast,stride:maxStride,stance,reachRatio}=heroRunProfile(this.kind,this.visualSpeed);
+    const legLength=this.rest.get('ShinL')!.length()+this.rest.get('FootL')!.length();
+    const cadence=locomotionCadence(this.visualSpeed,Math.min(maxStride*1.12,2*legLength*reachRatio/stance)*scale);
+    const stride=cadence.distance/scale;
     this.move=M.damp(this.move,dead?0:Math.min(1,speed/1.35),18,dt);
     const w=this.move*(1-flight.weight);
-    this.phase=M.euclideanModulo(this.phase+heroRunCadence(this.visualSpeed,stride*scale)*dt*(1-flight.weight),1);
+    this.phase=M.euclideanModulo(this.phase+cadence.cycles*dt*(1-flight.weight),1);
     if(speed>.05){const dist=Math.hypot(dx,dz);this.forward=M.damp(this.forward,(dx*Math.sin(yaw)+dz*Math.cos(yaw))/dist,18,dt);this.side=M.damp(this.side,(dx*Math.cos(yaw)-dz*Math.sin(yaw))/dist,18,dt);}
     const cycle=this.phase*Math.PI*2;
     const counter=Math.cos(cycle+.72)*w,support=Math.sin(cycle+.38)*w,breath=Math.sin(time*2.15)*(1-w);
@@ -155,7 +159,7 @@ export class HeroAvatarPose {
       const phase=M.euclideanModulo(this.phase+i*.5,1);
       const swing=phase>=stance;
       const u=swing?(phase-stance)/(1-stance):phase/stance;
-      // Stance is shorter than half the cycle so there is no double support.
+      // Walking has double support; running shortens stance and allows flight.
       // During contact the foot travels backwards at the same rate as the body.
       const reach=Math.min((a+b)/scale*reachRatio,stride*stance*.5);
       // Match the swing tangent to the planted-foot velocity at both ends.

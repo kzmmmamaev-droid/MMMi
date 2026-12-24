@@ -68,7 +68,7 @@ export class SummonedSkeletonPose {
     if(rz)q.multiply(this.q.setFromAxisAngle(j.z,T.MathUtils.degToRad(rz)));
   }
   hand(side='R'){return this.joints.get('Hand'+side)?.bone;}
-  update(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0){
+  update(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0,_strideRatio?:number){
     const {active,amplitude:w}=normalizedCreatureStride(T.MathUtils.clamp(travel,0,1)),attack=1-T.MathUtils.smoothstep(swing,0,1);
     const step=Math.sin(phase),other=-step;
     const hips=this.joints.get('Hips');
@@ -227,7 +227,7 @@ export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false,textu
     actor.bodyGroup.visible=false;model.visible=true;
   }).catch(error=>{if(!disposed)console.warn('Summoned skeleton asset unavailable; using built-in model',error);});
   return {
-    animate(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0){
+    animate(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0,_strideRatio?:number){
       pose?.update(t,phase,travel,swing,hurt,windup);positionWeapon();
     },
     dispose(){

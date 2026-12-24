@@ -1,6 +1,7 @@
 import {runSpring} from './runSpring';
 import {NO_JUMP,type JumpPose} from './heroJump';
-import {heroRunProfile,heroRunCadence} from './heroAvatar';
+import {heroRunProfile} from './heroAvatar';
+import {locomotionCadence} from './locomotionCadence';
 import { Group, MathUtils, Object3D,Quaternion,Euler } from 'three';
 import type { ArticulatedActor } from './models';
 import type { HeroClassId } from './types';
@@ -84,8 +85,10 @@ export class HeroMotion {
       this.side = damp(this.side, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / distance, 18, dt);
     }
     const profile=heroRunProfile(this.kind,speed);
-    const stride = lerp(1.38, gait.stride, pace)*(1+.17*profile.fast)*(1+Math.min(.30,Math.max(0,speed/(rogue?7.5:6.4)-1)*.6));
-    this.phase = (this.phase + heroRunCadence(speed,stride)*dt*(1-jump.weight)) % 1;
+    const maxStride = lerp(1.38, gait.stride, pace)*(1+.17*profile.fast)*(1+Math.min(.30,Math.max(0,speed/(rogue?7.5:6.4)-1)*.6));
+    const cadence=locomotionCadence(speed,Math.min(maxStride,2*lerp(.325,.405,profile.fast)/profile.stance));
+    const stride=cadence.distance;
+    this.phase = (this.phase + cadence.cycles*dt*(1-jump.weight)) % 1;
     const cycle = TAU * (this.phase - 0.115);
     const swing = -Math.sin(cycle) * run;
     const breath = Math.sin(time * 2.7) * (1 - run);

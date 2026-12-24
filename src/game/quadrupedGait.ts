@@ -1,4 +1,5 @@
 import {MathUtils as M} from 'three';
+import {locomotionCadence} from './locomotionCadence';
 
 export type Quadruped='wolf'|'bear';
 export const isQuadruped=(kind:string):kind is Quadruped=>kind==='wolf'||kind==='bear';
@@ -7,62 +8,68 @@ type Foot='HL'|'HR'|'FL'|'FR';
 type Offsets=Record<Foot,number>;
 const walk:Offsets={HL:0,HR:.5,FL:.25,FR:.75};
 const trot:Offsets={HL:0,HR:.5,FL:.5,FR:0};
-const runningWalk:Offsets={HL:0,HR:.5,FL:.20,FR:.70};
-// Wolf: rotary gallop -- left hind, right hind, right fore, left fore.
-// Bear: transverse gallop -- left hind, right hind, left fore, right fore.
-const rotary:Offsets={HL:0,HR:.13,FL:.53,FR:.38};
-const transverse:Offsets={HL:0,HR:.16,FL:.34,FR:.50};
+// Bears load the hind pair then the front pair, with a staggered canter.
+const runningWalk:Offsets={HL:0,HR:.38,FL:.26,FR:.64};
+const rotary:Offsets={HL:0,HR:.14,FL:.56,FR:.40};
+const transverse:Offsets={HL:0,HR:.14,FL:.40,FR:.54};
 const blendPhase=(a:number,b:number,w:number)=>a+(M.euclideanModulo(b-a+.5,1)-.5)*w;
 
-/** Dimensionless stride length is measured in the animal's standing heights.
- * Footfall phases follow the actual limb order rather than four sine waves.
- * Wolves trot at intermediate speed; bears use a running walk before canter.
- * References: Shine et al. 2015 doi:10.1242/jeb.121806; Biancardi & Minetti
- * 2012 (rotary/transverse gallop); J Anat 2023 doi:10.1111/joa.13955.
- */
-export function quadrupedProfile(kind:Quadruped,travel:number){
+/** Dimensionless maximum stride length is measured in standing heights.
+ * The actual step length is derived from world travel and natural cadence.
+ * Wolf rotary gallop, bear transverse gallop and heavy weight transfer. */
+export function quadrupedProfile(kind:Quadruped,travel:number,strideRatio?:number){
   const t=M.clamp(travel,0,1),bear=kind==='bear';
   const active=M.smoothstep(t,0,.115);
-  const mid=M.smoothstep(t,.13,bear?.40:.35);
-  const gallop=M.smoothstep(t,bear?.43:.47,bear?.78:.76);
-  const stride=M.lerp(M.lerp(.14,bear?.66:.73,active),bear?1.00:1.24,mid);
-  const distance=M.lerp(stride,bear?1.72:2.40,gallop);
-  const duty=M.lerp(M.lerp(.68,bear?.57:.48,mid),bear?.30:.225,gallop);
+  const mid=M.smoothstep(t,.12,bear?.40:.35);
+  const gallop=M.smoothstep(t,bear?.37:.43,bear?.77:.76);
+  const stride=M.lerp(M.lerp(.14,bear?.74:.81,active),bear?1.22:1.55,mid);
+  const maxDistance=M.lerp(stride,bear?2.16:2.86,gallop);
+  const distance=M.clamp(strideRatio??maxDistance,.035,maxDistance);
+  const duty=M.lerp(M.lerp(.66,bear?.56:.49,mid),bear?.27:.23,gallop);
   const offsets={} as Offsets;
   const intermediate=bear?runningWalk:trot,fast=bear?transverse:rotary;
   for(const key of Object.keys(walk) as Foot[]){
     offsets[key]=M.euclideanModulo(blendPhase(blendPhase(walk[key],intermediate[key],mid),fast[key],gallop),1);
   }
-  return {kind,active,mid,gallop,distance,duty,offsets};
+  return {kind,active,mid,gallop,distance,maxDistance,duty,offsets};
 }
 export function quadrupedGait(speed:number,height:number,kind:Quadruped){
   height=Math.max(.35,height);
   const travel=M.clamp(Math.max(0,speed)/height/(kind==='wolf'?4.8:3.0),0,1);
   const profile=quadrupedProfile(kind,travel);
-  return {...profile,travel,distance:Math.max(.09,height*profile.distance)};
+  const cadence=locomotionCadence(speed,height*profile.maxDistance,height/1.26);
+  const strideRatio=cadence.distance/height;
+  return {...profile,...cadence,travel,strideRatio};
+}
+const smoother=(u:number)=>u*u*u*(10+u*(-15+6*u));
+// Ease just the outer 7% of the stance to remove the toe-off velocity
+// discontinuity, then travel almost linearly through loaded contact.
+function groundProgress(u:number){
+  const edge=.07,normal=1-edge;
+  if(u<edge)return u*u/(2*edge*normal);
+  if(u>1-edge)return 1-(1-u)*(1-u)/(2*edge*normal);
+  return (u-edge*.5)/normal;
 }
 
-/** Stance: backwards at exactly one stride per cycle, cancelling the root's
- * forward speed. Swing: lift, fold and reach with matched horizontal tangents. */
+/** No Hermite overshoot: previously a paw first shot backwards, passed the
+ * IK limit, then snapped forward. Both swing endpoints now have zero
+ * velocity and acceleration is rounded to a continuous contact transition. */
 export function quadrupedFoot(profile:ReturnType<typeof quadrupedProfile>,phase:number,front:boolean,side:Side,height:number){
   const key=(front?'F':'H')+side as Foot;
   const q=M.euclideanModulo(phase-profile.offsets[key],1),duty=profile.duty;
   const stance=q<duty,u=stance?q/duty:(q-duty)/(1-duty);
   const stride=profile.distance*height,reach=stride*duty*.5;
-  let z=reach*(1-2*u),lift=0;
+  let z=reach*(1-2*groundProgress(u)),lift=0;
   let pitch=0;
-  const bear=profile.kind==='bear',pitchScale=bear?.58:1;
+  const bear=profile.kind==='bear',pitchScale=bear?.48:.76;
   if(stance){
-    pitch=pitchScale*(.28*M.smoothstep(u,.65,1)-.12*(1-M.smoothstep(u,0,.18)));
+    pitch=pitchScale*(.25*smoother(M.clamp((u-.62)/.38,0,1))-.12*(1-smoother(M.clamp(u/.22,0,1))));
   }else{
-    // Cubic Hermite with the same backward tangent as the planted foot at
-    // both boundaries. This makes toe-off / touchdown continuous.
-    const u2=u*u,u3=u2*u,tangent=-stride*(1-duty);
-    z=(2*u3-3*u2+1)*-reach+(u3-2*u2+u)*tangent+(-2*u3+3*u2)*reach+(u3-u2)*tangent;
+    z=reach*(2*smoother(u)-1);
     const arc=Math.sin(Math.PI*u);
-    const amplitude=M.lerp(M.lerp(.07,.135,profile.mid),bear?.19:.25,profile.gallop);
-    lift=height*amplitude*arc*arc*(front?1:bear?1.04:1.14);
-    pitch=pitchScale*(M.lerp(.28,-.12,M.smoothstep(u,0,1))+.30*arc*(1-u));
+    const amplitude=M.lerp(M.lerp(.06,.12,profile.mid),bear?.19:.22,profile.gallop);
+    lift=height*amplitude*arc*arc*(front?1:bear?1.03:1.10);
+    pitch=pitchScale*(M.lerp(.25,-.12,smoother(u))+.22*arc*arc*(1-u));
   }
   return {stance,u,z:z*profile.active,lift:lift*profile.active,pitch:pitch*profile.active};
 }
@@ -73,16 +80,24 @@ export function quadrupedBody(profile:ReturnType<typeof quadrupedProfile>,phase:
     quadrupedFoot(profile,phase,false,'L',height),quadrupedFoot(profile,phase,false,'R',height)];
   const airborne=feet.every(f=>!f.stance)&&active>.9;
   const flight=airborne?Math.min(...feet.map(f=>f.lift)):0;
-  const bob=(bear?.021:.025)*Math.cos(phase*Math.PI*4)*active;
-  const y=height*(-.045*active-(bear?.045:.06)*gallop+bob)+flight*.75;
-  return {airborne,gather,y,flight,pitch:(bear?.07:.105)*gallop*Math.sin(phase*Math.PI*2),
-    roll:(bear?.038:.017)*Math.sin(phase*Math.PI*2)*active*(1-.65*gallop)};
+  const load=(f:typeof feet[number])=>f.stance?Math.sin(Math.PI*f.u)**2:0;
+  const front=(load(feet[0])+load(feet[1]))*.5,hind=(load(feet[2])+load(feet[3]))*.5;
+  const transfer=front-hind;
+  // Large ursids shift the centre of mass between shoulder and haunches.
+  // Positive pitch compresses the forequarters as the front paws land.
+  const rock=bear?(M.lerp(.06,.205,gallop)*transfer+.047*gallop*Math.cos(2*Math.PI*(phase-.63)))*active:
+    .075*gallop*Math.sin(phase*Math.PI*2);
+  const bob=(bear?.019:.018)*Math.cos(phase*Math.PI*4)*active;
+  const y=height*(-.063*active-(bear?.045:.08)*gallop+bob-(bear?.027:.012)*(front+hind))+flight*(bear?.80:.65);
+  return {airborne,gather,y,flight,pitch:rock,transfer,
+    roll:(bear?.042:.014)*Math.sin(phase*Math.PI*2)*active*(1-.65*gallop)};
 }
 
 // Shared analytic solution for the procedural (non-skinned) fallbacks.
 // Elbows point backwards; rear knees point forwards.
 export function solveQuadrupedLeg(y:number,z:number,a:number,b:number,front:boolean){
-  const d=M.clamp(Math.hypot(y,z),Math.abs(a-b)+.002,a+b-.002);
+  const max=Math.sqrt(a*a+b*b+2*a*b*Math.cos(.26));
+  const d=M.clamp(Math.hypot(y,z),Math.abs(a-b)+.006,Math.max(Math.abs(a-b)+.007,max));
   const k=d/Math.max(.0001,Math.hypot(y,z));y*=k;z*=k;
   const ny=y/d,nz=z/d,along=(a*a+d*d-b*b)/(2*d);
   const bend=Math.sqrt(Math.max(0,a*a-along*along))*(front?1:-1);

@@ -2,7 +2,7 @@ import {MathUtils as M, type Object3D} from 'three';
 import {isQuadruped,quadrupedProfile,quadrupedBody,quadrupedFoot,solveQuadrupedLeg} from './quadrupedGait';
 import type {ArticulatedActor,EnemyKind,BossArchetypeId} from './models';
 
-export type EnemyMotionState={kind:EnemyKind;boss?:BossArchetypeId;phase:number;travel:number;time:number;windup:number;impact:number;hurt:number};
+export type EnemyMotionState={kind:EnemyKind;boss?:BossArchetypeId;phase:number;travel:number;time:number;windup:number;impact:number;hurt:number;strideRatio?:number};
 const tau=2*Math.PI;
 function leg(hip:Object3D,knee:Object3D,ankle:Object3D,p:number,w:number,crouch:number,heavy:boolean){
   const cycle=M.euclideanModulo(p/tau,1),stance=heavy?.64:.56;
@@ -30,7 +30,7 @@ export function animateEnemyPose(a:ArticulatedActor,s:EnemyMotionState,dt:number
   const anticipation=wind*(1-attack);
   const settle=(o:Object3D|undefined,axis:'x'|'y'|'z',target:number,rate=15)=>{if(o)o.rotation[axis]=M.damp(o.rotation[axis],target,rate,dt);};
   if(isQuadruped(kind)&&a.locomotionLegs?.length){
-    const phase=M.euclideanModulo(p/tau,1),profile=quadrupedProfile(kind,w*(1-.65*attack)*(1-.5*anticipation));
+    const phase=M.euclideanModulo(p/tau,1),profile=quadrupedProfile(kind,w*(1-.65*attack)*(1-.5*anticipation),s.strideRatio);
     const height=1.15,body=quadrupedBody(profile,phase,height);
     const pitch=body.pitch-.10*anticipation+.12*attack;
     const y=body.y-.035*anticipation+.025*attack;

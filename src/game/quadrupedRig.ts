@@ -56,22 +56,22 @@ export class QuadrupedRig {
     bone.quaternion.copy(bone.parent!.getWorldQuaternion(this.desired).invert().multiply(this.current));
     bone.updateWorldMatrix(true,true);
   }
-  apply(time:number,phaseRad:number,travel:number,weight:number){
+  apply(time:number,phaseRad:number,travel:number,weight:number,strideRatio?:number){
     // Remember mixer pose BEFORE procedural edits, even when idle.
     for(const p of this.poses){p.clipP.copy(p.bone.position);p.clipQ.copy(p.bone.quaternion);}
-    const profile=quadrupedProfile(this.kind,travel),w=profile.active*M.clamp(weight,0,1);
+    const profile=quadrupedProfile(this.kind,travel,strideRatio),w=profile.active*M.clamp(weight,0,1);
     if(w<.001)return false;
     const phase=M.euclideanModulo(phaseRad/(Math.PI*2),1),bear=this.kind==='bear';
     const body=quadrupedBody(profile,phase,this.height),r=profile.gallop,g=body.gather;
     for(const p of this.poses){p.bone.position.copy(p.restP);p.bone.quaternion.copy(p.restQ);}
     const pelvis=this.bones.get('Pelvis')!;
     pelvis.position.y+=body.y;
-    pelvis.position.z+=(bear?.012:.035)*this.height*g*r;
-    pelvis.quaternion.premultiply(new T.Quaternion().setFromEuler(new T.Euler(body.pitch-(bear?.045:.13)*g*r,0,body.roll,'YXZ')));
+    pelvis.position.z+=(bear?.045*body.transfer:.028*g*r)*this.height;
+    pelvis.quaternion.premultiply(new T.Quaternion().setFromEuler(new T.Euler(body.pitch-(bear?.025:.095)*g*r,0,body.roll,'YXZ')));
     // Flex and extend the lumbar spine at different amplitudes. Ursids keep
     // a more flexed, stable back rather than using a cheetah-like spinal arc.
-    this.rotate('Spine',(bear?.105:.25)*g*r);
-    this.rotate('Chest',(bear?.06:.14)*g*r-body.pitch*.55);
+    this.rotate('Spine',(bear?.07:.21)*g*r);
+    this.rotate('Chest',(bear?.025:.11)*g*r-body.pitch*(bear?.22:.48));
     this.rotate('Neck',-(bear?.04:.13)*g*r-body.pitch*.35);
     this.rotate('Head',-.06*Math.sin(phase*Math.PI*2)*profile.active-(bear?.035:.055)*g*r);
     this.rotate('Tail',(bear?.025:.12)*g*r);
@@ -92,7 +92,11 @@ export class QuadrupedRig {
       this.model.localToWorld(target);
       const hip=leg.upper.getWorldPosition(V()),knee=leg.lower.getWorldPosition(V()),paw=leg.paw.getWorldPosition(V());
       const a=hip.distanceTo(knee),b=knee.distanceTo(paw),direction=target.clone().sub(hip);
-      const length=M.clamp(direction.length(),Math.abs(a-b)+.012*scale,a+b-.009*scale);
+      // Keep an actual knee bend at maximum extension: a nearly straight
+      // two-bone triangle makes small target changes look like knee snaps.
+      const bendMin=bear?.27:.34;
+      const maxLen=Math.min(a+b-.008*scale,Math.sqrt(a*a+b*b+2*a*b*Math.cos(bendMin)));
+      const length=M.clamp(direction.length(),Math.abs(a-b)+.022*scale,maxLen);
       direction.normalize();target.copy(hip).addScaledVector(direction,length);
       const pole=new T.Vector3((leg.side==='L'?1:-1)*(bear?.11:.045),0,leg.front?-1:1).applyQuaternion(this.baseQ);
       pole.addScaledVector(direction,-pole.dot(direction));

@@ -83,14 +83,14 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
   const actions=new Map<string,T.AnimationAction>(),contacts:Contact[]=[];
   const point=new T.Vector3(),inverse=new T.Matrix4(),local=new T.Matrix4();
   let groundOffset=0,quadRig:QuadrupedRig|undefined;
-  let lastTime=0,lastPhase=0,lastTravel=0,lastSwing=1,lastHurt=0,lastWindup=0;
+  let lastTime=0,lastPhase=0,lastTravel=0,lastSwing=1,lastHurt=0,lastWindup=0,lastStride:number|undefined;
   function sample(name:string,time:number,weight:number){
     const action=actions.get(name);if(!action)return;
     action.time=M.clamp(time,0,Math.max(0,action.getClip().duration-.0001));
     action.setEffectiveWeight(weight);
   }
-  function update(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0){
-    lastTime=t;lastPhase=phase;lastTravel=travel;lastSwing=swing;lastHurt=hurt;lastWindup=windup;
+  function update(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0,strideRatio?:number){
+    lastTime=t;lastPhase=phase;lastTravel=travel;lastSwing=swing;lastHurt=hurt;lastWindup=windup;lastStride=strideRatio;
     if(!wrapper||!mixer)return;
     const walking=M.clamp(travel,0,1),{active,full}=normalizedCreatureStride(walking),impact=1-M.clamp(swing,0,1);
     const atk=impact>0?M.smoothstep(impact,0,.24):M.smoothstep(windup,0,.22);
@@ -104,7 +104,7 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     sample('Attack',impact>0?.5+.499*swing:.375*windup,atk);
     sample('Hurt',.25,pain);
     mixer.update(0);
-    const airborne=quadRig?.apply(t,phase,walking,base)??false;
+    const airborne=quadRig?.apply(t,phase,walking,base,strideRatio)??false;
     // Keep the contact of the planted lowest paw / hoof on the terrain.
     wrapper.position.y=0;wrapper.updateWorldMatrix(true,false);wrapper.updateMatrixWorld(true);
     inverse.copy(actor.root.matrixWorld).invert();
@@ -115,7 +115,7 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
       lowest=Math.min(lowest,point.y);
     }
     const target=Number.isFinite(lowest)?M.clamp(-lowest,airborne?0:-.28,.32):0;
-    groundOffset=M.lerp(groundOffset,target,.86);
+    groundOffset=M.lerp(groundOffset,target,quadRig?.68:.86);
     wrapper.position.y=groundOffset;
   }
   const ready=loadMonster(kind).then(gltf=>{
@@ -154,7 +154,7 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     for(const c of gltf.animations){
       const action=mixer.clipAction(c);action.play();action.paused=true;action.setEffectiveWeight(0);actions.set(c.name,action);
     }
-    update(lastTime,lastPhase,lastTravel,lastSwing,lastHurt,lastWindup);
+    update(lastTime,lastPhase,lastTravel,lastSwing,lastHurt,lastWindup,lastStride);
     // Only hide the procedural fallback once a fully loaded animated mesh exists.
     actor.hitMeshes.splice(0,actor.hitMeshes.length,...hitMeshes);
     if(actor.hpBarGroup?.parent===actor.root)actor.hpBarGroup.position.y=height+.32;

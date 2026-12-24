@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {stabilizeNpcShoulders} from './npcSkin';
+import {locomotionCadence} from './locomotionCadence';
 import {alignRelaxedHand,fittedHandAxis,curveHand} from './handPose';
 
 // glTF loaders may remove punctuation from joint names.
@@ -56,7 +57,8 @@ export class NpcMotion {
     if(!this.sampled.length)this.sampled=Array.from(this.bones.values(),bone=>({bone,position:bone.position.clone(),quaternion:bone.quaternion.clone()}));
     else for(const pose of this.sampled){pose.position.copy(pose.bone.position);pose.quaternion.copy(pose.bone.quaternion);}
     this.clock+=dt;
-    this.stride+=distance/1.10*Math.PI*2;
+    const cadence=locomotionCadence(distance/Math.max(.001,dt),1.15);
+    this.stride+=cadence.cycles*dt*Math.PI*2;
     this.weight=T.MathUtils.damp(this.weight,distance>0?1:0,10,dt);
     const w=this.weight,t=this.clock;
     this.model.updateMatrixWorld(true);
@@ -90,8 +92,9 @@ export class NpcMotion {
       const a=hip.distanceTo(knee),b=knee.distanceTo(ankle);
       if(a<.01||b<.01)continue;
       const p=T.MathUtils.euclideanModulo(this.stride/(2*Math.PI)+offset,1);
-      const swing=p>=.5, f=swing?(p-.5)*2:p*2;
-      const step=swing?T.MathUtils.lerp(-.275,.275,T.MathUtils.smoothstep(f,0,1)):T.MathUtils.lerp(.275,-.275,f);
+      const stance=.60,reach=cadence.distance*stance*.5;
+      const swing=p>=stance, f=swing?(p-stance)/(1-stance):p/stance;
+      const step=swing?T.MathUtils.lerp(-reach,reach,T.MathUtils.smoothstep(f,0,1)):T.MathUtils.lerp(reach,-reach,f);
       const lift=swing?Math.sin(f*Math.PI)*.11:0;
       const q=this.anchor.getWorldQuaternion(new T.Quaternion());
       const target=ankle.clone().add(new T.Vector3(0,(.055+lift)*w,step*w).applyQuaternion(q));

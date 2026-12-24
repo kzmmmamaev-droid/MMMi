@@ -244,7 +244,7 @@ export function buildCompanion(kind:Companion,textures:DungeonTextureSet){
   hpBarFill.position.set(-.65,0,.008);hpBarGroup.add(bg,hpBarFill);hpBarGroup.visible=false;
   const [leftArm,leftLeg,rightArm,rightLeg]=joints;
   const actor:ArticulatedActor={root,bodyGroup,leftArm,leftLeg,rightArm,rightLeg,weaponPivot:head,hitMeshes,hpBarFill,hpBarGroup};
-  function animate(t:number,phase:number,travel:number,swing:number){
+  function animate(t:number,phase:number,travel:number,swing:number,strideRatio?:number){
     const bite=Math.sin(Math.PI*M.clamp(swing,0,1));
     if(spirit){
       bodyGroup.position.y=.075*Math.sin(t*2.7);bodyGroup.rotation.x=.12*bite;
@@ -253,7 +253,7 @@ export function buildCompanion(kind:Companion,textures:DungeonTextureSet){
       leftArm.rotation.set(-.20-.84*bite,.08,.04);rightArm.rotation.set(-.20-.84*bite,-.08,-.04);
       leftLeg.rotation.set(0,0,0);rightLeg.rotation.set(0,0,0);
     }else{
-      const profile=quadrupedProfile(bear?'bear':'wolf',travel);
+      const profile=quadrupedProfile(bear?'bear':'wolf',travel,strideRatio);
       const height=bear?1.66:1.20,cycle=M.euclideanModulo(phase/(Math.PI*2),1);
       const body=quadrupedBody(profile,cycle,height);
       bodyGroup.position.y=body.y+.009*Math.sin(t*2.5)*(1-profile.active);
