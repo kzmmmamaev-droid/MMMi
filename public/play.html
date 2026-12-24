@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b090e" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Тёмный Предел — 3D Action RPG</title>
+    <meta name="description" content="Трехмерная ролевая экшн-игра с видом от третьего лица в духе Diablo с подземельями, навыками, лутом и сенсорным управлением." />
+    <meta property="og:title" content="Тёмный Предел — 3D Action RPG" />
+    <meta property="og:description" content="Трехмерная ролевая экшн-игра с видом от третьего лица в духе Diablo с подземельями, навыками, лутом и сенсорным управлением." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script type="module" crossorigin src="./runtime/index-BFONQeyx.js"></script>
+    <link rel="stylesheet" crossorigin href="./runtime/index-CPhGHD5t.css">
+  </head>
+  <body class="bg-[#0b090e] text-stone-100 antialiased overflow-hidden select-none" style="margin:0;background:#0b090e;color:#e7e5e4">
+    <div id="root"><div id="game-startup" role="status" style="min-height:100vh;display:grid;place-content:center;text-align:center;padding:24px;box-sizing:border-box;font:16px system-ui,sans-serif">Загрузка «Тёмного Предела»…</div></div>
+    <script>
+      // GitHub Pages can briefly publish main's raw source rather than Vite's
+      // output. Raw TSX is not executable; start the checked-in static build.
+      // The production index has a hashed module URL so never redirects.
+      if (location.hostname.endsWith(".github.io") &&
+          document.querySelector('script[src="/src/main.tsx"]')) {
+        const fallback = new URL("./public/play.html", location.href);
+        fallback.search = location.search;
+        fallback.hash = location.hash;
+        location.replace(fallback.href);
+      }
+      setTimeout(function () {
+        const startup = document.getElementById("game-startup");
+        if (startup) {
+          startup.textContent = "Игра пока не загрузилась. Обновите страницу через несколько секунд.";
+          const retry = document.createElement("button");
+          retry.textContent = "Обновить";
+          retry.style.cssText = "margin:16px auto;padding:10px 24px;color:#e7e5e4;background:#30251e;border:1px solid #6b5340;border-radius:6px;cursor:pointer";
+          retry.onclick = () => location.reload();
+          startup.append(retry);
+        }
+      }, 20000);
+    </script>
+  </body>
+</html>
+
