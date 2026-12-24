@@ -1,4 +1,6 @@
 import {sizeWeapon} from './weaponProportions';
+import {loadImportedWeapon} from './importedWeapons';
+import type {ItemIconId} from './types';
 import * as T from 'three';
 import {GLTFLoader,type GLTF} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
@@ -169,7 +171,19 @@ function createShield(){
   return g;
 }
 
-export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false,textures?:DungeonTextureSet){
+// Four simple, physical weapons from the supplied atlas, selected once per
+// summon. The weapon is visual only, so equal summons have identical stats.
+export const skeletonWeaponIcons=[
+  'wpn_lion_broadsword','wpn_double_battleaxe','wpn_sun_warhammer','wpn_flanged_mace'
+] as const satisfies readonly ItemIconId[];
+export type SkeletonWeaponIcon=typeof skeletonWeaponIcons[number];
+export function chooseSkeletonWeapon(random=Math.random):SkeletonWeaponIcon{
+  return skeletonWeaponIcons[Math.min(skeletonWeaponIcons.length-1,Math.max(0,Math.floor(random()*skeletonWeaponIcons.length)))];
+}
+
+export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false,textures?:DungeonTextureSet,selected?:SkeletonWeaponIcon){
+  const weaponIcon=hostile?undefined:selected??chooseSkeletonWeapon();
+  let imported:T.Group|undefined;
   let disposed=false,model:T.Group|undefined,pose:SummonedSkeletonPose|undefined,spear:T.Group|undefined,shield:T.Group|undefined;
   const materials=new Set<T.Material>(),skins=new Set<T.Skeleton>();
   let grip:T.Bone|undefined,gripOffset=new T.Quaternion(),shieldOffset=new T.Quaternion();
@@ -180,7 +194,8 @@ export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false,textu
     const world=grip.localToWorld(frame.center.clone());
     spear.position.copy(model.worldToLocal(world));
     spear.quaternion.copy(model.getWorldQuaternion(q).invert().multiply(grip.getWorldQuaternion(new T.Quaternion())).multiply(gripOffset));
-    spear.position.sub(new T.Vector3(0,0,.04*spear.scale.z).applyQuaternion(spear.quaternion));
+    const center=new T.Vector3().fromArray(spear.userData.gripCenter??[0,0,.04]).multiply(spear.scale);
+    spear.position.sub(center.applyQuaternion(spear.quaternion));
     const left=pose?.hand('L');
     if(shield&&left){
       const frame=pose?.grip('L');if(!frame)return;
@@ -189,6 +204,35 @@ export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false,textu
       shield.position.add(new T.Vector3(0,0,.09).applyQuaternion(shield.quaternion));
     }
   }
+  function disposeWeapon(owned:T.Group){
+    owned.removeFromParent();
+    owned.traverse(o=>{if(o instanceof T.Mesh){
+      o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])m.dispose();
+    }});
+  }
+  function registerWeapon(group:T.Group){
+    group.traverse(o=>{if(o instanceof T.Mesh&&!actor.hitMeshes.includes(o))actor.hitMeshes.push(o);});
+  }
+  function attachImported(group:T.Group){
+    if(model?.visible&&pose&&grip){
+      if(spear&&spear!==group){
+        const removed=new Set<T.Object3D>();spear.traverse(o=>removed.add(o));
+        for(let i=actor.hitMeshes.length-1;i>=0;i--)if(removed.has(actor.hitMeshes[i]))actor.hitMeshes.splice(i,1);
+        disposeWeapon(spear);
+      }
+      spear=group;model.add(group);registerWeapon(group);positionWeapon();
+    }else{
+      // The procedural fallback also wields the chosen weapon while the
+      // animated skeleton is loading (or if its mesh is unavailable).
+      for(const o of actor.weaponPivot.children)o.visible=false;
+      actor.weaponPivot.add(group);registerWeapon(group);
+    }
+  }
+  if(weaponIcon)void loadImportedWeapon(weaponIcon).then(group=>{
+    if(!group)return;
+    if(disposed){disposeWeapon(group);return;}
+    imported=group;attachImported(group);
+  }).catch(error=>{if(!disposed)console.warn('Summon weapon unavailable; retaining spear',weaponIcon,error);});
   void loadSkeleton().then(gltf=>{
     if(disposed)return;
     model=clone(gltf.scene) as T.Group;
@@ -214,7 +258,7 @@ export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false,textu
     pose=new SummonedSkeletonPose(model,actor.root);pose.update(0,0,0,1);
     grip=pose.hand();
     if(grip){
-      spear=createSpear(hostile,textures);model.add(spear);
+      spear=imported??createSpear(hostile,textures);model.add(spear);
       if(hostile){shield=createShield();model.add(shield);shield.traverse(o=>{if(o instanceof T.Mesh)visibleMeshes.push(o);});}
       // The weapon is aligned with the relaxed grip and follows the animated wrist.
       gripOffset=grip.getWorldQuaternion(new T.Quaternion()).invert().multiply(model.getWorldQuaternion(new T.Quaternion()));
@@ -227,16 +271,17 @@ export function mountSummonedSkeleton(actor:ArticulatedActor,hostile=false,textu
     actor.bodyGroup.visible=false;model.visible=true;
   }).catch(error=>{if(!disposed)console.warn('Summoned skeleton asset unavailable; using built-in model',error);});
   return {
+    weaponIcon,
     animate(t:number,phase:number,travel:number,swing:number,hurt=0,windup=0,_strideRatio?:number){
       pose?.update(t,phase,travel,swing,hurt,windup);positionWeapon();
     },
     dispose(){
       disposed=true;
-      for(const owned of [spear,shield])if(owned){owned.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])m.dispose();}});}
+      for(const owned of new Set([spear,shield,imported]))if(owned)disposeWeapon(owned);
       for(const m of materials)m.dispose();
       for(const skin of skins)skin.dispose();
       model?.removeFromParent();
-      model=undefined;pose=undefined;grip=undefined;spear=undefined;shield=undefined;
+      model=undefined;pose=undefined;grip=undefined;spear=undefined;shield=undefined;imported=undefined;
     }
   };
 }

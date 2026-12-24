@@ -9,12 +9,14 @@ import {buildTribalSettlements} from './tribalSettlements';
 import {buildNpc} from './npcModels';
 import {createSightlineOcclusion} from './occlusion';
 import {createMasonrySurface,STONE_DETAIL_METERS} from './masonryTextures';
+import {createWildSurfaces} from './wildMaterials';
 import {highRoad,branch,bellPath,terrainSize,village,villageRadius,villageRoads,belfry,templeClearingRadius,camp,forestRadius,residents,trails,graveyard,tribalVillages,tribalRoads,inTribalClearing} from './camp';
 const tau = Math.PI * 2;
 const V = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
 
 export function createForest() {
   const root = new T.Group();
+  const wild=createWildSurfaces(),naturalRock=wild.material('stone-granite');
   const sceneryOcclusion=createSightlineOcclusion();
   const vendors = new T.Group();vendors.visible=false;root.add(vendors);
   const vendorSolids:{x:number,z:number,radius:number}[]=[];
@@ -133,7 +135,7 @@ export function createForest() {
   type Shape=keyof typeof shapes;
   const batches=new Map<string,{geo:T.BufferGeometry,light:boolean,vendor:boolean,gateKey:string|null,items:[T.Matrix4,T.Color][]}>();
   const {geometries,height}=forestTerrain();
-  const trees=woodland(root);
+  const trees=woodland(root,wild);
   const obj=new T.Object3D();
   function add(shape:Shape,color:number,x:number,y:number,z:number,w:number,h:number,d:number,spin=0,tilt=0,light=false,dir?:T.Vector3){
     if(gate){
@@ -219,8 +221,8 @@ export function createForest() {
       }
       const meshes:T.InstancedMesh[]=[];
       for(const [shape,items] of objects){
-        const mesh=new T.InstancedMesh(shapes[shape],shape==='stone'||shape==='boulder'?granite:shape==='gem'?gemMat:vegetationMat,items.length);
-        items.forEach(({m,c},i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,c);});
+        const mesh=new T.InstancedMesh(shapes[shape],shape==='stone'||shape==='boulder'?naturalRock:shape==='gem'?gemMat:vegetationMat,items.length);
+        items.forEach(({m,c},i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,shape==='stone'||shape==='boulder'?c.clone().lerp(new T.Color(0xffffff),.70):c);});
         mesh.receiveShadow=true;mesh.castShadow=shape==='boulder';mesh.computeBoundingSphere();
         root.add(mesh);meshes.push(mesh);
       }
@@ -398,11 +400,12 @@ export function createForest() {
   const patches:T.InstancedMesh[]=[];
   const gateGroups=new Map<string,T.Mesh[]>();
   for(const {geo,light,vendor,gateKey,items} of batches.values()){
-    const mesh=new T.InstancedMesh(geo,(geo===stone||geo===boulder||geo===masonry||geo===ashlarBlock||geo===gable||geo===spandrel)?(gateKey?granite.clone():granite):light?new T.MeshBasicMaterial():new T.MeshStandardMaterial({roughness:1}),items.length);
+    const natural=geo===stone||geo===boulder||geo===shapes.rock;
+    const mesh=new T.InstancedMesh(geo,light?new T.MeshBasicMaterial():natural?naturalRock:(geo===masonry||geo===ashlarBlock||geo===gable||geo===spandrel)?(gateKey?granite.clone():granite):new T.MeshStandardMaterial({roughness:1}),items.length);
     items.forEach(([mat,c],i)=>{
 
       mesh.setMatrixAt(i,mat);
-      const photoStone=geo===stone||geo===boulder||geo===masonry||geo===ashlarBlock||geo===gable||geo===spandrel;
+      const photoStone=!light&&(natural||geo===masonry||geo===ashlarBlock||geo===gable||geo===spandrel);
       mesh.setColorAt(i,photoStone?c.clone().lerp(new T.Color(0xffffff),.56):c);
     });
     mesh.castShadow=geo!==shapes.grass&&!light;mesh.receiveShadow=true;mesh.computeBoundingSphere();patches.push(mesh);(vendor?vendors:root).add(mesh);
@@ -410,7 +413,7 @@ export function createForest() {
   }
   for(const group of gateGroups.values())sceneryOcclusion.add(group);
   const hamlet=buildVillage(root,height,shade,vendors);
-  const tribes=buildTribalSettlements(root,height,shade,sceneryOcclusion.add);solids.push(...tribes.fires);
+  const tribes=buildTribalSettlements(root,height,shade,sceneryOcclusion.add,wild);solids.push(...tribes.fires);
   const groundSurface=texturedTerrain(texture(soil),new T.CanvasTexture(control.canvas),hamlet.grainMap);
   const groundTiles=geometries.map(geometry=>{const mesh=new T.Mesh(geometry,groundSurface.material);mesh.receiveShadow=true;mesh.visible=false;root.add(mesh);return mesh;});
   const motes=new Float32Array(180*3);
@@ -477,7 +480,7 @@ export function createForest() {
       return [...local,...vendorSolids.filter(s=>Math.hypot(x-s.x,z-s.z)<s.radius+3)];
     return local;
   }
-  return {root,hamlet,tribalWalls:tribes.walls,solids,nearby,update,fire,height,dispose(){for(const npc of residentModels)npc.dispose();hamlet.dispose();tribes.dispose();trees.dispose();mineral.dispose();groundSurface.dispose();for(const m of mist)m.material.dispose();}};
+  return {root,hamlet,tribalWalls:tribes.walls,solids,nearby,update,fire,height,dispose(){for(const npc of residentModels)npc.dispose();hamlet.dispose();tribes.dispose();trees.dispose();wild.dispose();mineral.dispose();groundSurface.dispose();for(const m of mist)m.material.dispose();}};
 }
 
 // Steps rise toward the rear wall, terminating in a dark stairwell or a daylight exit.

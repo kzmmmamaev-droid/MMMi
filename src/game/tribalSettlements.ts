@@ -1,11 +1,27 @@
 import * as T from 'three';
 import {tribalLayouts} from './tribalLayout';
 import {createTribalHouseLoader} from './tribalHouseLoader';
+import {stakeSurface,timberIds,wildVariant,type WildSurfaceId,type WildSurfaces} from './wildMaterials';
 
 // Imported houses with independently batched palisades, gates and props.
-export function buildTribalSettlements(root:T.Group,height:(x:number,z:number)=>number,shade:(x:number,z:number,r:number)=>void,occlusion:(meshes:T.Mesh[])=>void=()=>{}){
+export function buildTribalSettlements(root:T.Group,height:(x:number,z:number)=>number,shade:(x:number,z:number,r:number)=>void,occlusion:(meshes:T.Mesh[])=>void=()=>{},surfaces?:WildSurfaces){
   const box=new T.BoxGeometry(), log=new T.CylinderGeometry(.5,.53,1,7), cone=new T.ConeGeometry(.5,1,7), stone=new T.DodecahedronGeometry(.5);
-  const geos={box,log,cone,stone};
+  // UV metres are approximated per repeated structural piece instead of
+  // squeezing one image over a complete 30-metre fence segment.
+  function uvScale(g:T.BufferGeometry,u:number,v:number){
+    const uv=g.getAttribute('uv');for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*u,uv.getY(i)*v);
+    return g;
+  }
+  function beamUV(axis:'x'|'z'){
+    const geo=new T.BoxGeometry(),p=geo.attributes.position,n=geo.attributes.normal,uv=geo.attributes.uv;
+    for(let i=0;i<uv.count;i++){
+      const along=axis==='x'?p.getX(i):p.getZ(i),across=Math.abs(n.getY(i))>.5?(axis==='x'?p.getZ(i):p.getX(i)):p.getY(i);
+      uv.setXY(i,(across+.5)*.37,(along+.5)*2.45);
+    }
+    return geo;
+  }
+  const geos={box,log,cone,stone,stake:uvScale(log.clone(),1.45,3.1),cap:uvScale(cone.clone(),1.45,.62),
+    railX:beamUV('x'),railZ:beamUV('z'),base:uvScale(box.clone(),1.24,.49)};
   const mat=new T.MeshStandardMaterial({roughness:.96});
   const light=new T.MeshBasicMaterial();
   const obj=new T.Object3D();
@@ -18,12 +34,13 @@ export function buildTribalSettlements(root:T.Group,height:(x:number,z:number)=>
     const {v,houses,fences,towers,fire,gap}=layout;
     const goblin=v.id==='goblin',group=new T.Group();groups.push(group);root.add(group);
     const timber=goblin?0x66503c:0x49332b,beam=goblin?0x3c382b:0x302725,roof=goblin?0x657044:0x633f31;
-    const batches=new Map<string,{geo:T.BufferGeometry;glow:boolean;items:{matrix:T.Matrix4;color:T.Color}[]}>();
-    function part(shape:keyof typeof geos,color:number,x:number,y:number,z:number,w:number,h:number,d:number,spin=0,tilt=0,glow=false){
+    const batches=new Map<string,{geo:T.BufferGeometry;glow:boolean;surface?:WildSurfaceId;items:{matrix:T.Matrix4;color:T.Color}[]}>();
+    function part(shape:keyof typeof geos,color:number,x:number,y:number,z:number,w:number,h:number,d:number,spin=0,tilt=0,glow=false,surface?:WildSurfaceId){
       obj.position.set(x,height(x,z)+y,z);obj.rotation.set(0,spin,tilt,'YXZ');obj.scale.set(w,h,d);obj.updateMatrix();
-      const key=shape+glow;
-      if(!batches.has(key))batches.set(key,{geo:geos[shape],glow,items:[]});
-      batches.get(key)!.items.push({matrix:obj.matrix.clone(),color:new T.Color(color)});
+      const key=shape+glow+':'+(surface??'plain');
+      if(!batches.has(key))batches.set(key,{geo:geos[shape],glow,surface,items:[]});
+      const tint=new T.Color(color);if(surface&&surfaces)tint.lerp(new T.Color(0xffffff),.78);
+      batches.get(key)!.items.push({matrix:obj.matrix.clone(),color:tint});
     }
     function banner(x:number,z:number,y:number,spin:number){
       part('box',beam,x,y+.55,z,.10,1.65,.12,spin);
@@ -33,8 +50,8 @@ export function buildTribalSettlements(root:T.Group,height:(x:number,z:number)=>
     }
     const pendingHouses:{h:typeof houses[number],fallback:T.Group}[]=[];
     function flush(parent:T.Group){
-      for(const {geo,glow,items} of batches.values()){
-        const mesh=new T.InstancedMesh(geo,glow?light:mat,items.length);
+      for(const {geo,glow,surface,items} of batches.values()){
+        const mesh=new T.InstancedMesh(geo,glow?light:surface&&surfaces?surfaces.material(surface):mat,items.length);
         items.forEach((item,i)=>{mesh.setMatrixAt(i,item.matrix);mesh.setColorAt(i,item.color);});
         mesh.castShadow=!glow;mesh.receiveShadow=!glow;mesh.computeBoundingSphere();parent.add(mesh);
       }
@@ -106,39 +123,57 @@ export function buildTribalSettlements(root:T.Group,height:(x:number,z:number)=>
         }).catch(e=>{if(!disposed)console.warn('Keeping tribal house placeholder',h.model,e);});
       }
     });
-    // Palisade: individually varied stakes and pointed caps, four open gates.
+    // Palisades: rough bark remains on some goblin stakes, while orc poles
+    // are predominantly hewn timber. The sharpened cap is exposed wood.
     for(const f of fences){
       const dx=f.x2-f.x1,dz=f.z2-f.z1,len=Math.hypot(dx,dz),n=Math.ceil(len/.60);
+      const theta=Math.atan2(dx,dz);
       for(let i=0;i<=n;i++){
         const x=f.x1+dx*i/n,z=f.z1+dz*i/n,h=(goblin?2.5:3.3)+.16*Math.sin(i*2.7+f.x1);
-        part('log',i%3===0?beam:timber,x,h/2,z,.63,h,.63);
-        part('cone',beam,x,h+.27,z,.63,.54,.63);
+        const wood=stakeSurface(goblin,x,z,i),tip=wood.startsWith('timber')?wood:timberIds[wildVariant(x,z,i)];
+        part('stake',i%3===0?beam:timber,x,h/2,z,.63,h,.63,0,0,false,wood);
+        part('cap',beam,x,h+.27,z,.63,.54,.63,0,0,false,tip);
       }
-      const theta=Math.atan2(dx,dz);
-      for(const y of [.72,goblin?1.9:2.45])part('box',beam,(f.x1+f.x2)/2,y,(f.z1+f.z2)/2,.28,.24,len,theta);
+      // A low rough stone footing is confined to the existing fence footprint;
+      // gates remain completely open and walkable.
+      const stones=Math.ceil(len/1.26);
+      for(let j=0;j<stones;j++){
+        const t=(j+.5)/stones,x=f.x1+dx*t,z=f.z1+dz*t;
+        const h=goblin?.25+.045*Math.sin(j*2.3):.40+.035*Math.sin(j*2.3);
+        const surface=wildVariant(x,z,j)===0?'stone-moss':'stone-rubble';
+        part('base',goblin?0x837c68:0x74736d,x,h/2,z,.68,h,len/stones+.025,theta,0,false,surface);
+      }
+      // Short overlapping individual rails avoid the long stretched texture.
+      const rails=Math.ceil(len/2.5);
+      for(const y of [.72,goblin?1.9:2.45])for(let j=0;j<rails;j++){
+        const t=(j+.5)/rails,x=f.x1+dx*t,z=f.z1+dz*t;
+        part('railZ',beam,x,y,z,.28,.24,len/rails+.035,theta,0,false,timberIds[wildVariant(x,z,j)]);
+      }
     }
     for(const s of [-1,1])for(const axis of [0,1]){
       const x=v.x+(axis?s*v.halfWidth:0),z=v.z+(axis?0:s*v.halfDepth);
       const spin=axis?Math.PI/2:0,top=goblin?3.5:4.7;
       for(const j of [-1,1]){
-        part('log',beam,x+(axis?0:j*gap),top/2,z+(axis?j*gap:0),.9,top,.9);
-        part('cone',beam,x+(axis?0:j*gap),top+.35,z+(axis?j*gap:0),.9,.7,.9);
+        const fx=x+(axis?0:j*gap),fz=z+(axis?j*gap:0),wood=timberIds[wildVariant(fx,fz,j)];
+        part('stake',beam,fx,top/2,fz,.9,top,.9,0,0,false,wood);
+        part('cap',beam,fx,top+.35,fz,.9,.7,.9,0,0,false,wood);
       }
-      part('box',timber,x,top-.12,z,gap*2+.65,.32,.6,spin);
+      const width=gap*2+.65,segments=Math.ceil(width/2.45);
+      for(let q=0;q<segments;q++){const local=(q+.5)*width/segments-width/2;part('railX',timber,x+Math.cos(spin)*local,top-.12,z-Math.sin(spin)*local,width/segments+.02,.32,.6,spin,0,false,timberIds[q%3]);}
       banner(x,z,top+.1,spin);
     }
     for(const t of towers){
-      for(const a of [-1,1])for(const b of [-1,1])part('log',beam,t.x+a*1.35,2.4,t.z+b*1.35,.4,4.8,.4);
-      part('box',timber,t.x,4.1,t.z,3.8,.35,3.8);
+      for(const a of [-1,1])for(const b of [-1,1])part('stake',beam,t.x+a*1.35,2.4,t.z+b*1.35,.4,4.8,.4,0,0,false,timberIds[wildVariant(t.x+a,t.z+b)]);
+      part('railX',timber,t.x,4.1,t.z,3.8,.35,3.8,0,0,false,'timber-grey');
       for(const s of [-1,1]){
-        part('box',beam,t.x,4.75,t.z+s*1.8,3.8,1.15,.22);
-        part('box',beam,t.x+s*1.8,4.75,t.z,.22,1.15,3.8);
+        part('railX',beam,t.x,4.75,t.z+s*1.8,3.8,1.15,.22,0,0,false,'timber-split');
+        part('railZ',beam,t.x+s*1.8,4.75,t.z,.22,1.15,3.8,0,0,false,'timber-oak');
       }
       part('cone',roof,t.x,6.1,t.z,5.1,1.7,5.1,Math.PI/4);
     }
     for(let i=0;i<13;i++){
       const a=i*Math.PI*2/13;
-      part('stone',0x786f60,fire.x+Math.cos(a)*fire.radius,.18,fire.z+Math.sin(a)*fire.radius,.48,.43,.48,a);
+      part('stone',0x786f60,fire.x+Math.cos(a)*fire.radius,.18,fire.z+Math.sin(a)*fire.radius,.48,.43,.48,a,0,false,'stone-granite');
     }
     for(let i=0;i<5;i++)part('log',0x4a2d23,fire.x,.17,fire.z,.22,fire.radius*1.4,.22,i*1.3,1.57);
     const flame=new T.Mesh(cone,new T.MeshBasicMaterial({color:0xff9a32,transparent:true,opacity:.9}));

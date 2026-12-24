@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {barkIds,type WildSurfaces} from './wildMaterials';
 import {camp,trails,village,villageRadius,belfry,templeClearingRadius,terrainSize,graveyard,templeHalfWidth,templeHalfDepth,templeHillHeight,templeHillMargin,templeHillSlope,tribalVillages} from './camp';
 
 const tau=Math.PI*2;
@@ -186,11 +187,12 @@ function silhouette(rand:()=>number,kind:number){
   return {wood:wood.finish(),leaves:leaf.finish()};
 }
 
-export function woodland(root:T.Group){
+export function woodland(root:T.Group,surfaces:WildSurfaces){
   let seed=9387;
   const rand=()=> (seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
   const bark=barkMaps(rand),canopy=leafMap(rand);
-  const trunk=new T.MeshStandardMaterial({...bark,bumpScale:.21,roughness:.94});
+  surfaces.fallbackBark(bark.map.image);
+  const trunks=barkIds.map(id=>surfaces.material(id));
   const foliage=new T.MeshLambertMaterial({map:canopy,color:0xd9e6c6,alphaTest:.41,side:T.DoubleSide});
   const time={value:0};
   foliage.onBeforeCompile=shader=>{
@@ -255,7 +257,7 @@ export function woodland(root:T.Group){
   function build(){
     // Compact nearby instances into nine draws. Only nearby wood enters the shadow passes.
     const cells=groups.map((items,kind)=>{
-      const shape=variants[kind];
+      const shape=variants[kind],trunk=trunks[kind];
       const near=new T.InstancedMesh(shape.wood,trunk,items.length);
       const far=new T.InstancedMesh(shape.wood,trunk,items.length);
       const crowns=new T.InstancedMesh(shape.leaves,foliage,items.length);
