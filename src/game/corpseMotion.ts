@@ -3,66 +3,384 @@ import type {ArticulatedActor} from './models';
 
 const FALL_TIME=.58;
 export const CORPSE_LIFETIME=20+FALL_TIME;
+export type CorpseVariant=0|1|2|3;
+type BodyType='biped'|'quadruped'|'arachnid';
+type Terrain=(x:number,z:number)=>number;
+type Sample={mesh:T.Mesh,index:number,owner:T.Object3D};
+type JointPose={joint:T.Object3D,from:T.Quaternion,to:T.Quaternion,fromP:T.Vector3,toP:T.Vector3};
+type Limb={upper:T.Object3D,lower:T.Object3D,end?:T.Object3D,side:number,index:number,type:'arm'|'leg'|'front'|'hind'|'spider'};
+const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),Q=()=>new T.Quaternion(),Y=V(0,1,0),M=T.MathUtils;
+export function corpseVariant(roll=Math.random()):CorpseVariant{return M.clamp(Math.floor(roll*4),0,3) as CorpseVariant;}
 
-/** Freeze the defeated actor at its authored scale and settle it onto its
- * side. Sample visible skin/mesh vertices once, so the body remains on the
- * terrain instead of rotating feet-first through the floor. */
+// Include extremal vertices of each skin-weight group in addition to the
+// evenly spaced surface samples. The geometry layout is shared by all clones.
+const sampleCache=new WeakMap<T.BufferGeometry,{index:number,bone:number}[]>();
+function meshSamples(mesh:T.Mesh){
+  const g=mesh.geometry,old=sampleCache.get(g);if(old)return old;
+  const pos=g.getAttribute('position'),ix=g.getAttribute('skinIndex'),wt=g.getAttribute('skinWeight');
+  const chosen=new Map<number,number>();
+  if(!pos)return [];
+  const extremes=new Map<number,{value:number,index:number}[]>();
+  const step=Math.max(1,Math.floor(pos.count/(ix?1600:80)));
+  for(let i=0;i<pos.count;i++){
+    let bone=-1;
+    if(ix&&wt){let best=-1;for(let j=0;j<4;j++){const w=wt.getComponent(i,j);if(w>best){best=w;bone=ix.getComponent(i,j);}}}
+    if(i%step===0)chosen.set(i,bone);
+    const list=extremes.get(bone)??Array.from({length:6},()=>({value:-Infinity,index:i}));
+    if(!extremes.has(bone))extremes.set(bone,list);
+    for(let k=0;k<6;k++){
+      const n=pos.getComponent(i,k>>1)*(k%2?1:-1);
+      if(n>list[k].value)list[k]={value:n,index:i};
+    }
+  }
+  for(const [bone,list] of extremes)for(const e of list)chosen.set(e.index,bone);
+  const samples=[...chosen].map(([index,bone])=>({index,bone}));
+  sampleCache.set(g,samples);return samples;
+}
+
+/** Kinematic ragdoll-style poses, without a physics engine or stretched
+ * bones. Solve whole-body support, then individually place every articulated
+ * limb and flatten the weapon. Blend from the last live animation and keep
+ * the resulting pose fixed for the existing twenty-second corpse lifetime. */
 export class CorpseMotion {
+  readonly variant:CorpseVariant;
   private elapsed=0;
   private readonly startQ:T.Quaternion;
   private readonly endQ:T.Quaternion;
+  private readonly origin:T.Vector3;
   private readonly scale:T.Vector3;
-  private points:T.Vector3[]=[];
+  private poses:JointPose[]=[];
+  private samples:Sample[]=[];
+  private movingSamples:Sample[]=[];
+  private groups=new Map<T.Object3D,Sample[]>();
+  private core:Sample[]=[];
   private meshKey='';
-  private readonly p=new T.Vector3();
-  private readonly inverse=new T.Matrix4();
-  private readonly local=new T.Matrix4();
+  private readonly p=V();
+  private readonly terrain:Terrain;
+  private readonly kind:BodyType;
+  private readonly flatForward:T.Vector3;
+  private readonly flatSide:T.Vector3;
+  private normal=Y.clone();
+  private long=V();
+  private side=V();
+  private height=1;
+  private fittedAxes=new Map<T.Object3D,T.Vector3>();
 
-  constructor(private actor:ArticulatedActor,private ground:number,side:number,quadruped=false){
+  constructor(private actor:ArticulatedActor,ground:number,variant:CorpseVariant=corpseVariant(),kind:BodyType|boolean='biped',terrain?:Terrain){
     const root=actor.root;
-    this.startQ=root.quaternion.clone();this.scale=root.scale.clone();
-    this.endQ=this.startQ.clone().multiply(new T.Quaternion().setFromEuler(new T.Euler(quadruped?.08:.18,0,(side<0?-1:1)*1.53,'YXZ')));
+    this.variant=variant;
+    this.kind=typeof kind==='boolean'?(kind?'quadruped':'biped'):kind;
+    this.terrain=terrain??(()=>ground);
+    this.startQ=root.quaternion.clone();this.endQ=this.startQ.clone();
+    this.origin=root.position.clone();this.scale=root.scale.clone();
+    this.flatForward=V(0,0,1).applyQuaternion(this.startQ);this.flatSide=V(1,0,0).applyQuaternion(this.startQ);
+    const d=.65,x=root.position.x,z=root.position.z;
+    this.normal.set(-(this.terrain(x+d,z)-this.terrain(x-d,z))/(2*d),1,-(this.terrain(x,z+d)-this.terrain(x,z-d))/(2*d)).normalize();
     if(actor.hpBarGroup)actor.hpBarGroup.visible=false;
-    // Contact shadows are ground decals and must not rotate into vertical planes.
     for(const child of root.children)if(child instanceof T.Mesh&&child.geometry.type==='PlaneGeometry'&&child.material instanceof T.MeshBasicMaterial)child.visible=false;
-    this.sample();
+    this.rebuild();
   }
-  private sample(){
-    const root=this.actor.root,meshes=this.actor.hitMeshes;
-    const key=meshes.map(m=>m.id).join(',');
+  private refresh(){this.actor.root.updateWorldMatrix(true,false);this.actor.root.updateMatrixWorld(true);}
+  private clearance(s:Sample){
+    s.mesh.getVertexPosition(s.index,this.p).applyMatrix4(s.mesh.matrixWorld);
+    return this.p.y-this.terrain(this.p.x,this.p.z);
+  }
+  private bottom(samples:Sample[]){
+    let low=Infinity;for(const s of samples)low=Math.min(low,this.clearance(s));return low;
+  }
+  private settle(samples:Sample[],gap=0){
+    const low=this.bottom(samples);
+    if(Number.isFinite(low)){this.actor.root.position.y+=gap-low;this.refresh();}
+  }
+  private plane(v:T.Vector3){
+    v.addScaledVector(this.normal,-v.dot(this.normal));
+    return v.lengthSq()<1e-8?this.flatForward.clone().addScaledVector(this.normal,-this.flatForward.dot(this.normal)).normalize():v.normalize();
+  }
+  private turn(joint:T.Object3D,from:T.Vector3,to:T.Vector3){
+    if(from.lengthSq()<1e-10||to.lengthSq()<1e-10||!joint.parent)return;
+    const world=Q().setFromUnitVectors(from.normalize(),to.normalize()).multiply(joint.getWorldQuaternion(Q()));
+    joint.quaternion.copy(joint.parent.getWorldQuaternion(Q()).invert().multiply(world));
+    joint.updateWorldMatrix(true,true);
+  }
+  private segment(joint:T.Object3D,child:T.Object3D,heading:T.Vector3,childClearance:number){
+    const start=joint.getWorldPosition(V()),end=child.getWorldPosition(V()),delta=end.clone().sub(start),len=delta.length();
+    if(len<.001)return;
+    const horizontal=this.plane(heading.clone());
+    // Surface target for the distal joint, not the mesh centre. Retain
+    // anatomical segment length and allow upper-side limbs to reach down.
+    const predicted=start.clone().addScaledVector(horizontal,len);
+    const rise=M.clamp((this.terrain(predicted.x,predicted.z)+childClearance-start.y)/len,-.90,.90);
+    this.turn(joint,delta,horizontal.multiplyScalar(Math.sqrt(1-rise*rise)).addScaledVector(this.normal,rise));
+  }
+  private endHeight(joint:T.Object3D,fallback:number){
+    const p=joint.getWorldPosition(V()),samples=this.groups.get(joint)??[];
+    const low=this.bottom(samples);
+    if(!Number.isFinite(low))return fallback;
+    return M.clamp(p.y-this.terrain(p.x,p.z)-low,.012,this.height*.28);
+  }
+  private flatten(joint:T.Object3D,heading:T.Vector3,axis?:T.Vector3){
+    axis=axis??this.fittedAxes.get(joint)??Y;
+    const current=axis.clone().applyQuaternion(joint.getWorldQuaternion(Q()));
+    this.turn(joint,current,this.plane(heading.clone()));
+  }
+  private fitAxis(joint:T.Object3D){
+    const samples=this.groups.get(joint)??[];if(samples.length<4)return Y.clone();
+    const inverse=joint.matrixWorld.clone().invert();
+    const pts=samples.map(s=>s.mesh.getVertexPosition(s.index,V()).applyMatrix4(s.mesh.matrixWorld).applyMatrix4(inverse));
+    const mean=pts.reduce((a,b)=>a.add(b),V()).multiplyScalar(1/pts.length);
+    // Power iteration of the covariance matrix: works on staves, axes,
+    // feet, paws, hems and tails regardless of exporter bone-axis choices.
+    const delta=pts.map(p=>p.sub(mean));
+    let axis=V(.37,.83,.41).normalize();
+    for(let i=0;i<10;i++){const next=V();for(const p of delta)next.addScaledVector(p,p.dot(axis));if(next.lengthSq()<1e-10)break;axis=next.normalize();}
+    if(axis.dot(mean)<0)axis.negate();
+    return axis;
+  }
+  private correctSurface(joint:T.Object3D,lowerIfFloating=false){
+    const samples=this.groups.get(joint)??[];if(!samples.length)return;
+    const origin=joint.getWorldPosition(V());let low=Infinity,point=V();
+    for(const s of samples){const c=this.clearance(s);if(c<low){low=c;point.copy(this.p);}}
+    const tolerance=this.height*.018;
+    if(low>=-tolerance&&(!lowerIfFloating||low<this.height*.065))return;
+    const radius=point.clone().sub(origin),length=radius.length();
+    if(length<this.height*.025)return;
+    const h=point.y-origin.y-M.clamp(low-tolerance,-this.height*.20,this.height*.13);
+    const vertical=M.clamp(h/length,-.94,.94);
+    const desired=this.plane(radius.clone()).multiplyScalar(Math.sqrt(1-vertical*vertical)).addScaledVector(this.normal,vertical);
+    const current=radius.normalize(),q=Q().setFromUnitVectors(current,desired);
+    this.turn(joint,current,current.clone().applyQuaternion(Q().rotateTowards(q,.48)));
+    this.refresh();
+  }
+  private optimize(joint:T.Object3D,parts:T.Object3D[],wide=false){
+    if(!joint.parent)return;
+    const groups=parts.map(p=>this.groups.get(p)??[]).filter(g=>g.length);
+    if(!groups.length)return;
+    const gap=this.height*.018;
+    const cost=()=>groups.reduce((sum,g)=>{
+      const h=this.bottom(g)-gap;
+      return sum+h*h*(h<0?6:1);
+    },0);
+    const parent=joint.parent.getWorldQuaternion(Q()).invert();
+    let best=joint.quaternion.clone(),score=cost();
+    if(score<this.height*this.height*.002)return;
+    for(const step of wide?[.85,.40,.16]:[.34,.16]){
+      const start=best.clone();
+      for(const axis of [this.long,this.side,this.normal])for(const sign of [-1,1]){
+        joint.quaternion.copy(start).premultiply(Q().setFromAxisAngle(axis.clone().applyQuaternion(parent),sign*step));
+        this.refresh();const value=cost();
+        if(value<score){score=value;best.copy(joint.quaternion);}
+      }
+      joint.quaternion.copy(best);this.refresh();
+    }
+  }
+  private direction(limb:Limb,distal:boolean){
+    const {side,index,type}=limb,v=this.variant,lateral=this.side.clone().multiplyScalar(side);
+    if(type==='arm'){
+      const spread=[[.88,.50],[.62,1.0],[.94,.72],[.58,.95]][v][side>0?0:1];
+      const toward=distal?([.52,-.65,.78,-.32][v]*(side>0?1:-1)):-.70;
+      return this.long.clone().multiplyScalar(toward).addScaledVector(lateral,spread);
+    }
+    if(type==='leg'){
+      const spread=distal?([.1,.20,-.28,.33][v])*(side>0?1:.75):[.18,.34,.24,.13][v];
+      return this.long.clone().multiplyScalar(-1).addScaledVector(lateral,spread);
+    }
+    if(type==='spider'){
+      const fold=v===1||v===3;
+      return lateral.multiplyScalar(distal&&fold?-.60:1).addScaledVector(this.long,(1-index)*.75+(distal?(fold?-.36:.12):0));
+    }
+    // Front and rear paws have separate folded/extended poses. Upper side
+    // of a side-lying animal reaches over and down, not through the torso.
+    const front=type==='front',fold=v===2||v===3,forward=front?1:-1;
+    return this.long.clone().multiplyScalar(forward*(distal&&fold?.22:fold?.72:1))
+      .addScaledVector(lateral,distal?(fold?.95:.42):.35+(index%2)*.10);
+  }
+  private limb(limb:Limb){
+    const {upper,lower,end,type}=limb,first=this.direction(limb,false),second=this.direction(limb,true);
+    const thick=this.height*(type==='spider'?.035:type==='arm'?.055:.075);
+    // Initial placement of both joint positions, then use measured skinned
+    // surface clearance for the final fit. Three passes converge on offsets
+    // for the hand/paw/foot geometry rather than assuming point contacts.
+    for(let i=0;i<3;i++){
+      const lowerH=i?this.endHeight(lower,thick):thick;
+      this.segment(upper,lower,first,lowerH);
+      if(end){
+        const h=i?this.endHeight(end,thick*.85):thick*.85;
+        this.segment(lower,end,second,h);
+        if(end instanceof T.Bone){
+          const heading=type==='front'||type==='hind'?this.long.clone().addScaledVector(this.side,limb.side*.24):second;
+          this.flatten(end,heading);
+        }
+      }else if(lower instanceof T.Bone)this.flatten(lower,second);
+      else {
+        const axis=V(0,-1,0).applyQuaternion(lower.getWorldQuaternion(Q()));
+        this.turn(lower,axis,this.plane(second.clone()));
+      }
+      this.refresh();
+    }
+  }
+  private rebuild(){
+    const a=this.actor,root=a.root,key=a.hitMeshes.map(m=>m.id).join(',');
     if(key===this.meshKey)return false;
-    this.meshKey=key;this.points=[];
-    root.updateWorldMatrix(true,false);root.updateMatrixWorld(true);
-    this.inverse.copy(root.matrixWorld).invert();
-    for(const mesh of meshes){
-      const attr=mesh.geometry.getAttribute('position');
-      if(!attr||!attr.count)continue;
-      this.local.multiplyMatrices(this.inverse,mesh.matrixWorld);
-      const n=mesh instanceof T.SkinnedMesh?1400:64,step=Math.max(1,Math.floor(attr.count/n));
-      for(let i=0;i<attr.count;i+=step){
-        const point=mesh.getVertexPosition(i,new T.Vector3()).applyMatrix4(this.local).multiply(this.scale);
-        if(point.toArray().every(Number.isFinite))this.points.push(point);
+    this.meshKey=key;root.quaternion.copy(this.startQ);root.position.copy(this.origin);root.scale.copy(this.scale);this.refresh();
+    const bones=new Map<string,T.Bone>();
+    for(const mesh of a.hitMeshes)if(mesh instanceof T.SkinnedMesh)for(const bone of mesh.skeleton.bones)bones.set(bone.name,bone);
+    const joints=new Set<T.Object3D>(),limbs:Limb[]=[],loose:{joint:T.Object3D,side:number,isArm:boolean}[]=[];
+    const chain=(upper:T.Object3D|undefined,lower:T.Object3D|undefined,end:T.Object3D|undefined,side:number,index:number,type:Limb['type'])=>{
+      if(!upper||!lower)return;
+      joints.add(upper);joints.add(lower);if(end)joints.add(end);
+      limbs.push({upper,lower,end,side,index,type});
+    };
+    if(bones.size){
+      const b=(name:string)=>bones.get(name);
+      for(const [label,s] of [['L',1],['R',-1]] as const){
+        chain(b('UpperArm'+label),b('Forearm'+label),b('Hand'+label),s,0,'arm');
+        chain(b('Thigh'+label),b('Shin'+label),b('Foot'+label),s,0,'leg');
+        chain(b('FrontUpper'+label),b('FrontLower'+label),b('FrontPaw'+label),s,0,'front');
+        chain(b('HindUpper'+label),b('HindLower'+label),b('HindPaw'+label),s,1,'hind');
+      }
+      for(const [name,bone] of bones){
+        const m=/^Leg(\d+)Upper$/.exec(name);
+        if(m){const i=+m[1],x=root.worldToLocal(bone.getWorldPosition(V())).x;chain(bone,b('Leg'+i+'Middle'),b('Leg'+i+'Tip'),Math.sign(x)||1,i%3,'spider');}
+      }
+    }else{
+      chain(a.leftArm,a.leftElbow,undefined,1,0,'arm');chain(a.rightArm,a.rightElbow,undefined,-1,0,'arm');
+      chain(a.leftLeg,a.leftKnee,a.leftAnkle,1,0,'leg');chain(a.rightLeg,a.rightKnee,a.rightAnkle,-1,0,'leg');
+      for(const l of a.locomotionLegs??[])chain(l.hip,l.knee,l.ankle,l.side,l.index,this.kind==='arachnid'?'spider':l.index===0?'front':'hind');
+      for(const [joint,side,isArm] of [[a.leftArm,1,true],[a.rightArm,-1,true],[a.leftLeg,1,false],[a.rightLeg,-1,false]] as const){
+        if(!joints.has(joint)){joints.add(joint);loose.push({joint,side,isArm});}
+      }
+      for(const j of [a.torsoPivot,a.headGroup,a.tailPivot,a.wings?.left,a.wings?.right,a.weaponPivot,a.jawPivot])if(j)joints.add(j);
+    }
+    // These are independently articulated extras, not part of torso support.
+    const extras=[...bones.values()].filter(b=>/^(Weapon|Tail|Hem|Wing)/.test(b.name));
+    const torsoBones=[...bones.values()].filter(b=>/^(Hips|Pelvis|Spine|Chest|Neck|Head|Body)$/.test(b.name));
+    for(const b of torsoBones)joints.add(b);
+    for(const b of extras)joints.add(b);
+    this.samples=[];this.groups.clear();
+    const own=(mesh:T.Mesh,bone:number)=>{
+      if(mesh instanceof T.SkinnedMesh&&mesh.skeleton.bones[bone])return mesh.skeleton.bones[bone];
+      for(let o:T.Object3D|null=mesh;o&&o!==root;o=o.parent)if(joints.has(o))return o;
+      return a.bodyGroup;
+    };
+    for(const mesh of a.hitMeshes){
+      for(const {index,bone} of meshSamples(mesh)){
+        const owner=own(mesh,bone),p={mesh,index,owner};this.samples.push(p);
+        const set=this.groups.get(owner)??[];if(!this.groups.has(owner))this.groups.set(owner,set);set.push(p);
+      }
+      for(const m of Array.isArray(mesh.material)?mesh.material:[mesh.material])if(m instanceof T.MeshStandardMaterial&&m.emissiveIntensity<1.5)m.emissive.setHex(0);
+    }
+    this.movingSamples=this.samples.filter((_,i)=>i%3===0);
+    this.core=this.samples.filter(s=>!joints.has(s.owner)||/^(Hips|Pelvis|Spine|Chest|Body)$/.test(s.owner.name)||s.owner===a.torsoPivot);
+    if(!this.core.length)this.core=this.samples;
+    let lo=Infinity,hi=-Infinity;
+    for(const s of this.samples){const c=this.clearance(s);lo=Math.min(lo,c);hi=Math.max(hi,c);}
+    this.height=Number.isFinite(hi-lo)?Math.max(.4,hi-lo):1;
+    this.fittedAxes.clear();
+    for(const j of joints)if(this.groups.has(j))this.fittedAxes.set(j,this.fitAxis(j));
+    const neutral=a.corpseRestPose;
+    this.poses=[...joints].map(joint=>({joint,from:joint.quaternion.clone(),to:joint.quaternion.clone(),fromP:joint.position.clone(),toP:joint.position.clone()}));
+    for(const p of this.poses)if(p.joint instanceof T.Bone){
+      const rest=neutral?.get(p.joint);if(rest){p.joint.quaternion.copy(rest.quaternion);p.joint.position.copy(rest.position);}
+    }
+    this.refresh();
+
+    // Four stable, species-specific silhouettes; three-quarter side poses
+    // rather than a single 90-degree roll. Feet/paws can reach the ground.
+    const angle=this.variant,quad=this.kind!=='biped';
+    let tilt:T.Quaternion;
+    if(!quad){
+      const axes=[V(-1,0,0),V(1,0,0),V(-.76,0,.65),V(.76,0,-.65)];
+      tilt=Q().setFromAxisAngle(axes[angle].normalize(),Math.PI/2);
+    }else{
+      const poses=this.kind==='arachnid'?
+        [new T.Euler(.07,0,.08),new T.Euler(-.08,0,-.10),new T.Euler(.10,0,.86),new T.Euler(-.12,0,-.86)]:
+        [new T.Euler(.06,0,1.40),new T.Euler(-.08,0,-1.40),new T.Euler(.04,0,.04),new T.Euler(-.12,0,-.70)];
+      tilt=Q().setFromEuler(poses[angle]);
+    }
+    this.endQ.copy(Q().setFromUnitVectors(Y,this.normal)).multiply(this.startQ).multiply(tilt);
+    root.quaternion.copy(this.endQ);
+    this.long=this.plane((quad?V(0,0,1):V(0,1,0)).applyQuaternion(this.endQ));
+    this.side=this.plane(this.normal.clone().cross(this.long));
+    // Keep anatomical left/right consistent after the torso rolls over.
+    if(this.side.dot(this.flatSide)<0)this.side.negate();
+    this.refresh();
+    // Bring the torso into a relaxed plane before working on its limbs.
+    // Attack animations may leave the spine strongly twisted or hunched.
+    if(!quad){
+      for(const [name,child] of [['Hips','Spine'],['Hips','Chest'],['Spine','Chest'],['Chest','Neck'],['Neck','Head']] as const){
+        const parent=bones.get(name),next=bones.get(child);
+        if(parent&&next&&next.parent===parent){
+          const delta=next.getWorldPosition(V()).sub(parent.getWorldPosition(V()));
+          this.turn(parent,delta,this.long.clone());
+        }
       }
     }
-    // Remove hit flash/status from a corpse while leaving original materials.
-    for(const mesh of meshes)for(const m of Array.isArray(mesh.material)?mesh.material:[mesh.material])
-      if(m instanceof T.MeshStandardMaterial&&m.emissiveIntensity<1.5)m.emissive.setHex(0);
+    const head=bones.get('Head');
+    // Head follows its neutral neck pose; it is only tilted locally if it penetrates the terrain.
+    this.refresh();
+    const fitExtras=()=>{
+      for(const b of extras){
+        if(/^Weapon/.test(b.name)){
+          const s=b.name.endsWith('L')?1:-1;
+          this.flatten(b,this.long.clone().multiplyScalar(-.5).addScaledVector(this.side,s*.92));
+        }else if(/^Tail/.test(b.name)){
+          const from=b.quaternion.clone();
+          this.flatten(b,this.long.clone().negate().addScaledVector(this.side,angle%2?.30:-.30));
+          b.quaternion.copy(from.rotateTowards(b.quaternion,.68));b.updateWorldMatrix(true,true);
+        }
+        else if(/^Hem/.test(b.name)){/* Robe panels retain their neutral relative orientation. */}
+      }
+      if(!bones.size&&limbs.some(l=>l.type==='arm')&&a.weaponPivot.parent)this.flatten(a.weaponPivot,this.side.clone().addScaledVector(this.long,-.45));
+      this.refresh();
+    };
+    this.settle(this.core,this.height*.009);
+    for(const l of limbs)this.limb(l);
+    for(const {joint,side,isArm} of loose)if(this.groups.has(joint)){
+      this.flatten(joint,this.long.clone().multiplyScalar(isArm?-.5:-1).addScaledVector(this.side,side*(isArm?.65:.16)));
+    }
+    fitExtras();
+    // Keep the torso anchored, resolving penetrations locally. The previous
+    // rigid-body approach would elevate the entire actor on a single elbow
+    // or weapon. Corrections are rotations only; bone lengths never change.
+    for(let i=0;i<5;i++){
+      for(const l of limbs){
+        this.correctSurface(l.upper);this.correctSurface(l.lower,true);
+        if(l.end)this.correctSurface(l.end,true);
+      }
+      for(const b of extras)if(!/^Tail/.test(b.name)||i<2)this.correctSurface(b,!/^Tail/.test(b.name));
+      for(const l of loose)this.correctSurface(l.joint,true);
+      if(head&&i<2)this.correctSurface(head,false);
+    }
+    // Fabric panels can have a large asymmetric skin envelope. Try a
+    // few bounded alternative orientations while their torso stays planted.
+    for(const b of extras)if(/^Hem/.test(b.name)){
+      this.optimize(b,[b],true);
+      for(let i=0;i<3;i++){this.correctSurface(b,true);this.optimize(b,[b],true);}
+    }
+    for(const l of limbs)if(l.end){
+      const samples=this.groups.get(l.end)??[];
+      if(this.bottom(samples)>this.height*.075){
+        this.optimize(l.upper,[l.upper,l.lower,l.end]);
+        this.optimize(l.lower,[l.lower,l.end]);
+        this.optimize(l.end,[l.end]);
+      }
+    }
+    this.refresh();
+    this.settle(this.samples);
+    for(const p of this.poses){p.to.copy(p.joint.quaternion);p.toP.copy(p.joint.position);p.joint.quaternion.copy(p.from);p.joint.position.copy(p.fromP);}
+    root.quaternion.copy(this.startQ);root.position.copy(this.origin);this.refresh();
     return true;
   }
   advance(dt:number){
     const before=this.elapsed;this.elapsed+=Math.max(0,dt);
-    const root=this.actor.root;
-    // Imported models can finish loading during the fall. Re-fit one time.
-    const changed=this.sample();
+    const changed=this.rebuild();
     if(before>=FALL_TIME&&!changed)return this.elapsed>=CORPSE_LIFETIME;
-    const u=T.MathUtils.clamp(this.elapsed/FALL_TIME,0,1),p=T.MathUtils.smoothstep(u,0,1);
-    root.quaternion.copy(this.startQ).slerp(this.endQ,p);
-    root.scale.copy(this.scale);
-    // Transform only once per fall sample; corpses remain completely still.
-    let low=Infinity;
-    for(const point of this.points)low=Math.min(low,this.p.copy(point).applyQuaternion(root.quaternion).y);
-    const settle=Number.isFinite(low)?Math.max(-.35,-low):0;
-    root.position.y=this.ground+T.MathUtils.lerp(0,settle,p);
+    const root=this.actor.root,u=M.clamp(this.elapsed/FALL_TIME,0,1);
+    // Accelerate into the fall, then let limbs settle just after the torso.
+    const tilt=M.smoothstep(u,0,.84),relax=M.smoothstep(u,.09,1);
+    root.quaternion.copy(this.startQ).slerp(this.endQ,tilt);root.position.copy(this.origin);root.scale.copy(this.scale);
+    for(const p of this.poses){p.joint.quaternion.copy(p.from).slerp(p.to,relax);p.joint.position.copy(p.fromP).lerp(p.toP,relax);}
+    this.refresh();this.settle(u===1?this.samples:this.movingSamples);
     return this.elapsed>=CORPSE_LIFETIME;
   }
 }

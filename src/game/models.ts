@@ -73,6 +73,7 @@ export interface ArticulatedActor {
   hpBarGroup?: THREE.Group;
   hpBarFill?: THREE.Mesh;
   hitMeshes: THREE.Mesh[];
+  corpseRestPose?: Map<THREE.Bone,{position:THREE.Vector3;quaternion:THREE.Quaternion}>;
   equipMaterials?: Record<HeroVisualSlot, THREE.MeshStandardMaterial[]>;
   weaponAccentMaterials?: THREE.MeshStandardMaterial[];
   equipAccentMaterials?: THREE.MeshStandardMaterial[];

@@ -11,7 +11,7 @@ import {type Companion,buildCompanion,familiars} from './companions';
 import {companionLeash,findCompanionLanding,shouldReturnToHero,companionFollowBand,shouldCatchUp,companionRoamPoint} from './companionFollow';
 import {creatureGait,normalizedCreatureStride} from './creatureGait';
 import {isQuadruped,quadrupedGait} from './quadrupedGait';
-import {CORPSE_LIFETIME,CorpseMotion} from './corpseMotion';
+import {CORPSE_LIFETIME,CorpseMotion,corpseVariant} from './corpseMotion';
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
 import {advanceJump,jumpPose} from './heroJump';
@@ -3387,10 +3387,9 @@ export class DungeonEngine {
     e.deathTimer = CORPSE_LIFETIME;
     const ground=this.getGroundY(e.x,e.z),species=importedMonsterSpecies(e.kind,e.bossArchetype);
     e.actor.root.position.set(e.x,ground,e.z);
-    // End the movement/attack pose before laying the actor down.
-    animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:0,time:0,windup:0,impact:0,hurt:0},.20);
-    e.visual?.animate(0,e.walkPhase,0,1);
-    e.corpse=new CorpseMotion(e.actor,ground,e.id%2?1:-1,isQuadruped(species));
+    // Freeze the last rendered animation and blend it into the selected corpse pose.
+    e.meleeSwing=undefined;
+    e.corpse=new CorpseMotion(e.actor,ground,corpseVariant(),isQuadruped(species)?'quadruped':species==='spider'?'arachnid':'biped',this.groundForLight);
     if(!this.floor&&!e.isBoss&&!e.isMiniBoss){
       this.forestRespawns.push({
         spec:{x:e.patrol.x,z:e.patrol.z,kind:e.kind,elite:e.isElite},

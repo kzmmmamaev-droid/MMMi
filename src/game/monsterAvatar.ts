@@ -152,6 +152,8 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
       hitMeshes.push(o);
     });
     if(!skins.size)throw Error('Monster has no skin');
+    actor.corpseRestPose=new Map();
+    for(const skin of skins)for(const bone of skin.bones)actor.corpseRestPose.set(bone,{position:bone.position.clone(),quaternion:bone.quaternion.clone()});
     wrapper.visible=false;actor.root.add(wrapper);
     if(isQuadruped(kind))quadRig=new QuadrupedRig(model,kind,naturalHeight,skins,contacts);
     else if(kind!=='spider')slashRig=new HumanoidStrikeRig(model);
@@ -171,7 +173,7 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     ownedMaterials.clear();skins.clear();actions.clear();contacts.length=0;mixer=undefined;quadRig=undefined;slashRig=undefined;return false;
   });
   return {ready,animate:update,dispose(){
-    disposed=true;mixer?.stopAllAction();wrapper?.removeFromParent();
+    disposed=true;mixer?.stopAllAction();wrapper?.removeFromParent();actor.corpseRestPose=undefined;
     for(const m of ownedMaterials)m.dispose();for(const skin of skins)skin.dispose();
     // Geometry and texture data belong to the shared cached GLTF.
     wrapper=undefined;mixer=undefined;quadRig=undefined;slashRig=undefined;actions.clear();contacts.length=0;
