@@ -1,3 +1,4 @@
+import { MagicVfx } from './magicVfx';
 import {nextSlashDirection,type SlashDirection} from './heroCombatPose';
 import {damageGrowth,damageRankMultiplier} from './damageGrowth';
 import {mountHeroAvatar} from './heroAvatar';
@@ -332,23 +333,11 @@ interface AllyEntity {
   deathTimer: number;
 }
 
-interface ProjectileSubParticle {
-  mesh: THREE.Mesh;
-  amp: number;
-  fx: number;
-  fy: number;
-  fz: number;
-  phase: number;
-  spinX: number;
-  spinY: number;
-}
-
 interface ProjectileEntity {
-  mesh: THREE.Object3D;
-  subParticles: ProjectileSubParticle[];
   trailColor: number;
   age: number;
-  trailTimer: number;
+  trailCarry: number;
+  energetic: boolean;
   drainPct: number;
   x: number;
   y: number;
@@ -612,12 +601,7 @@ export class DungeonEngine {
   private bannerTimer = 0;
   private hudSyncTimer = 0;
 
-  // Shared geometries for VFX
-  private particleGeo = new THREE.SphereGeometry(0.11, 6, 6);
-  private projGeo = new THREE.SphereGeometry(0.24, 8, 8);
-  private magicCoreGeo = new THREE.OctahedronGeometry(0.12, 0);
-  private magicShardGeo = new THREE.TetrahedronGeometry(0.09, 0);
-  private magicCubeGeo = new THREE.BoxGeometry(0.07, 0.07, 0.07);
+  private magicVfx = new MagicVfx();
 
   constructor(
     container: HTMLElement,
@@ -767,6 +751,7 @@ export class DungeonEngine {
       this.proceduralGroup,
       this.levelGroup,
       this.vfxGroup,
+      this.magicVfx.root,
       this.lootGroup
     );
 
@@ -949,6 +934,7 @@ export class DungeonEngine {
     this.allies=this.allies.filter(a=>!a.dead);
     for(const a of this.allies)a.actor.root.removeFromParent();
     this.projectiles = [];
+    this.magicVfx.reset();
     this.slashes = [];
     this.particles = [];
     this.drops = [];
@@ -3619,76 +3605,11 @@ export class DungeonEngine {
     drainPct = 0,
     chaotic = fromPlayer
   ): void {
-    const subParticles: ProjectileSubParticle[] = [];
-    let mesh: THREE.Object3D;
-
-    if (chaotic) {
-      const group = new THREE.Group();
-      const baseColor = new THREE.Color(colorHex);
-      const hsl = { h: 0, s: 0, l: 0 };
-      baseColor.getHSL(hsl);
-
-      // Bright energetic core
-      const coreMesh = new THREE.Mesh(
-        this.magicCoreGeo,
-        new THREE.MeshBasicMaterial({ color: 0xf8fafc })
-      );
-      group.add(coreMesh);
-      subParticles.push({
-        mesh: coreMesh,
-        amp: 0.04,
-        fx: 28,
-        fy: 24,
-        fz: 30,
-        phase: Math.random() * Math.PI * 2,
-        spinX: 10,
-        spinY: -12,
-      });
-
-      const geos = [this.magicCoreGeo, this.magicShardGeo, this.magicCubeGeo];
-      const count = 8;
-      for (let i = 0; i < count; i++) {
-        const hueShift = (Math.random() - 0.5) * 0.14;
-        const lightShift = (Math.random() - 0.35) * 0.22;
-        const c = new THREE.Color().setHSL(
-          (hsl.h + hueShift + 1) % 1,
-          Math.min(1, hsl.s + 0.1),
-          THREE.MathUtils.clamp(hsl.l + lightShift, 0.38, 0.85)
-        );
-        const geo = geos[i % geos.length];
-        const part = new THREE.Mesh(
-          geo,
-          new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.92 })
-        );
-        const s = 0.65 + Math.random() * 0.85;
-        part.scale.setScalar(s);
-        group.add(part);
-        subParticles.push({
-          mesh: part,
-          amp: 0.14 + Math.random() * 0.22,
-          fx: 14 + Math.random() * 20,
-          fy: 15 + Math.random() * 20,
-          fz: 14 + Math.random() * 20,
-          phase: Math.random() * Math.PI * 2,
-          spinX: (Math.random() - 0.5) * 24,
-          spinY: (Math.random() - 0.5) * 24,
-        });
-      }
-      group.position.set(x, y, z);
-      mesh = group;
-    } else {
-      const orb = new THREE.Mesh(this.projGeo, new THREE.MeshBasicMaterial({ color: colorHex }));
-      orb.position.set(x, y, z);
-      mesh = orb;
-    }
-
-    this.vfxGroup.add(mesh);
     this.projectiles.push({
-      mesh,
-      subParticles,
       trailColor: colorHex,
       age: 0,
-      trailTimer: 0.015,
+      trailCarry: 0,
+      energetic: chaotic,
       drainPct,
       x,
       y,
@@ -3736,9 +3657,12 @@ export class DungeonEngine {
   }
 
   private spawnRingWave(x: number, y: number, z: number, maxRadius: number, colorHex: number): void {
-    const geo = new THREE.RingGeometry(0.35, 0.85, 24);
+    const geo = new THREE.RingGeometry(0.35, 0.85, 48);
     const mat = new THREE.MeshBasicMaterial({
       color: colorHex,
+      alphaMap: this.magicVfx.waveMask,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
       transparent: true,
       opacity: 0.85,
       side: THREE.DoubleSide,
@@ -3765,23 +3689,9 @@ export class DungeonEngine {
     count: number,
     speed: number
   ): void {
-    const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 });
-    for (let i = 0; i < count; i++) {
-      const mesh = new THREE.Mesh(this.particleGeo, mat.clone());
-      mesh.position.set(x, y, z);
-      this.vfxGroup.add(mesh);
-      const a = Math.random() * Math.PI * 2;
-      const spd = (0.3 + Math.random() * 0.7) * speed;
-      this.particles.push({
-        mesh,
-        vx: Math.cos(a) * spd,
-        vy: 1.8 + Math.random() * 3.8,
-        vz: Math.sin(a) * spd,
-        life: 0.32 + Math.random() * 0.25,
-        maxLife: 0.55,
-        gravity: 11,
-      });
-    }
+    const dusty = colorHex === 0x928779 || colorHex === 0x948779 || colorHex === 0x854d0e ||
+      colorHex === 0xdc2626 || colorHex === 0x991b1b;
+    this.magicVfx.burst(x,y,z,colorHex,count,speed,dusty);
   }
 
   private emitFloatingText(
@@ -4426,6 +4336,11 @@ export class DungeonEngine {
             const mesh=new THREE.Mesh(new THREE.TubeGeometry(path,24,.046,4,false),
               new THREE.MeshBasicMaterial({color:0xc9bbff,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
             mesh.position.set(a.x,ay+1.55,a.z);
+            const glowSamples=Math.min(32,Math.max(4,Math.ceil(path.getLength()/.24)));
+            for(let j=0;j<=glowSamples;j++){
+              const pt=path.getPoint(j/glowSamples);
+              this.magicVfx.arcGlow(a.x+pt.x,ay+1.55+pt.y,a.z+pt.z,0xc9bbff);
+            }
             this.vfxGroup.add(mesh);
             this.particles.push({mesh,vx:0,vy:0,vz:0,gravity:0,life:.21,maxLife:.21});
           }
@@ -4858,54 +4773,17 @@ export class DungeonEngine {
   }
 
   private updateProjectiles(dt: number): void {
+    this.magicVfx.beginFrame();
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.life -= dt;
       p.age += dt;
-      p.trailTimer -= dt;
+      const previous = {x:p.x,y:p.y,z:p.z};
       const ground=this.floor?0:this.getGroundY(p.x,p.z);
       p.x += p.vx * dt;
       p.z += p.vz * dt;
       if(!this.floor)p.y+=this.getGroundY(p.x,p.z)-ground;
-      p.mesh.position.set(p.x, p.y, p.z);
-
-      // Animate chaotic sub-particles inside the bolt
-      if (p.subParticles.length > 0) {
-        const t = p.age;
-        for (let k = 0; k < p.subParticles.length; k++) {
-          const sp = p.subParticles[k];
-          sp.mesh.position.set(
-            Math.sin(t * sp.fx + sp.phase) * sp.amp,
-            Math.cos(t * sp.fy + sp.phase * 1.3) * sp.amp,
-            Math.sin(t * sp.fz + sp.phase * 0.7) * sp.amp
-          );
-          sp.mesh.rotation.x += sp.spinX * dt;
-          sp.mesh.rotation.y += sp.spinY * dt;
-        }
-        if (p.fromPlayer && p.trailTimer <= 0) {
-          p.trailTimer = 0.032;
-          const spark = new THREE.Mesh(
-            this.particleGeo,
-            new THREE.MeshBasicMaterial({ color: p.trailColor, transparent: true, opacity: 0.78 })
-          );
-          spark.scale.setScalar(0.55 + Math.random() * 0.45);
-          spark.position.set(
-            p.x + (Math.random() - 0.5) * 0.25,
-            p.y + (Math.random() - 0.5) * 0.25,
-            p.z + (Math.random() - 0.5) * 0.25
-          );
-          this.vfxGroup.add(spark);
-          this.particles.push({
-            mesh: spark,
-            vx: (Math.random() - 0.5) * 2.2,
-            vy: (Math.random() - 0.3) * 1.6,
-            vz: (Math.random() - 0.5) * 2.2,
-            life: 0.19,
-            maxLife: 0.19,
-            gravity: 0,
-          });
-        }
-      }
+      p.trailCarry = this.magicVfx.trail(previous,p,p.vx,p.vz,p.trailColor,p.trailCarry,p.energetic);
 
       const arenaHalf = this.getArenaHalf();
       let remove =
@@ -4931,6 +4809,7 @@ export class DungeonEngine {
           if (Math.hypot(p.x - e.x, p.z - e.z) <= e.radius + p.radius) {
             p.hitIds.add(e.id);
             this.applyDamageToEnemy(e, p.damage, 1.0, 0, p.drainPct);
+            if(p.piercing)this.magicVfx.impact(p.x,p.y,p.z,p.trailColor);
             if (!p.piercing) {
               remove = true;
               break;
@@ -4953,20 +4832,16 @@ export class DungeonEngine {
       }
 
       if (remove) {
-        this.vfxGroup.remove(p.mesh);
-        p.mesh.traverse((child) => {
-          const m = child as THREE.Mesh;
-          if (m.isMesh && m.material) {
-            if (Array.isArray(m.material)) m.material.forEach((mt) => mt.dispose());
-            else m.material.dispose();
-          }
-        });
+        if(p.life>0)this.magicVfx.impact(p.x,p.y,p.z,p.trailColor);
         this.projectiles.splice(i, 1);
+      } else {
+        this.magicVfx.bolt(p,p.vx,p.vz,p.trailColor,p.age,p.energetic);
       }
     }
   }
 
   private updateVfx(dt: number): void {
+    this.magicVfx.update(dt);
     for (let i = this.slashes.length - 1; i >= 0; i--) {
       const s = this.slashes[i];
       s.life -= dt;
@@ -5421,6 +5296,7 @@ export class DungeonEngine {
     }
 
     for(const ally of this.allies)ally.visualDispose?.();
+    this.magicVfx.dispose();
     this.scene?.traverse((obj) => {
       if (obj instanceof THREE.InstancedMesh) obj.dispose();
       if (obj instanceof THREE.Sprite || obj instanceof THREE.Points) {
@@ -5439,11 +5315,7 @@ export class DungeonEngine {
     this.textures?.dispose();
     this.defaultEnvTexture?.dispose();
     this.customEnvTexture?.dispose();
-    this.particleGeo.dispose();
-    this.projGeo.dispose();
-    this.magicCoreGeo.dispose();
-    this.magicShardGeo.dispose();
-    this.magicCubeGeo.dispose();
+
     this.lighting?.dispose();
     this.renderer?.dispose();
   }
