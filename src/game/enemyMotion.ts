@@ -1,4 +1,5 @@
 import {MathUtils as M, type Object3D} from 'three';
+import {isQuadruped,quadrupedProfile,quadrupedBody,quadrupedFoot,solveQuadrupedLeg} from './quadrupedGait';
 import type {ArticulatedActor,EnemyKind,BossArchetypeId} from './models';
 
 export type EnemyMotionState={kind:EnemyKind;boss?:BossArchetypeId;phase:number;travel:number;time:number;windup:number;impact:number;hurt:number};
@@ -28,6 +29,25 @@ export function animateEnemyPose(a:ArticulatedActor,s:EnemyMotionState,dt:number
   const attack=hit>0?M.smoothstep(hit,0,1):0;
   const anticipation=wind*(1-attack);
   const settle=(o:Object3D|undefined,axis:'x'|'y'|'z',target:number,rate=15)=>{if(o)o.rotation[axis]=M.damp(o.rotation[axis],target,rate,dt);};
+  if(isQuadruped(kind)&&a.locomotionLegs?.length){
+    const phase=M.euclideanModulo(p/tau,1),profile=quadrupedProfile(kind,w*(1-.65*attack)*(1-.5*anticipation));
+    const height=1.15,body=quadrupedBody(profile,phase,height);
+    const pitch=body.pitch-.10*anticipation+.12*attack;
+    const y=body.y-.035*anticipation+.025*attack;
+    a.bodyGroup.rotation.set(pitch,0,body.roll);
+    a.bodyGroup.position.y=y*a.bodyGroup.scale.x;
+    for(const limb of a.locomotionLegs){
+      if(!limb.ankle)continue;
+      const front=limb.index===0,step=quadrupedFoot(profile,phase,front,limb.side>0?'L':'R',height);
+      const angles=solveQuadrupedLeg(.05-limb.hip.position.y-y+step.lift+limb.hip.position.z*pitch,
+        step.z,Math.abs(limb.knee.position.y),Math.abs(limb.ankle.position.y),front);
+      limb.hip.rotation.set(angles.upper,0,0);limb.knee.rotation.set(angles.lower,0,0);
+      limb.ankle.rotation.set(angles.paw+step.pitch-pitch,0,0);
+    }
+    settle(a.tailPivot,'x',.11*body.gather*profile.gallop);
+    settle(a.tailPivot,'y',Math.sin(t*2.7+p)*(kind==='bear'?.07:.18));
+    return;
+  }
   let bodyY=0,pitch=.10*w,roll=.045*stride,yaw=.09*stride;
   let left=.43*stride,right=-.43*stride,el=.14*w,er=.20*w;
   let lz=0,rz=0;

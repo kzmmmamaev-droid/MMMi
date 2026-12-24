@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {addShadow,type ArticulatedActor} from './models';
 import type {DungeonTextureSet} from './textures';
-import {normalizedCreatureStride} from './creatureGait';
+import {quadrupedProfile,quadrupedFoot,quadrupedBody,solveQuadrupedLeg} from './quadrupedGait';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 export type Companion='bear'|'wolf'|'spirit';
@@ -245,7 +245,7 @@ export function buildCompanion(kind:Companion,textures:DungeonTextureSet){
   const [leftArm,leftLeg,rightArm,rightLeg]=joints;
   const actor:ArticulatedActor={root,bodyGroup,leftArm,leftLeg,rightArm,rightLeg,weaponPivot:head,hitMeshes,hpBarFill,hpBarGroup};
   function animate(t:number,phase:number,travel:number,swing:number){
-    const w=normalizedCreatureStride(M.clamp(travel,0,1)).amplitude,bite=Math.sin(Math.PI*M.clamp(swing,0,1));
+    const bite=Math.sin(Math.PI*M.clamp(swing,0,1));
     if(spirit){
       bodyGroup.position.y=.075*Math.sin(t*2.7);bodyGroup.rotation.x=.12*bite;
       bodyGroup.rotation.z=.025*Math.sin(t*1.6);head.rotation.y=.12*Math.sin(t*1.7);
@@ -253,22 +253,22 @@ export function buildCompanion(kind:Companion,textures:DungeonTextureSet){
       leftArm.rotation.set(-.20-.84*bite,.08,.04);rightArm.rotation.set(-.20-.84*bite,-.08,-.04);
       leftLeg.rotation.set(0,0,0);rightLeg.rotation.set(0,0,0);
     }else{
-      bodyGroup.position.y=.019*Math.sin(t*2.5)+.028*w*(.5+.5*Math.cos(phase*2));
-      bodyGroup.rotation.z=0;
-      // Analytic two-link IK: feet stay planted on the stance half, then
-      // recover in a small arc. Opposite diagonal legs alternate.
+      const profile=quadrupedProfile(bear?'bear':'wolf',travel);
+      const height=bear?1.66:1.20,cycle=M.euclideanModulo(phase/(Math.PI*2),1);
+      const body=quadrupedBody(profile,cycle,height);
+      bodyGroup.position.y=body.y+.009*Math.sin(t*2.5)*(1-profile.active);
+      bodyGroup.rotation.z=body.roll;
+      bodyGroup.rotation.x=body.pitch;
+      // The fallback follows the same footfall sequence as the imported skin.
       for(const leg of legs){
-        const angle=phase+((leg.side===-1)===leg.front?0:Math.PI);
-        const reach=(bear?.23:.29)*w,footLift=Math.max(0,-Math.sin(angle))*(bear?.14:.18)*w;
-        let y=(bear?.12:.085)-leg.height-bodyGroup.position.y+footLift,z=Math.cos(angle)*reach;
-        const a=leg.upperLen,b=leg.lowerLen,len=Math.min(Math.hypot(y,z),a+b-.001);
-        const scale=len/Math.max(.0001,Math.hypot(y,z));y*=scale;z*=scale;
-        const ny=y/len,nz=z/len,along=(a*a+len*len-b*b)/(2*len),bend=Math.sqrt(Math.max(0,a*a-along*along))*(leg.front?1:-1);
-        const ky=ny*along-nz*bend,kz=nz*along+ny*bend;
-        const upper=Math.atan2(-kz,-ky),lower=Math.atan2(-(z-kz),-(y-ky));
-        leg.upper.rotation.set(upper,0,0);leg.lower.rotation.set(lower-upper,0,0);leg.paw.rotation.set(-lower,0,0);
+        const step=quadrupedFoot(profile,cycle,leg.front,leg.side<0?'R':'L',height);
+        const y=(bear?.12:.085)-leg.height-bodyGroup.position.y+step.lift+leg.upper.position.z*body.pitch;
+        const angles=solveQuadrupedLeg(y,step.z,leg.upperLen,leg.lowerLen,leg.front);
+        leg.upper.rotation.set(angles.upper,0,0);
+        leg.lower.rotation.set(angles.lower,0,0);
+        leg.paw.rotation.set(angles.paw+step.pitch-body.pitch,0,0);
       }
-      head.rotation.x=.035*Math.cos(phase)*w+.17*bite;
+      head.rotation.x=-body.pitch*.6+.045*body.gather*profile.gallop+.17*bite;
       head.position.z=(bear?.96:.92)+.14*bite;
       jaw.rotation.x=.32*bite;
       tail.rotation.y=(bear?.16:.26)*Math.sin(t*2.2+phase*.14);

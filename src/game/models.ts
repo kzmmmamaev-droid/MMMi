@@ -61,7 +61,7 @@ export interface ArticulatedActor {
   leftElbow?: THREE.Object3D;
   rightElbow?: THREE.Object3D;
   torsoPivot?: THREE.Group;
-  locomotionLegs?: {hip:THREE.Group,knee:THREE.Group,side:number,index:number}[];
+  locomotionLegs?: {hip:THREE.Group,knee:THREE.Group,ankle?:THREE.Group,side:number,index:number}[];
   rightKnee?: THREE.Object3D;
   leftArm: THREE.Object3D;
   rightArm: THREE.Object3D;

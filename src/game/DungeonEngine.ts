@@ -4,12 +4,13 @@ import {damageGrowth,damageRankMultiplier} from './damageGrowth';
 import {mountHeroAvatar} from './heroAvatar';
 import {animateEnemyPose} from './enemyMotion';
 import {mountSummonedSkeleton} from './summonedSkeleton';
-import {importedMonsterSpecies,mountMonsterAvatar,preloadMonsterAssets} from './monsterAvatar';
+import {importedMonsterSpecies,mountMonsterAvatar,preloadMonsterAssets,monsterCatalog} from './monsterAvatar';
 import {storySites,bellReward,village,belfry,templeEntrance,templeClearingRadius,villageName,storyBossName,storyCombatStage,storyCompleteStage,graveyard,villageRadius} from './camp';
 import type {PassiveKey} from './types';
 import {type Companion,buildCompanion,familiars} from './companions';
 import {companionLeash,findCompanionLanding,shouldReturnToHero,companionFollowBand,shouldCatchUp,companionRoamPoint} from './companionFollow';
 import {creatureGait,normalizedCreatureStride} from './creatureGait';
+import {isQuadruped,quadrupedGait} from './quadrupedGait';
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
 import {advanceJump,jumpPose} from './heroJump';
@@ -4386,7 +4387,8 @@ export class DungeonEngine {
         }else a.followStall=0;
       }
       const actualMove=Math.hypot(a.x-motionX,a.z-motionZ);
-      const gait=creatureGait(actualMove/Math.max(.001,dt),a.kind==='bear'?1.25:a.kind==='wolf'?.88:1,!a.kind);
+      const speed=actualMove/Math.max(.001,dt);
+      const gait=a.kind&&isQuadruped(a.kind)?quadrupedGait(speed,a.kind==='bear'?1.66:1.20,a.kind):creatureGait(speed,1,!a.kind);
       a.walkPhase+=actualMove/gait.distance*2*Math.PI;
       a.stride=THREE.MathUtils.damp(a.stride??0,gait.travel,14,dt);
       const w=normalizedCreatureStride(a.stride).amplitude,sw=Math.sin(a.walkPhase)*w;
@@ -4510,7 +4512,7 @@ export class DungeonEngine {
       if (e.stunTimer > 0) {
         e.stunTimer -= dt;
         e.moveBlend=THREE.MathUtils.damp(e.moveBlend,0,16,dt);
-        animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:normalizedCreatureStride(e.moveBlend).amplitude,time:elapsed+e.id*.37,windup:0,impact:0,hurt:.65},dt);
+        animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:isQuadruped(e.kind)?e.moveBlend:normalizedCreatureStride(e.moveBlend).amplitude,time:elapsed+e.id*.37,windup:0,impact:0,hurt:.65},dt);
         e.visual?.animate(elapsed,e.walkPhase,e.moveBlend,1,.65);
         continue;
       }
@@ -4722,13 +4724,15 @@ export class DungeonEngine {
         this.wander(e,dt,slowMoveMul);
       const moved=Math.hypot(e.x-motionX,e.z-motionZ);
       const species=importedMonsterSpecies(e.kind,e.bossArchetype);
-      const gait=creatureGait(moved/Math.max(.001,dt),e.baseScale*e.actor.root.scale.x,false,species==='golem'||species==='demon',species==='goblin');
+      const speed=moved/Math.max(.001,dt),scale=e.baseScale*e.actor.root.scale.x;
+      const gait=isQuadruped(species)?quadrupedGait(speed,scale*monsterCatalog[species].height,species)
+        :creatureGait(speed,scale,false,species==='golem'||species==='demon',species==='goblin');
       e.moveBlend=THREE.MathUtils.damp(e.moveBlend,gait.travel,14,dt);
       e.walkPhase+=moved/gait.distance*Math.PI*2;
       const windup=e.isWindingUp?1-Math.max(0,e.windupTimer)/Math.max(.05,e.windupDuration):0;
       const impact=THREE.MathUtils.clamp(e.attackAnimTimer/.38,0,1);
       const hurt=THREE.MathUtils.clamp(e.hitFlashTimer/.14,0,1);
-      animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:normalizedCreatureStride(e.moveBlend).amplitude,time:elapsed+e.id*.37,windup,impact,hurt},dt);
+      animateEnemyPose(e.actor,{kind:e.kind,boss:e.bossArchetype,phase:e.walkPhase,travel:isQuadruped(species)?e.moveBlend:normalizedCreatureStride(e.moveBlend).amplitude,time:elapsed+e.id*.37,windup,impact,hurt},dt);
       e.visual?.animate(elapsed+e.id*.37,e.walkPhase,e.moveBlend,1-impact,hurt,windup);
 
       e.actor.root.position.set(e.x, this.getGroundY(e.x, e.z), e.z);

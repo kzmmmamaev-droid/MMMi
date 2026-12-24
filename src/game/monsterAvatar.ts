@@ -6,6 +6,8 @@ import type {ArticulatedActor,BossArchetypeId,EnemyKind} from './models';
 
 import {monsterAssetParts as assets,monsterAssetRevision} from './monsterAssetParts';
 import {normalizedCreatureStride} from './creatureGait';
+import {isQuadruped} from './quadrupedGait';
+import {QuadrupedRig} from './quadrupedRig';
 export type Species=keyof typeof assets;
 export const monsterCatalog:Record<Species,{name:string,height:number}> = {
   goblin:{name:'Гоблин',height:1.35},wolf:{name:'Волк',height:1.15},
@@ -80,7 +82,7 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
   const ownedMaterials=new Set<T.Material>(),skins=new Set<T.Skeleton>();
   const actions=new Map<string,T.AnimationAction>(),contacts:Contact[]=[];
   const point=new T.Vector3(),inverse=new T.Matrix4(),local=new T.Matrix4();
-  let groundOffset=0;
+  let groundOffset=0,quadRig:QuadrupedRig|undefined;
   let lastTime=0,lastPhase=0,lastTravel=0,lastSwing=1,lastHurt=0,lastWindup=0;
   function sample(name:string,time:number,weight:number){
     const action=actions.get(name);if(!action)return;
@@ -95,12 +97,14 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     const pain=M.clamp(hurt,0,1)*.52*(1-atk);
     const base=1-atk-pain;
     const cycle=M.euclideanModulo(phase/(Math.PI*2),1);
-    sample('Idle',M.euclideanModulo(t,3),base*(1-active));
-    sample('Creep',cycle,base*active*(1-full));
-    sample('Walk',cycle,base*active*full);
+    quadRig?.restoreClip();
+    sample('Idle',M.euclideanModulo(t,3),quadRig?base:base*(1-active));
+    sample('Creep',cycle,quadRig?0:base*active*(1-full));
+    sample('Walk',cycle,quadRig?0:base*active*full);
     sample('Attack',impact>0?.5+.499*swing:.375*windup,atk);
     sample('Hurt',.25,pain);
     mixer.update(0);
+    const airborne=quadRig?.apply(t,phase,walking,base)??false;
     // Keep the contact of the planted lowest paw / hoof on the terrain.
     wrapper.position.y=0;wrapper.updateWorldMatrix(true,false);wrapper.updateMatrixWorld(true);
     inverse.copy(actor.root.matrixWorld).invert();
@@ -110,7 +114,7 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
       c.mesh.getVertexPosition(c.index,point).applyMatrix4(local);
       lowest=Math.min(lowest,point.y);
     }
-    const target=Number.isFinite(lowest)?M.clamp(-lowest,-.28,.32):0;
+    const target=Number.isFinite(lowest)?M.clamp(-lowest,airborne?0:-.28,.32):0;
     groundOffset=M.lerp(groundOffset,target,.86);
     wrapper.position.y=groundOffset;
   }
@@ -145,6 +149,7 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     });
     if(!skins.size)throw Error('Monster has no skin');
     wrapper.visible=false;actor.root.add(wrapper);
+    if(isQuadruped(kind))quadRig=new QuadrupedRig(model,kind,naturalHeight,skins,contacts);
     mixer=new T.AnimationMixer(model);
     for(const c of gltf.animations){
       const action=mixer.clipAction(c);action.play();action.paused=true;action.setEffectiveWeight(0);actions.set(c.name,action);
@@ -158,12 +163,12 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     if(!disposed)console.warn('Monster model unavailable; keeping fallback',kind,error);
     wrapper?.removeFromParent();wrapper=undefined;
     for(const mat of ownedMaterials)mat.dispose();for(const skin of skins)skin.dispose();
-    ownedMaterials.clear();skins.clear();actions.clear();contacts.length=0;mixer=undefined;return false;
+    ownedMaterials.clear();skins.clear();actions.clear();contacts.length=0;mixer=undefined;quadRig=undefined;return false;
   });
   return {ready,animate:update,dispose(){
     disposed=true;mixer?.stopAllAction();wrapper?.removeFromParent();
     for(const m of ownedMaterials)m.dispose();for(const skin of skins)skin.dispose();
     // Geometry and texture data belong to the shared cached GLTF.
-    wrapper=undefined;mixer=undefined;actions.clear();contacts.length=0;
+    wrapper=undefined;mixer=undefined;quadRig=undefined;actions.clear();contacts.length=0;
   }};
 }

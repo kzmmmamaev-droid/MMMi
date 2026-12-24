@@ -1130,26 +1130,32 @@ function buildWolf(ctx: MonsterContext): Omit<ArticulatedActor, 'root' | 'bodyGr
     bodyGroup.add(ear, fang, eye);
   }
 
+  const locomotionLegs:NonNullable<ArticulatedActor['locomotionLegs']>=[];
   const makePawLeg = (xPos: number, zPos: number, yPos: number) => {
     const g = new THREE.Group();
-    g.position.set(xPos, yPos, zPos);
-    const limb = register(new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.064, yPos - 0.08, 5), furMat));
-    limb.position.y = -(yPos - 0.08) * 0.5;
-    const paw = register(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.22), furMat));
-    paw.position.set(0, -yPos + 0.05, 0.05);
-    g.add(limb, paw);
-    bodyGroup.add(g);
+    g.position.set(xPos,yPos,zPos);
+    const a=(yPos-.05)*.52+.018,b=(yPos-.05)*.48+.018;
+    const knee=new THREE.Group(),ankle=new THREE.Group();
+    knee.position.y=-a;ankle.position.y=-b;
+    const thigh=register(new THREE.Mesh(new THREE.CylinderGeometry(.098,.071,a,7),furMat));
+    thigh.position.y=-a*.5;
+    const shin=register(new THREE.Mesh(new THREE.CylinderGeometry(.072,.048,b,7),furMat));
+    shin.position.y=-b*.5;
+    const paw=register(new THREE.Mesh(new THREE.BoxGeometry(.14,.10,.22),furMat));
+    paw.position.z=.05;
+    g.add(thigh,knee);knee.add(shin,ankle);ankle.add(paw);bodyGroup.add(g);
+    locomotionLegs.push({hip:g,knee,ankle,side:Math.sign(xPos),index:zPos>0?0:1});
     return g;
   };
-  const leftArm = makePawLeg(-0.22, 0.34, 0.68);
-  const rightArm = makePawLeg(0.22, 0.34, 0.68);
-  const leftLeg = makePawLeg(-0.22, -0.44, 0.66);
-  const rightLeg = makePawLeg(0.22, -0.44, 0.66);
+  const leftArm=makePawLeg(-.22,.34,.68);
+  const rightArm=makePawLeg(.22,.34,.68);
+  const leftLeg=makePawLeg(-.22,-.44,.66);
+  const rightLeg=makePawLeg(.22,-.44,.66);
   const weaponPivot = new THREE.Group();
   weaponPivot.position.set(0, 0.82, 0.82);
   bodyGroup.add(weaponPivot);
 
-  return { leftLeg, rightLeg, leftArm, rightArm, weaponPivot, tailPivot };
+  return { leftLeg, rightLeg, leftArm, rightArm, weaponPivot, tailPivot,locomotionLegs };
 }
 
 // 13: Mossy Stone Golem (chunky dark granite blocks, emerald moss clusters, visor slit face)
