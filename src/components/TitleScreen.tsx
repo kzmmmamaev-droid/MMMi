@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Flame, Shield, Skull, Sparkles, Sword, Zap } from 'lucide-react';
-import { HERO_CLASSES, HeroClassId } from '../game/types';
+import { HERO_CLASSES, HeroClassId, SKILL_KEYS, skillUnlockLevel } from '../game/types';
 
 interface TitleScreenProps {
   onStart: (heroClass: HeroClassId) => void;
@@ -126,19 +126,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
               <p className="mt-4 text-sm text-stone-300 leading-relaxed">{active.description}</p>
               <p className="mt-2 px-3 py-2 rounded-lg bg-[#0e0b12] border border-amber-500/30 text-xs text-amber-300/90 leading-snug">
-                {active.levelBonusSummary} · +1 очко умения каждые 3 уровня
+                {active.levelBonusSummary} · +1 очко умения на 2-м, 4-м и каждом 3-м уровне
               </p>
 
               {/* Skills Grid */}
               <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {[
                   { label: 'Атака', ...active.skills.basic },
-                  { label: 'Навык 1', ...active.skills.skill1 },
-                  { label: 'Навык 2', ...active.skills.skill2 },
-                  { label: 'Навык 3', ...active.skills.skill3 },
-                  ...(active.skills.skill4
-                    ? [{ label: 'Навык 4', ...active.skills.skill4 }]
-                    : []),
+                  ...SKILL_KEYS.flatMap(slot=>{
+                    const spec=active.skills[slot];
+                    const level=skillUnlockLevel(selected,slot);
+                    return spec?[{label:level>1?`С ${level} ур.`:`Навык ${slot.slice(-1)}`,...spec}]:[];
+                  }),
                 ].map((sk) => (
                   <div
                     key={sk.name}

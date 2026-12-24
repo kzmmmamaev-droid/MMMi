@@ -1,7 +1,7 @@
 import {highRoad,branch,bellPath,villageRoads,tribalRoads,tribalVillages,graveyard,storySites,cellar,trails,forestRadius,hunt,villageName,storyCombatStage,storyCompleteStage} from '../game/camp';
 import React, { useRef, useState } from 'react';
 import {
-  Backpack, EyeOff, PawPrint, Gem,
+  Backpack, EyeOff, PawPrint, Gem, Lock,
   Camera,
   Coins,
   MessageCircle,
@@ -98,10 +98,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
     (c): c is typeof c & { id: 'skill1' | 'skill2' | 'skill3' | 'skill4' } => c.id !== 'jump'
   );
   const skillIcons: Record<'skill1' | 'skill2' | 'skill3' | 'skill4', typeof Flame> = {
-    skill1: heroClass === 'mage' ? Snowflake : heroClass === 'warrior' ? Hammer : Flame,
+    skill1: heroClass === 'mage' ? Zap : heroClass === 'warrior' ? Hammer : heroClass==='necromancer'?Sparkles:Flame,
     skill2: heroClass==='rogue'?EyeOff:Zap,
     skill3: heroClass==='mage'?Gem:Sparkles,
-    skill4: heroClass==='rogue'?PawPrint:Shield,
+    skill4: heroClass==='rogue'?PawPrint:heroClass==='mage'?Snowflake:heroClass==='necromancer'?Flame:Shield,
   };
   const floorRects = hud.minimapWalls.filter((w) => w.kind === 'floor');
   const passageRects = hud.minimapWalls.filter((w) => w.kind === 'passage');
@@ -566,15 +566,18 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               {activeSkillList.map((cd) => {
                 const Icon = skillIcons[cd.id];
                 const lowMana = hud.mana < cd.manaCost;
+                const locked = cd.level===0 || hud.level<cd.unlockLevel;
+                const lockLabel = hud.level<cd.unlockLevel ? `С ${cd.unlockLevel} ур.` : "Изучить";
                 const isShieldActive = cd.id === 'skill4' && hud.shieldBuffRemaining > 0;
                 return (
                   <button
                     key={cd.id}
                     type="button"
                     onClick={() => onSkill(cd.id)}
-                    title={`${cd.name} (${cd.keyHint}) · Ур. ${cd.level}`}
+                    disabled={locked}
+                    title={`${cd.name} (${cd.keyHint}) · ${locked?lockLabel+" в меню персонажа":"Ур. "+cd.level}`}
                     className={`relative w-13 h-13 sm:w-14 sm:h-14 rounded-full border flex flex-col items-center justify-center active:scale-90 transition-transform overflow-hidden ${
-                      isShieldActive
+                      locked ? 'border-stone-700 text-stone-500 opacity-65' : isShieldActive
                         ? 'border-amber-400 text-amber-200 ring-2 ring-amber-400/50'
                         : lowMana
                         ? 'border-stone-700 text-stone-500'
@@ -582,9 +585,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     }`}
                     style={{ backgroundColor: 'rgba(20, 15, 25, 0.92)' }}
                   >
-                    <Icon className="w-5 h-5" />
-                    <span className="text-[9px] font-mono-num text-sky-300 mt-0.5">
-                      {cd.manaCost}
+                    {locked ? <Lock className="w-4 h-4" /> : <Icon className="w-5 h-5" />}
+                    <span className={`text-[9px] font-mono-num mt-0.5 ${locked?'text-stone-400':'text-sky-300'}`}>
+                      {locked?lockLabel:cd.manaCost}
                     </span>
                     {cd.level > 1 && (
                       <span className="absolute top-0.5 right-1.5 text-[9px] font-mono-num font-bold text-amber-300">

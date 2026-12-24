@@ -5,7 +5,7 @@ export const HERO_MODEL_SCALE=HERO_HEIGHT/1.96;
 
 export type HeroClassId = 'warrior' | 'rogue' | 'mage' | 'necromancer';
 
-// One basic shot per second at starting wisdom, up to 25% faster.
+// One magic bolt per second at starting wisdom, up to 25% faster.
 export function magicAttacksPerSecond(wisdom: number): number {
   return 1 + Math.min(0.25, Math.max(0, wisdom - 10) * 0.01);
 }
@@ -258,6 +258,7 @@ export interface SkillCooldownInfo {
   keyHint: string;
   level: number;
   maxLevel: number;
+  unlockLevel: number;
   desc: string;
 }
 
@@ -343,25 +344,21 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     id: 'mage',
     name: 'Маг',
     title: 'Повелитель Пепла',
-    description: 'Скорострельный чародей запретных рун. Замедляет врагов льдом и призывает духа грозы.',
+    description: 'Чародей запретных рун. Вначале сражается посохом, затем изучает магические стрелы, лёд и призыв духа грозы.',
     levelBonusSummary: 'С ростом уровня и умений: растут урон и область действия заклинаний.',
     accentColor: '#8b5cf6',
     baseHp: 145,
     baseMana: 170,
     baseDamage: 20,
     baseSpeed: 6.6,
-    attackRange: 11.5,
-    isRanged: true,
+    attackRange: 3.0,
+    isRanged: false,
     skills: {
-      basic: { name: 'Шквал Хаоса', desc: 'Сверхбыстрая стрельба сгустками хаотических частиц.' },
-      skill1: {
-        name: 'Ледяной Разряд',
-        desc: 'Волна стужи, наносящая небольшой урон и сильно замедляющая врагов.',
-        mana: 34,
-        cooldown: 4.5,
-      },
+      basic: { name: 'Удар посохом', desc: 'Обычный физический удар оружием по врагам вблизи.' },
+      skill1: { name: 'Магическая стрела', desc: 'Выпускает светящуюся стрелу магической энергии в цель на расстоянии. Мудрость немного ускоряет перезарядку.', mana: 30, cooldown: 1 },
       skill2: { name: 'Метеор Бездны', desc: 'Тяжёлый рунический удар с огромным маг. уроном.', mana: 38, cooldown: 7.0 },
       skill3: { name: 'Дух грозы', desc: 'Призывает духа, который бьёт врагов молниями издалека. Повторный призыв исцеляет его.', mana: 38, cooldown: 16 },
+      skill4: { name: 'Ледяной Разряд', desc: 'Волна стужи, наносящая небольшой урон и сильно замедляющая врагов.', mana: 34, cooldown: 4.5 },
       jump: { name: 'Прыжок', desc: 'Прыжок на месте или в направлении движения. Краткая защита при отталкивании.', cooldown: 2.0 },
     },
   },
@@ -376,17 +373,49 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     baseMana: 160,
     baseDamage: 18,
     baseSpeed: 6.5,
-    attackRange: 10.5,
-    isRanged: true,
+    attackRange: 2.9,
+    isRanged: false,
     skills: {
-      basic: { name: 'Стрела Тлена', desc: 'К вампиризму героя добавляет 1% от снятого здоровья.' },
-      skill1: { name: 'Жатва Жизни', desc: 'Поражает врагов вокруг. Дополнительно похищает 6% снятого здоровья.', mana: 32, cooldown: 4.5 },
+      basic: { name: 'Костяной удар', desc: 'Физический удар оружием вблизи; дополнительно похищает 1% снятого здоровья.' },
+      skill1: { name: 'Сгусток тёмной энергии', desc: 'Выпускает заряд тёмной энергии на расстояние. Дополнительно похищает 1% снятого здоровья; мудрость ускоряет перезарядку.', mana: 30, cooldown: 1 },
       skill2: { name: 'Призыв Скелетов', desc: 'Поднимает призрачного скелета-стража (число и мощь растут с уровнем).', mana: 34, cooldown: 5.5 },
       skill3: { name: 'Поток Душ', desc: 'Пронзающие заряды с дополнительным вампиризмом 1%.', mana: 35, cooldown: 6.0 },
+      skill4: { name: 'Жатва Жизни', desc: 'Поражает врагов вокруг. Дополнительно похищает 6% снятого здоровья.', mana: 32, cooldown: 4.5 },
       jump: { name: 'Прыжок', desc: 'Прыжок на месте или в направлении движения. Краткая защита при отталкивании.', cooldown: 2.0 },
     },
   },
 };
+
+export const SKILL_KEYS: readonly SkillKey[] = ['skill1','skill2','skill3','skill4'];
+const SKILL_UNLOCKS: Record<HeroClassId, Record<SkillKey,number>> = {
+  warrior: {skill1:1,skill2:1,skill3:1,skill4:4},
+  rogue: {skill1:1,skill2:1,skill3:1,skill4:4},
+  mage: {skill1:2,skill2:3,skill3:4,skill4:3},
+  necromancer: {skill1:2,skill2:1,skill3:3,skill4:3},
+};
+export function skillUnlockLevel(heroClass:HeroClassId, slot:SkillKey):number {
+  return SKILL_UNLOCKS[heroClass][slot];
+}
+export function initialSkillLevels(heroClass:HeroClassId):SkillLevels {
+  return Object.fromEntries(SKILL_KEYS.map(slot=>[slot,
+    HERO_CLASSES[heroClass].skills[slot] && skillUnlockLevel(heroClass,slot)===1 ? 1 : 0
+  ])) as SkillLevels;
+}
+export function canLearnSkill(heroClass:HeroClassId,slot:SkillKey,level:number,rank:number,points:number):boolean {
+  return !!HERO_CLASSES[heroClass].skills[slot] && level>=skillUnlockLevel(heroClass,slot) && rank<5 && points>0;
+}
+export function canUseSkill(heroClass:HeroClassId,slot:SkillKey,level:number,rank:number):boolean {
+  return !!HERO_CLASSES[heroClass].skills[slot] && level>=skillUnlockLevel(heroClass,slot) && rank>0;
+}
+export function earnsSkillPoint(level:number):boolean {
+  return level===2 || level===4 || (level>1 && level%3===0);
+}
+export function skillCooldownSeconds(heroClass:HeroClassId,slot:SkillKey,wisdom:number):number {
+  const spec=HERO_CLASSES[heroClass].skills[slot];
+  if(!spec)return 0;
+  return slot==='skill1' && (heroClass==='mage'||heroClass==='necromancer')
+    ? 1/magicAttacksPerSecond(wisdom) : spec.cooldown;
+}
 
 export interface FloatingDamageEvent {
   id: number;

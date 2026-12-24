@@ -552,14 +552,14 @@ export function createStarterWeapon(heroClass: HeroClassId): LootItem {
       name: 'Чёрноясневый посох Дуба',
       material: 'witchwood',
       iconId: 'wpn_oak_staff',
-      stats: { magicDamage: 9 },
+      stats: { damage: 5, magicDamage: 9 },
       rarity: 'magic',
     },
     necromancer: {
       name: 'Костяная булава Жатвы',
       material: 'bone',
       iconId: 'wpn_skull_mace',
-      stats: { magicDamage: 8, lifeSteal: .5 },
+      stats: { damage: 5, magicDamage: 8, lifeSteal: .5 },
       rarity: 'magic',
     },
   };

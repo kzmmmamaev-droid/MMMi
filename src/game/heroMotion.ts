@@ -97,12 +97,12 @@ export class HeroMotion {
     const reverse = warrior&&!skill?slashDirection<0:combo===0;
     const offhand = rogue && reverse && !skill && !a.shieldPivot?.visible;
     const strength = skill ? 1.12 : combo === 2 ? 1 : 0.87;
-    // A rapid series of spells holds the staff up between pulses.
-    const casting = ranged && !skill;
+    // The staff is used as a physical weapon for basic attacks; only spells use the channel pose.
+    const casting = ranged && skill;
     this.channel = damp(this.channel, casting && progress < 1 ? 1 : 0, casting && progress < 1 ? 17 : 8, dt);
     const strike = hit * strength * (casting ? 0.35 : 1);
-    const twist = (offhand || (reverse && !ranged) ? -1 : 1) * sweep * strength;
-    const pulse = ranged && !skill ? 0.44 : 1;
+    const twist = (offhand || (reverse && !casting) ? -1 : 1) * sweep * strength;
+    const pulse = casting ? 0.44 : 1;
     this.thrust = damp(this.thrust, strike * pulse, 26, dt);
     const weight = this.thrust;
     const dip = (1 + Math.cos(cycle * 2)) * 0.5;
@@ -194,9 +194,9 @@ export class HeroMotion {
       elbow-=.30*jump.crouch+.48*jump.tuck;
       let turn = sign * 0.12;
       if (active) {
-        shoulder += 0.48 * wind * pulse - (ranged ? 0.76 : 1.22) * strike - 0.28 * follow;
+        shoulder += 0.48 * wind * pulse - (casting ? 0.76 : 1.22) * strike - 0.28 * follow;
         elbow += -0.49 * wind * pulse + (0.13 + 0.28 * run) * hit;
-        turn += sign * (reverse && !offhand ? -1 : 1) * (ranged ? 0.18 : 0.86) * sweep;
+        turn += sign * (reverse && !offhand ? -1 : 1) * (casting ? 0.18 : 0.86) * sweep;
       } else {
         shoulder += (shield ? -0.36 : 0.39) * strike - 0.22 * wind;
         elbow -= 0.28 * hit;
@@ -221,7 +221,7 @@ export class HeroMotion {
         // Keep the grip stable as the elbow folds. Blade sweeps through the aim line.
         a.weaponPivot.rotation.set(
           -(shoulder + elbow) * 0.88 - (ranged ? 0.06 : 0.28) - 0.52 * wind * pulse + 0.36 * hit * pulse,
-          active ? (ranged ? 0.08 : 0.42) * sweep : 0,
+          active ? (casting ? 0.08 : 0.42) * sweep : 0,
           -0.13 - 0.18 * follow * pulse,
           'YXZ',
         );

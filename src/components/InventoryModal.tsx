@@ -4,7 +4,7 @@ import { getHandDrawnItemIcon } from '../game/itemIcons';
 import { EQUIP_SLOT_LABELS, MATERIAL_META, RARITY_META, SLOT_LABELS } from '../game/loot';
 import {
   EquipSlotKey,
-  HERO_CLASSES, PASSIVES, magicAttacksPerSecond, type PassiveKey,
+  HERO_CLASSES, PASSIVES, magicAttacksPerSecond, canLearnSkill, type PassiveKey,
   HeroAttributes,
   HeroClassId,
   HudSnapshot,
@@ -25,7 +25,7 @@ interface InventoryModalProps {
 }
 
 const STAT_META: { key: keyof HeroAttributes; label: string; desc: string }[] = [
-  { key: 'strength', label: 'Сила', desc: '+Урон воина и защита броней' },
+  { key: 'strength', label: 'Сила', desc: '+Физ. урон (кроме вора) и защита броней' },
   { key: 'agility', label: 'Ловкость', desc: '+Урон охотника и шанс крита' },
   { key: 'vitality', label: 'Живучесть', desc: '+12 к максимальному здоровью' },
   { key: 'wisdom', label: 'Мудрость', desc: '+Маг. урон, мана и её регенерация' },
@@ -455,7 +455,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
               </div>
               {(hud.heroClass === 'mage' || hud.heroClass === 'necromancer') && (
                 <div className="p-2.5 rounded-lg bg-[#0d0a12] border border-stone-800 flex items-center justify-between col-span-2 lg:col-span-1">
-                  <span className="text-stone-400">Атак в секунду</span>
+                  <span className="text-stone-400">Маг. атак/сек.</span>
                   <span className="text-violet-300 font-bold">{magicAttacksPerSecond(hud.attributes.wisdom).toFixed(2)}</span>
                 </div>
               )}
@@ -523,14 +523,14 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                     Очков: {hud.skillPoints}
                   </span>
                 ) : (
-                  <span className="text-[10px] text-stone-500">+1 очко каждые 3 ур.</span>
+                  <span className="text-[10px] text-stone-500">+1 на 2, 4 ур. и каждые 3 ур.</span>
                 )}
               </div>
               <div className="flex flex-col gap-2">
                 {hud.cooldowns
                   .filter((cd): cd is typeof cd & { id: SkillKey } => cd.id !== 'jump')
                   .map((cd) => {
-                    const canUpgrade = hud.skillPoints > 0 && cd.level < cd.maxLevel;
+                    const canUpgrade = canLearnSkill(hud.heroClass,cd.id,hud.level,cd.level,hud.skillPoints);
                     return (
                       <div
                         key={cd.id}
@@ -546,14 +546,14 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <span className="font-mono-num text-[11px] font-bold text-amber-300">
-                            Ур. {cd.level}/{cd.maxLevel}
+                            {cd.level===0 ? (hud.level<cd.unlockLevel?`С ${cd.unlockLevel} ур.`:'Не изучено') : `Ур. ${cd.level}/${cd.maxLevel}`}
                           </span>
                           {canUpgrade && (
                             <button
                               type="button"
                               onClick={() => onUpgradeSkill(cd.id)}
                               className="w-7 h-7 rounded-lg bg-amber-600 hover:bg-amber-500 text-stone-950 flex items-center justify-center"
-                              title={`Улучшить ${cd.name}`}
+                              title={`${cd.level===0?'Изучить':'Улучшить'} ${cd.name}`}
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>

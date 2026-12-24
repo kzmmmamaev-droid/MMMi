@@ -103,7 +103,7 @@ export class HeroAvatarPose {
   }
   update(dt:number,time:number,dx:number,dz:number,yaw:number,progress:number,combo:number,skill:boolean,hurt=0,jump:JumpPose|false=false,dead=false,slashDirection:SlashDirection=1){
     const flight=jump||NO_JUMP;
-    const caster=isCaster(this.kind),rogue=this.kind==='rogue';
+    const caster=isCaster(this.kind),rogue=this.kind==='rogue',casting=caster&&skill;
     const speed=Math.hypot(dx,dz)/Math.max(dt,.001);
     const style=runStyles[this.kind];
     const scale=this.model.getWorldScale(v()).y;
@@ -138,7 +138,7 @@ export class HeroAvatarPose {
     hips.position.x-=.008*support;
     this.rotate('Hips',.055*w+.055*flight.crouch,.042*counter,-.018*support);
     this.rotate('Spine',style.lean*.58*w+.13*flight.crouch+.09*flight.tuck+.018*breath+.10*contact-.06*prep-.10*hurt,-.045*counter-.10*sweep,.012*support);
-    this.rotate('Chest',style.lean*.42*w+.08*flight.crouch+.045*flight.tuck+.13*contact-.07*prep,-.09*counter+(caster?.23:.65)*sweep-.11*contact,.018*support-.07*sweep);
+    this.rotate('Chest',style.lean*.42*w+.08*flight.crouch+.045*flight.tuck+.13*contact-.07*prep,-.09*counter+(casting?.23:.65)*sweep-.11*contact,.018*support-.07*sweep);
     this.rotate('Neck',-.12*w-.11*flight.crouch-.07*flight.tuck-.1*contact);
     this.rotate('Head',-.105*w+.015*breath+.08*hurt,.04*Math.sin(time*.82)*(1-contact)*(1-w)+.06*counter);
     this.model.updateWorldMatrix(true,true);
@@ -262,7 +262,7 @@ export class HeroAvatarPose {
       const pump=armDrive*style.arm*(1+.22*fast);
       let armPitch=M.lerp(.06,-.12,w)+pump,spread=M.lerp(1.38,1.30,w),flex=M.lerp(.22,style.elbow,w)-.075*armDrive;
       let twist=0;
-      if(caster){
+      if(casting){
         armPitch-= (attackArm?.95:.65)*contact+.48*prep;
         flex+=.62*prep-.12*contact;spread-=.18*prep+.12*contact;twist=sign*.12*prep;
       }else if(attackArm&&(this.kind!=='warrior'||skill)){
@@ -283,7 +283,7 @@ export class HeroAvatarPose {
       // the rogue's thumb lies along Z, the other three along +Y.
       alignRelaxedHand(this.bone('Hand'+label),this.bone('Forearm'+label),rootQ,
         this.palmAxes.get(label)!,this.kind==='rogue'?v(0,0,1):v(0,1,0),sign,
-        caster?.23*contact:.12*contact);
+        casting?.23*contact:.12*contact);
     }
     if(this.kind==='warrior'&&!skill&&this.swordGripOffset&&p<1){
       // Guide the right hand along an arc in front of the chest, with an

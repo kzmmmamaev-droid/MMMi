@@ -77,7 +77,7 @@ import {
   FloatingDamageEvent,
   HERO_CLASSES,
   HERO_MODEL_SCALE,
-  magicAttacksPerSecond,
+  SKILL_KEYS, initialSkillLevels, skillUnlockLevel, canLearnSkill, canUseSkill, earnsSkillPoint, skillCooldownSeconds,
   HeroAttributes,
   HeroClassId,
   HudSnapshot,
@@ -473,7 +473,7 @@ export class DungeonEngine {
   private potionCooldown = 0;
   private statPoints = 0;
   private skillPoints = 0;
-  private skillLevels: SkillLevels = { skill1: 1, skill2: 1, skill3: 1, skill4: 1 };
+  private skillLevels: SkillLevels = { skill1: 0, skill2: 0, skill3: 0, skill4: 0 };
   private kills = 0;
   private attributes: HeroAttributes = {
     strength: 10,
@@ -611,6 +611,7 @@ export class DungeonEngine {
   ) {
     this.container = container;
     this.heroClass = heroClass;
+    this.skillLevels = initialSkillLevels(heroClass);
     this.callbacks = callbacks;
 
     this.equipped.weapon = createStarterWeapon(heroClass);
@@ -620,6 +621,7 @@ export class DungeonEngine {
     this.initThree();
     this.buildHero();
     this.loadFloor(initialCustomMap?.url ? 1 : 0);
+    this.spawnStartingSkeleton();
 
     if (initialCustomMap && (initialCustomMap.url || initialCustomMap.envMapUrl)) {
       this.setEnvironmentSettings(
@@ -1798,11 +1800,7 @@ export class DungeonEngine {
       if (item?.stats.damage) gearDmg += item.stats.damage;
     });
     const primaryAttr =
-      this.heroClass === 'warrior'
-        ? this.attributes.strength
-        : this.heroClass === 'rogue'
-        ? this.attributes.agility
-        : this.attributes.wisdom;
+      this.heroClass === 'rogue' ? this.attributes.agility : this.attributes.strength;
     return Math.round(
       cls.baseDamage + damageGrowth((this.level - 1) * 3.5 + (primaryAttr - 10) * 2.2 + (this.heroClass==='warrior'?3*this.passives.offense:0)) + gearDmg
     );
@@ -1872,7 +1870,7 @@ export class DungeonEngine {
 
   public getMageAoeBonusPct(): number {
     if (this.heroClass !== 'mage') return 0;
-    return Math.round((this.level - 1) * 6 + (this.skillLevels.skill1 + this.skillLevels.skill2 - 2) * 10);
+    return Math.round((this.level - 1) * 6 + (Math.max(0,this.skillLevels.skill4-1) + Math.max(0,this.skillLevels.skill2-1)) * 10);
   }
 
   public getMaxSkeletons(): number {
@@ -2409,14 +2407,10 @@ export class DungeonEngine {
   public triggerAttack(): void {
     if (this.isDead || this.isPaused || this.attackCooldown > 0 || this.attackSwingTimer>0 || this.jumpTime>=0) return;
 
-    const cls = HERO_CLASSES[this.heroClass];
     if(this.stealth)this.setStealth(0);
     const isCaster = this.heroClass === 'mage' || this.heroClass === 'necromancer';
-    this.attackCooldown = isCaster
-      ? 1 / magicAttacksPerSecond(this.attributes.wisdom)
-      : this.heroClass === 'rogue' ? 0.26 : 0.36;
-    // Keep the casting animation responsive during the longer recovery.
-    this.swingDuration=isCaster ? 0.36 : this.attackCooldown;
+    this.attackCooldown = isCaster ? .43 : this.heroClass === 'rogue' ? 0.26 : 0.36;
+    this.swingDuration=isCaster ? .40 : this.attackCooldown;
     this.attackSwingTimer=this.swingDuration;
     this.strikePending=true;
     this.skillSwing=false;
@@ -2426,7 +2420,7 @@ export class DungeonEngine {
     if (this.cursorAimActive) {
       this.aimTowardCursor();
     } else {
-      this.faceNearestTarget(cls.isRanged ? 14 : 5.2);
+      this.faceNearestTarget(5.2);
     }
   }
 
@@ -2439,53 +2433,20 @@ export class DungeonEngine {
     soundEngine.playSwing(this.attackCombo === 2 ? 0.85 : 1.05);
 
     const py = this.getGroundY(this.playerX, this.playerZ);
-    const atkDmg = this.getEffectiveAttackDamage();
-
-    if (cls.isRanged) {
-      const speed = this.heroClass === 'mage' ? 25 : 21;
-      const color = this.heroClass === 'necromancer' ? 0x2dd4bf : 0xc084fc;
-      const drainPct = this.heroClass === 'necromancer' ? 1 : 0;
-      this.spawnProjectile(
-        this.playerX + dirX * 0.9,
-        py + 1.25,
-        this.playerZ + dirZ * 0.9,
-        dirX * speed,
-        dirZ * speed,
-        atkDmg,
-        0.72,
-        true,
-        false,
-        color,
-        drainPct,
-        true
-      );
-      this.spawnParticles(this.playerX + dirX * 1.1, py + 1.25, this.playerZ + dirZ * 1.1, color, 4, 3);
-    } else {
-      const slashColor =
-        this.heroClass === 'warrior'
-          ? this.attackCombo === 2
-            ? 0xf97316
-            : 0xfef3c7
-          : 0x34d399;
-      this.spawnSlashArc(
-        this.playerX + dirX * 1.1,
-        py + 1.1,
-        this.playerZ + dirZ * 1.1,
-        this.playerYaw,
-        cls.attackRange * 0.85,
-        slashColor,this.heroClass==='warrior'?this.slashDirection:1
-      );
-
-      const dmgMult = this.attackCombo === 2 ? 1.35 : 1.0;
-      const baseDmg = atkDmg * dmgMult;
-      this.damageEnemiesInCone(
-        cls.attackRange,
-        Math.PI * 0.72,
-        baseDmg,
-        this.attackCombo === 2 ? 2.4 : 1.1
-      );
-      this.damageBarrelsInRadius(this.playerX + dirX * 1.4, this.playerZ + dirZ * 1.4, 2.2);
-    }
+    const atkDmg = this.getTotalDamage();
+    const slashColor = this.heroClass === 'warrior' ? (this.attackCombo === 2 ? 0xf97316 : 0xfef3c7)
+      : this.heroClass === 'rogue' ? 0x34d399 : this.heroClass === 'mage' ? 0xd4c9b9 : 0xc3b7a5;
+    this.spawnSlashArc(
+      this.playerX + dirX * 1.1, py + 1.1, this.playerZ + dirZ * 1.1,
+      this.playerYaw, cls.attackRange * 0.85, slashColor,
+      this.heroClass==='warrior'?this.slashDirection:this.heroClass==='rogue'?1:this.attackCombo===0?-1:1
+    );
+    const dmgMult = this.attackCombo === 2 ? 1.35 : 1.0;
+    this.damageEnemiesInCone(
+      cls.attackRange, Math.PI * 0.72, atkDmg * dmgMult,
+      this.attackCombo === 2 ? 2.4 : 1.1, this.heroClass==='necromancer'?1:0
+    );
+    this.damageBarrelsInRadius(this.playerX + dirX * 1.4, this.playerZ + dirZ * 1.4, 2.2);
   }
 
   private setStealth(seconds:number){
@@ -2586,6 +2547,12 @@ export class DungeonEngine {
     this.spawnParticles(a.x,y+.7,a.z,cfg.color,14,4);
   }
 
+  private spawnStartingSkeleton(): void {
+    if(this.heroClass==='necromancer' && !this.allies.some(a=>!a.dead)){
+      this.spawnAlliedSkeleton(this.playerX,this.playerZ,this.playerYaw);
+    }
+  }
+
   private spawnAlliedSkeleton(x: number, z: number, orbitAngle: number): void {
     const actor = buildAlliedSkeletonModel(this.textures);
     const visual=mountSummonedSkeleton(actor,false,this.textures);
@@ -2639,6 +2606,11 @@ export class DungeonEngine {
     const cls = HERO_CLASSES[this.heroClass];
     const spec = cls.skills[slot];
     if (!spec) return;
+    if (!canUseSkill(this.heroClass,slot,this.level,this.skillLevels[slot])) {
+      const unlock=skillUnlockLevel(this.heroClass,slot);
+      this.showBanner(this.level<unlock?`Умение доступно с ${unlock} уровня`:'Сначала изучите умение в меню персонажа',1.5);
+      return;
+    }
     if (this.mana < spec.mana) {
       this.showBanner('Недостаточно маны!', 1.2);
       return;
@@ -2651,7 +2623,7 @@ export class DungeonEngine {
     this.attackSwingTimer=this.swingDuration;
     this.skillSwing=true;
     this.mana -= spec.mana;
-    this.cooldowns[slot] = spec.cooldown;
+    this.cooldowns[slot] = skillCooldownSeconds(this.heroClass,slot,this.attributes.wisdom);
     const baseDmg = this.getEffectiveAttackDamage();
     const skillRank = this.skillLevels[slot];
     const rankDmgMult = damageRankMultiplier(skillRank,.22);
@@ -2675,15 +2647,21 @@ export class DungeonEngine {
       this.pushHudSnapshot();
       return;
     }
+    if(slot==='skill1' && (this.heroClass==='mage'||this.heroClass==='necromancer')){
+      soundEngine.playSpell('barrage');
+      if(this.cursorAimActive)this.aimTowardCursor();
+      else this.faceNearestTarget(16);
+      const necro=this.heroClass==='necromancer',speed=necro?21:25;
+      const dirX=Math.sin(this.playerYaw),dirZ=Math.cos(this.playerYaw);
+      const color=necro?0x2dd4bf:0xc084fc;
+      this.spawnProjectile(this.playerX+dirX*.9,py+1.25,this.playerZ+dirZ*.9,
+        dirX*speed,dirZ*speed,baseDmg*rankDmgMult*mageLevelDmgMult,.72,true,false,color,necro?1:0,true);
+      this.spawnParticles(this.playerX+dirX*1.1,py+1.25,this.playerZ+dirZ*1.1,color,4,3);
+      this.pushHudSnapshot();
+      return;
+    }
     if (slot === 'skill1') {
-      if (this.heroClass === 'necromancer') {
-        soundEngine.playSpell('nova');
-        const radius = 5.8;
-        this.spawnRingWave(this.playerX, py + 0.25, this.playerZ, radius, 0x14b8a6);
-        this.spawnParticles(this.playerX, py + 1.1, this.playerZ, 0x2dd4bf, 24, 7);
-        this.damageEnemiesInRadius(this.playerX, this.playerZ, radius, baseDmg * 1.7 * rankDmgMult, 2.4, 0.35, 6);
-        this.damageBarrelsInRadius(this.playerX, this.playerZ, radius);
-      } else if (this.heroClass === 'warrior') {
+      if (this.heroClass === 'warrior') {
         soundEngine.playSpell('slam');
         const radius = 5.0;
         const stunDur = 2.0 + (skillRank - 1) * 0.3;
@@ -2696,22 +2674,6 @@ export class DungeonEngine {
           baseDmg * 1.35 * rankDmgMult * warriorLevelDmgMult,
           2.2,
           stunDur
-        );
-        this.damageBarrelsInRadius(this.playerX, this.playerZ, radius);
-      } else if (this.heroClass === 'mage') {
-        soundEngine.playSpell('nova');
-        const radius = 6.2 * mageAoeMult;
-        this.spawnRingWave(this.playerX, py + 0.25, this.playerZ, radius, 0x38bdf8);
-        this.spawnParticles(this.playerX, py + 1.05, this.playerZ, 0xbae6fd, 30, 8);
-        this.damageEnemiesInRadius(
-          this.playerX,
-          this.playerZ,
-          radius,
-          baseDmg * 0.65 * rankDmgMult * mageLevelDmgMult,
-          1.2,
-          0,
-          0,
-          4.5 + (skillRank - 1) * 0.5
         );
         this.damageBarrelsInRadius(this.playerX, this.playerZ, radius);
       } else {
@@ -2806,14 +2768,41 @@ export class DungeonEngine {
         );
       }
     } else if (slot === 'skill4') {
-      soundEngine.playSpell('nova');
-      const dur = 15.0 + (skillRank - 1) * 2.0;
-      this.summon('bear',skillRank);
-      this.warriorShieldTimer = dur;
-      this.spawnRingWave(this.playerX, py + 0.28, this.playerZ, 3.8, 0xf59e0b);
-      this.spawnParticles(this.playerX, py + 1.1, this.playerZ, 0xfbbf24, 24, 6.5);
-      this.showBanner(`Медвежья эгида · броня ×3 (${Math.round(dur)} сек.)`, 2.2);
-      this.triggerShake(0.14, 0.2);
+      if(this.heroClass==='mage'){
+        soundEngine.playSpell('nova');
+        const radius = 6.2 * mageAoeMult;
+        this.spawnRingWave(this.playerX, py + 0.25, this.playerZ, radius, 0x38bdf8);
+        this.spawnParticles(this.playerX, py + 1.05, this.playerZ, 0xbae6fd, 30, 8);
+        this.damageEnemiesInRadius(
+          this.playerX,
+          this.playerZ,
+          radius,
+          baseDmg * 0.65 * rankDmgMult * mageLevelDmgMult,
+          1.2,
+          0,
+          0,
+          4.5 + (skillRank - 1) * 0.5
+        );
+        this.damageBarrelsInRadius(this.playerX, this.playerZ, radius);
+        this.triggerShake(.18,.25);
+      }else if(this.heroClass==='necromancer'){
+        soundEngine.playSpell('nova');
+        const radius = 5.8;
+        this.spawnRingWave(this.playerX, py + 0.25, this.playerZ, radius, 0x14b8a6);
+        this.spawnParticles(this.playerX, py + 1.1, this.playerZ, 0x2dd4bf, 24, 7);
+        this.damageEnemiesInRadius(this.playerX, this.playerZ, radius, baseDmg * 1.7 * rankDmgMult, 2.4, 0.35, 6);
+        this.damageBarrelsInRadius(this.playerX, this.playerZ, radius);
+        this.triggerShake(.18,.25);
+      }else if(this.heroClass==='warrior'){
+        soundEngine.playSpell('nova');
+        const dur = 15.0 + (skillRank - 1) * 2.0;
+        this.summon('bear',skillRank);
+        this.warriorShieldTimer = dur;
+        this.spawnRingWave(this.playerX, py + 0.28, this.playerZ, 3.8, 0xf59e0b);
+        this.spawnParticles(this.playerX, py + 1.1, this.playerZ, 0xfbbf24, 24, 6.5);
+        this.showBanner(`Медвежья эгида · броня ×3 (${Math.round(dur)} сек.)`, 2.2);
+        this.triggerShake(0.14, 0.2);
+      }
     }
     this.pushHudSnapshot();
   }
@@ -3196,9 +3185,7 @@ export class DungeonEngine {
   }
 
   public upgradeSkill(slot: SkillKey): void {
-    if (this.skillPoints <= 0) return;
-    if (slot === 'skill4' && !HERO_CLASSES[this.heroClass].skills.skill4) return;
-    if (this.skillLevels[slot] >= 5) return;
+    if(!canLearnSkill(this.heroClass,slot,this.level,this.skillLevels[slot],this.skillPoints)) return;
     this.skillPoints--;
     this.skillLevels[slot]++;
     soundEngine.playLevelUp();
@@ -3224,7 +3211,7 @@ export class DungeonEngine {
     this.drainRemainder=0;
     this.statPoints = 0;
     this.skillPoints = 0;
-    this.skillLevels = { skill1: 1, skill2: 1, skill3: 1, skill4: 1 };
+    this.skillLevels = initialSkillLevels(this.heroClass);
     this.attributes = { strength: 10, agility: 10, vitality: 10, wisdom: 10 };
     this.equipped = {
       weapon: createStarterWeapon(this.heroClass),
@@ -3247,6 +3234,7 @@ export class DungeonEngine {
       this.warriorShieldGroup.visible = false;
     }
     this.loadFloor(this.loadedCustomMap ? 1 : 0);
+    this.spawnStartingSkeleton();
     this.pushHudSnapshot();
   }
 
@@ -3255,7 +3243,8 @@ export class DungeonEngine {
     range: number,
     arcAngle: number,
     rawDmg: number,
-    knockback: number
+    knockback: number,
+    extraDrainPct = 0
   ): void {
     const fwdX = Math.sin(this.playerYaw);
     const fwdZ = Math.cos(this.playerYaw);
@@ -3274,7 +3263,7 @@ export class DungeonEngine {
       if (dist > 0.9 && !this.hasLineOfSight(this.playerX, this.playerZ, e.x, e.z)) {
         continue;
       }
-      this.applyDamageToEnemy(e, rawDmg, knockback, 0);
+      this.applyDamageToEnemy(e, rawDmg, knockback, 0,extraDrainPct);
     }
   }
 
@@ -3495,7 +3484,7 @@ export class DungeonEngine {
       this.xp -= this.xpToNext;
       this.level++;
       this.statPoints += 3;
-      const earnedSkillPt = this.level % 3 === 0;
+      const earnedSkillPt = earnsSkillPoint(this.level);
       if (earnedSkillPt) {
         this.skillPoints += 1;
       }
@@ -5188,54 +5177,15 @@ export class DungeonEngine {
         bossMaxHp: boss ? boss.maxHp : 0,
       },
       cooldowns: [
-        {
-          id: 'skill1',
-          name: cls.skills.skill1.name,
-          manaCost: cls.skills.skill1.mana,
-          cooldown: cls.skills.skill1.cooldown,
-          remaining: this.cooldowns.skill1,
-          keyHint: '1',
-          level: this.skillLevels.skill1,
-          maxLevel: 5,
-          desc: cls.skills.skill1.desc,
-        },
-        {
-          id: 'skill2',
-          name: cls.skills.skill2.name,
-          manaCost: cls.skills.skill2.mana,
-          cooldown: cls.skills.skill2.cooldown,
-          remaining: this.cooldowns.skill2,
-          keyHint: '2',
-          level: this.skillLevels.skill2,
-          maxLevel: 5,
-          desc: cls.skills.skill2.desc,
-        },
-        {
-          id: 'skill3',
-          name: cls.skills.skill3.name,
-          manaCost: cls.skills.skill3.mana,
-          cooldown: cls.skills.skill3.cooldown,
-          remaining: this.cooldowns.skill3,
-          keyHint: '3',
-          level: this.skillLevels.skill3,
-          maxLevel: 5,
-          desc: cls.skills.skill3.desc,
-        },
-        ...(cls.skills.skill4
-          ? [
-              {
-                id: 'skill4' as const,
-                name: cls.skills.skill4.name,
-                manaCost: cls.skills.skill4.mana,
-                cooldown: cls.skills.skill4.cooldown,
-                remaining: this.cooldowns.skill4,
-                keyHint: '4',
-                level: this.skillLevels.skill4,
-                maxLevel: 5,
-                desc: cls.skills.skill4.desc,
-              },
-            ]
-          : []),
+        ...SKILL_KEYS.flatMap(slot=>{
+          const spec=cls.skills[slot];
+          return spec?[{
+            id:slot,name:spec.name,manaCost:spec.mana,
+            cooldown:skillCooldownSeconds(this.heroClass,slot,this.attributes.wisdom),
+            remaining:this.cooldowns[slot],keyHint:slot.slice(-1),level:this.skillLevels[slot],
+            maxLevel:5,unlockLevel:skillUnlockLevel(this.heroClass,slot),desc:spec.desc,
+          }]:[];
+        }),
         {
           id: 'jump',
           name: cls.skills.jump.name,
@@ -5245,6 +5195,7 @@ export class DungeonEngine {
           keyHint: 'Shift',
           level: 1,
           maxLevel: 1,
+          unlockLevel: 1,
           desc: cls.skills.jump.desc,
         },
       ],
