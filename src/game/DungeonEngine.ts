@@ -1,5 +1,5 @@
 import { MagicVfx } from './magicVfx';
-import {nextSlashDirection,randomAttackSide,advanceMelee,meleeFrame,MELEE_CONTACT,type MeleeClock,type MeleeFrame,type SlashDirection} from './heroCombatPose';
+import {nextSlashDirection,randomAttackSide,advanceMelee,meleeFrame,spiderBitePose,MELEE_CONTACT,type MeleeClock,type MeleeFrame,type SlashDirection} from './heroCombatPose';
 import {damageGrowth,damageRankMultiplier} from './damageGrowth';
 import {mountHeroAvatar} from './heroAvatar';
 import {animateEnemyPose} from './enemyMotion';
@@ -4599,13 +4599,35 @@ export class DungeonEngine {
       const enemyGroundY = this.getGroundY(e.x, e.z);
       let isChasingMove = false;
       const species=importedMonsterSpecies(e.kind,e.bossArchetype);
-      const usesSweep=species!=='spider'&&!e.isRanged;
+      const usesBite=species==='spider'&&!e.isRanged;
+      const usesSweep=!usesBite&&!e.isRanged;
       if(e.meleeSwing){
         const clock=e.meleeSwing;
         const victim=clock.targetId===undefined?undefined:this.allies.find(a=>a.id===clock.targetId&&!a.dead);
         const tx=victim?.x??this.playerX,tz=victim?.z??this.playerZ;
-        if(advanceMelee(clock,dt*slowActionMul)&&(clock.targetId===undefined||victim)&&
-          Math.hypot(tx-e.x,tz-e.z)<=e.attackRange+.85&&this.hasLineOfSight(e.x,e.z,tx,tz)){
+        const before=clock.elapsed/clock.duration;
+        const contact=advanceMelee(clock,dt*slowActionMul);
+        const validTarget=(clock.targetId===undefined?this.stealth<=0:!!victim)&&
+          (!!this.floor||!forestSheltered(tx,tz));
+        if(usesBite&&validTarget){
+          const dx=tx-e.x,dz=tz-e.z,d=Math.hypot(dx,dz);
+          if(d>.001&&this.hasLineOfSight(e.x,e.z,tx,tz)){
+            e.yaw=Math.atan2(dx,dz);e.actor.root.rotation.y=e.yaw;
+            const travel=spiderBitePose(clock.elapsed/clock.duration).travel-spiderBitePose(before).travel;
+            const clearance=e.radius+(victim?.radius??.45);
+            const step=Math.min(Math.max(0,d-clearance),travel*Math.min(1.35,e.attackRange*.72));
+            const prevX=e.x,prevZ=e.z;
+            if(step>0){
+              this.moveActorSafely(e,dx/d*step,dz/d*step);
+              if((!this.floor&&!forestSpawnAllowed(e.x,e.z,e.radius+.4))||
+                this.enemies.some(other=>other!==e&&!other.dead&&Math.hypot(e.x-other.x,e.z-other.z)<(e.radius+other.radius)*.85)){
+                e.x=prevX;e.z=prevZ;
+              }
+            }
+          }
+        }
+        if(contact&&(usesBite?validTarget:(clock.targetId===undefined||victim))&&
+          Math.hypot(tx-e.x,tz-e.z)<=(usesBite?e.attackRange:e.attackRange+.85)&&this.hasLineOfSight(e.x,e.z,tx,tz)){
           if(victim)this.damageAlly(victim,e.damage);else this.damagePlayer(e.damage);
         }
         if(clock.elapsed>=clock.duration)e.meleeSwing=undefined;
@@ -4753,9 +4775,9 @@ export class DungeonEngine {
         } else {
           e.attackTimer = e.attackCooldown;
           e.attackAnimTimer = 0.38;
-          if(usesSweep){
+          if(usesSweep||usesBite){
             e.attackDirection=randomAttackSide();
-            const duration=Math.min(e.attackCooldown,isQuadruped(species)?.48:.42);
+            const duration=Math.min(e.attackCooldown,usesBite?.52:isQuadruped(species)?.48:.42);
             e.attackAnimTimer=duration;
             e.meleeSwing={duration,elapsed:0,direction:e.attackDirection,targetId:targetAlly?.id};
           }else if(targetAlly)this.damageAlly(targetAlly,e.damage);

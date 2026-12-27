@@ -38,3 +38,15 @@ export function pawSwipePose(progress:number,direction:SlashDirection){
     pitch:-.075*load+.14*lunge,roll:direction*.10*lift,
     reach:.30*reach,lift:.20*lift,spread:.045*lift,pawPitch:-.20*reach+.12*lift};
 }
+
+// Spider pounce: crouch, spring forward, bite at the shared contact frame,
+// then land. Travel is monotonic; the spider stays where it lands.
+export function spiderBitePose(progress:number){
+  const p=M.clamp(progress,0,1);
+  const load=M.smoothstep(p,0,.15)*(1-M.smoothstep(p,.15,.28));
+  const leap=M.smoothstep(p,.15,.32)*(1-M.smoothstep(p,.43,.70));
+  const bite=M.smoothstep(p,.28,MELEE_CONTACT)*(1-M.smoothstep(p,.49,.72));
+  return {travel:M.smoothstep(p,.15,MELEE_CONTACT),load,leap,bite,
+    weight:M.smoothstep(p,0,.14)*(1-M.smoothstep(p,.74,1)),
+    lift:.20*leap,pitch:-.19*load-.14*leap+.35*bite};
+}

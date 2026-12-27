@@ -1,4 +1,4 @@
-import {pawSwipePose,swordArc,type MeleeFrame} from './heroCombatPose';
+import {pawSwipePose,swordArc,spiderBitePose,type MeleeFrame} from './heroCombatPose';
 import {MathUtils as M, type Object3D} from 'three';
 import {isQuadruped,quadrupedProfile,quadrupedBody,quadrupedFoot,solveQuadrupedLeg} from './quadrupedGait';
 import type {ArticulatedActor,EnemyKind,BossArchetypeId} from './models';
@@ -50,6 +50,18 @@ export function animateEnemyPose(a:ArticulatedActor,s:EnemyMotionState,dt:number
     }
     settle(a.tailPivot,'x',.11*body.gather*profile.gallop);
     settle(a.tailPivot,'y',Math.sin(t*2.7+p)*(kind==='bear'?.07:.18));
+    return;
+  }
+  if(['spider','beetle','mimic','toad'].includes(kind)){
+    const bite=s.strike?spiderBitePose(s.strike.progress):undefined;
+    a.bodyGroup.rotation.set((bite?.pitch??0)+.035*w*Math.cos(p*2),0,0);
+    a.bodyGroup.position.y=((bite?.lift??0)-.055*(bite?.load??0)+.02*Math.abs(stride)*(1-(bite?.weight??0)))*a.bodyGroup.scale.x;
+    for(const l of a.locomotionLegs??[]){
+      const q=p+(l.index%2+(l.side>0?0:1))*Math.PI;
+      const front=l.index===0;
+      l.hip.rotation.set(0,l.side*(Math.sin(q)*.35*w*(1-(bite?.weight??0))-(front?.35:.12)*(bite?.leap??0)),0);
+      l.knee.rotation.z=l.side*(Math.max(0,Math.cos(q))*.32*w*(1-(bite?.weight??0))+.22*(bite?.load??0)+.15*(bite?.leap??0));
+    }
     return;
   }
   let bodyY=0,pitch=.10*w,roll=.045*stride,yaw=.09*stride;

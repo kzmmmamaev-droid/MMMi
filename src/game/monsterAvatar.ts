@@ -9,7 +9,7 @@ import {normalizedCreatureStride} from './creatureGait';
 import {isQuadruped} from './quadrupedGait';
 import {QuadrupedRig} from './quadrupedRig';
 import {HumanoidStrikeRig} from './humanoidStrikeRig';
-import type {MeleeFrame} from './heroCombatPose';
+import {spiderBitePose,type MeleeFrame} from './heroCombatPose';
 export type Species=keyof typeof assets;
 export const monsterCatalog:Record<Species,{name:string,height:number}> = {
   goblin:{name:'Гоблин',height:1.35},wolf:{name:'Волк',height:1.15},
@@ -86,6 +86,10 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
   const point=new T.Vector3(),inverse=new T.Matrix4(),local=new T.Matrix4();
   let groundOffset=0,quadRig:QuadrupedRig|undefined,slashRig:HumanoidStrikeRig|undefined;
   let lastStrike:MeleeFrame|undefined;
+  const spiderLegs:{upper:T.Bone,middle?:T.Bone,side:number,front:boolean}[]=[];
+  let spiderHead:T.Bone|undefined;
+  const spiderClipPose=new Map<T.Bone,T.Quaternion>();
+  const xAxis=new T.Vector3(1,0,0),yAxis=new T.Vector3(0,1,0),turn=new T.Quaternion();
   let lastTime=0,lastPhase=0,lastTravel=0,lastSwing=1,lastHurt=0,lastWindup=0,lastStride:number|undefined;
   function sample(name:string,time:number,weight:number){
     const action=actions.get(name);if(!action)return;
@@ -96,19 +100,35 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     lastTime=t;lastPhase=phase;lastTravel=travel;lastSwing=swing;lastHurt=hurt;lastWindup=windup;lastStride=strideRatio;lastStrike=strike;
     if(!wrapper||!mixer)return;
     const walking=M.clamp(strike?0:travel,0,1),{active,full}=normalizedCreatureStride(walking),impact=1-M.clamp(swing,0,1);
-    const atk=strike&&(quadRig||slashRig)?0:impact>0?M.smoothstep(impact,0,.24):M.smoothstep(windup,0,.22);
+    const bite=strike&&kind==='spider'?spiderBitePose(strike.progress):undefined;
+    const atk=bite?bite.weight:strike&&(quadRig||slashRig)?0:impact>0?M.smoothstep(impact,0,.24):M.smoothstep(windup,0,.22);
     const pain=M.clamp(hurt,0,1)*.52*(1-atk);
     const base=1-atk-pain;
     const cycle=M.euclideanModulo(phase/(Math.PI*2),1);
     quadRig?.restoreClip();slashRig?.restoreClip();
+    for(const [bone,q] of spiderClipPose)bone.quaternion.copy(q);
+    spiderClipPose.clear();
     sample('Idle',M.euclideanModulo(t,3),quadRig?base:base*(1-active));
     sample('Creep',cycle,quadRig?0:base*active*(1-full));
     sample('Walk',cycle,quadRig?0:base*active*full);
-    sample('Attack',impact>0?.5+.499*swing:.375*windup,atk);
+    sample('Attack',bite?.04:impact>0?.5+.499*swing:.375*windup,atk);
     sample('Hurt',.25,pain);
     mixer.update(0);
     const airborne=quadRig?.apply(t,phase,walking,base,strideRatio,strike)??false;
     if(strike)slashRig?.apply(strike);
+    wrapper.rotation.x=bite?.pitch??0;
+    if(bite){
+      for(const {upper,middle,side,front} of spiderLegs){
+        spiderClipPose.set(upper,upper.quaternion.clone());
+        if(middle)spiderClipPose.set(middle,middle.quaternion.clone());
+        // Symmetric reach with the front pair, rear legs propel the leap.
+        upper.quaternion.premultiply(turn.setFromAxisAngle(yAxis,-side*(front?.30:.12)*bite.leap));
+        upper.quaternion.premultiply(turn.setFromAxisAngle(xAxis,front?-.34*bite.leap+.18*bite.bite:.15*bite.load-.18*bite.leap));
+        if(middle)middle.quaternion.multiply(turn.setFromAxisAngle(xAxis,side*(.21*bite.load+.18*bite.leap)));
+      }
+      if(spiderHead)spiderClipPose.set(spiderHead,spiderHead.quaternion.clone());
+      spiderHead?.quaternion.premultiply(turn.setFromAxisAngle(xAxis,-.19*bite.load+.38*bite.bite));
+    }
     // Keep the contact of the planted lowest paw / hoof on the terrain.
     wrapper.position.y=0;wrapper.updateWorldMatrix(true,false);wrapper.updateMatrixWorld(true);
     inverse.copy(actor.root.matrixWorld).invert();
@@ -120,7 +140,7 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     }
     const target=Number.isFinite(lowest)?M.clamp(-lowest,airborne?0:-.28,.32):0;
     groundOffset=M.lerp(groundOffset,target,quadRig?.68:.86);
-    wrapper.position.y=groundOffset;
+    wrapper.position.y=groundOffset+(bite?.lift??0)*(heightOverride??actor.bodyGroup.scale.x*monsterCatalog[kind].height);
   }
   const ready=loadMonster(kind).then(gltf=>{
     if(disposed)return;
@@ -157,6 +177,14 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     wrapper.visible=false;actor.root.add(wrapper);
     if(isQuadruped(kind))quadRig=new QuadrupedRig(model,kind,naturalHeight,skins,contacts);
     else if(kind!=='spider')slashRig=new HumanoidStrikeRig(model);
+    else{
+      const bones=[...skins][0].bones;
+      spiderHead=bones.find(b=>b.name==='Head');
+      for(const upper of bones){
+        const m=/^Leg(\d+)Upper$/.exec(upper.name);
+        if(m)spiderLegs.push({upper,middle:bones.find(b=>b.name==='Leg'+m[1]+'Middle'),side:Math.sign(upper.position.x)||1,front:Number(m[1])%3===0});
+      }
+    }
     mixer=new T.AnimationMixer(model);
     for(const c of gltf.animations){
       const action=mixer.clipAction(c);action.play();action.paused=true;action.setEffectiveWeight(0);actions.set(c.name,action);
