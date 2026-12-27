@@ -129,6 +129,7 @@ function geometry(){
   return {vertex,indices,finish,count:()=>xyz.length/3};
 }
 
+export const TREE_BARK_UV_REPEAT=3;
 function silhouette(rand:()=>number,kind:number){
   const wood=geometry(),leaf=geometry();
   // Parallel transport along each irregular spine keeps the grain continuous at bends.
@@ -145,7 +146,9 @@ function silhouette(rand:()=>number,kind:number){
         const a=tau*j/sides+.062*i;
         const radius=radii[i]*(1+.12*Math.sin(a*5+i*.32)+.067*Math.cos(a*3));
         const p=points[i].clone().addScaledVector(axis,radius*Math.cos(a)).addScaledVector(binormal,radius*Math.sin(a));
-        wood.vertex(p,j/sides+offset,distance/(sides>8?2.45:1.15));
+        // Three times as many repetitions: bark details are one third the previous size.
+        // UVs belong to trees only; the shared palisade material is unchanged.
+        wood.vertex(p,j/sides*TREE_BARK_UV_REPEAT+offset,distance/(sides>8?2.45:1.15)*TREE_BARK_UV_REPEAT);
         if(i&&j){
           const k=start+i*(sides+1)+j;
           wood.indices.push(k-sides-2,k-sides-1,k,k-sides-2,k,k-1);

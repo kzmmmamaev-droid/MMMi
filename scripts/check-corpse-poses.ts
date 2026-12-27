@@ -48,6 +48,27 @@ for(const kind of ['wolf','bear','spider','goblin','orc','golem','demon','lich',
     assert.ok(Math.min(...torso.map(e=>e[1]))<.19,kind+' torso held up by a limb');
     assert.ok(limbs.every(([,height])=>height<.30),kind+' unsupported extremity');
     assert.ok(heights.filter(([n])=>n.includes('Weapon')).every(([,height])=>height<.18),kind+' hovering weapon');
+    if(kind==='wolf'||kind==='bear'){
+      const bones=new Map(mesh.skeleton.bones.map(b=>[b.name,b]));
+      const n=new T.Vector3(-.07,1,.04).normalize(),project=(v:T.Vector3)=>v.addScaledVector(n,-v.dot(n)).normalize();
+      const direction=project(new T.Vector3(0,variant<2?-1:0,variant<2?0:1).applyQuaternion(a.root.quaternion));
+      for(const prefix of ['Front','Hind'])for(const label of ['L','R']){
+        const upper=bones.get(prefix+'Upper'+label)!,knee=bones.get(prefix+'Lower'+label)!,paw=bones.get(prefix+'Paw'+label)!;
+        // Actual authored toe axis in its local rest frame. This tests that
+        // all four paws, not only the positions of their joints, face the
+        // belly (side pose) or forward (belly-down pose).
+        const restQ=new T.Quaternion();
+        for(let o:T.Object3D|null=paw;o&&o!==a.root;o=o.parent)
+          restQ.premultiply(o instanceof T.Bone?(a.corpseRestPose?.get(o)?.quaternion??o.quaternion):o.quaternion);
+        const toe=project(new T.Vector3(0,0,1).applyQuaternion(restQ.invert()).applyQuaternion(paw.getWorldQuaternion(new T.Quaternion())));
+        const leg=project(paw.getWorldPosition(new T.Vector3()).sub(upper.getWorldPosition(new T.Vector3())));
+        assert.ok(toe.dot(direction)>(variant<2?.98:.89),kind+' paw pointing backwards '+prefix+label);
+        assert.ok(leg.dot(direction)>(variant<2?.85:.30),kind+' leg sticking in wrong direction '+prefix+label);
+        const a0=upper.getWorldPosition(new T.Vector3()),b0=knee.getWorldPosition(new T.Vector3()),c0=paw.getWorldPosition(new T.Vector3());
+        const flex=b0.clone().sub(a0).angleTo(c0.clone().sub(b0))*180/Math.PI;
+        assert.ok(flex<135,kind+' joint severely folded '+prefix+label);
+      }
+    }
     assert.ok(a.root.scale.equals(originalScale),kind+' scale changed');
     assert.ok([...mesh.skeleton.bones].every(b=>b.quaternion.toArray().every(Number.isFinite)));
     const finalQ=a.root.quaternion.clone(),finalPos=a.root.position.clone(),finalBones=mesh.skeleton.bones.map(b=>b.quaternion.clone());

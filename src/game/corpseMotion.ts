@@ -63,6 +63,8 @@ export class CorpseMotion {
   private normal=Y.clone();
   private long=V();
   private side=V();
+  private belly=V();
+  private readonly pawRest=new Map<T.Object3D,T.Quaternion>();
   private height=1;
   private fittedAxes=new Map<T.Object3D,T.Vector3>();
 
@@ -173,6 +175,24 @@ export class CorpseMotion {
       joint.quaternion.copy(best);this.refresh();
     }
   }
+  private get lyingOnSide(){return this.kind==='quadruped'&&this.variant<2;}
+  private pawDirection(limb:Limb){
+    return this.lyingOnSide?this.belly.clone():
+      this.long.clone().addScaledVector(this.side,limb.side*(this.variant===2?.16:.30)).normalize();
+  }
+  private orientPaw(limb:Limb){
+    const paw=limb.end;if(!paw?.parent)return;
+    const rest=this.pawRest.get(paw);if(!rest)return;
+    // The paw's authored forward/up axes, not its longest mesh dimension.
+    // These are shared across the four paws in the original neutral stance.
+    const forward=this.plane(this.pawDirection(limb)),right=this.normal.clone().cross(forward).normalize();
+    const frame=Q().setFromRotationMatrix(new T.Matrix4().makeBasis(right,this.normal,forward));
+    // On their flank the paws rest on an edge, rather than wrenching
+    // the wrists/ankles around to lay every sole perfectly flat.
+    if(this.lyingOnSide)frame.multiply(Q().setFromAxisAngle(V(0,0,1),this.variant===0?.34:-.34));
+    paw.quaternion.copy(paw.parent.getWorldQuaternion(Q()).invert().multiply(frame).multiply(rest));
+    paw.updateWorldMatrix(true,true);
+  }
   private direction(limb:Limb,distal:boolean){
     const {side,index,type}=limb,v=this.variant,lateral=this.side.clone().multiplyScalar(side);
     if(type==='arm'){
@@ -188,11 +208,21 @@ export class CorpseMotion {
       const fold=v===1||v===3;
       return lateral.multiplyScalar(distal&&fold?-.60:1).addScaledVector(this.long,(1-index)*.75+(distal?(fold?-.36:.12):0));
     }
-    // Front and rear paws have separate folded/extended poses. Upper side
-    // of a side-lying animal reaches over and down, not through the torso.
-    const front=type==='front',fold=v===2||v===3,forward=front?1:-1;
-    return this.long.clone().multiplyScalar(forward*(distal&&fold?.22:fold?.72:1))
-      .addScaledVector(lateral,distal?(fold?.95:.42):.35+(index%2)*.10);
+    // Side-lying quadrupeds: all paws extend away from the back and
+    // toward the ventral side. Elbows and hocks bend differently without
+    // reversing the paws or fanning them in opposite directions.
+    const front=type==='front';
+    if(this.lyingOnSide){
+      const offset=front?(distal?-.12:.24):(distal?.16:-.30);
+      const difference=limb.side*(distal?.055:.08);
+      return this.belly.clone().addScaledVector(this.long,offset+difference).normalize();
+    }
+    // Belly-down: front paws extend ahead; rear legs open slightly to
+    // their own side with flexed hocks and still point forward.
+    const tucked=v===3;
+    return this.long.clone().multiplyScalar(front?(distal?1:.86):(distal?.78:.30))
+      .addScaledVector(lateral,front?(distal?.24:tucked?.38:.58):(distal?.48:tucked?.78:1));
+
   }
   private limb(limb:Limb){
     const {upper,lower,end,type}=limb,first=this.direction(limb,false),second=this.direction(limb,true);
@@ -206,10 +236,8 @@ export class CorpseMotion {
       if(end){
         const h=i?this.endHeight(end,thick*.85):thick*.85;
         this.segment(lower,end,second,h);
-        if(end instanceof T.Bone){
-          const heading=type==='front'||type==='hind'?this.long.clone().addScaledVector(this.side,limb.side*.24):second;
-          this.flatten(end,heading);
-        }
+        if(this.kind==='quadruped'&&(type==='front'||type==='hind'))this.orientPaw(limb);
+        else if(end instanceof T.Bone)this.flatten(end,second);
       }else if(lower instanceof T.Bone)this.flatten(lower,second);
       else {
         const axis=V(0,-1,0).applyQuaternion(lower.getWorldQuaternion(Q()));
@@ -217,6 +245,33 @@ export class CorpseMotion {
       }
       this.refresh();
     }
+  }
+  private settlePawChain(limb:Limb){
+    const {upper,lower,end}=limb;if(!end)return;
+    const groups=[upper,lower,end].map(j=>this.groups.get(j)??[]);
+    if(groups.some(g=>!g.length))return;
+    const first=this.direction(limb,false),second=this.direction(limb,true),h=this.height;
+    const cost=()=>{
+      const gaps=groups.map(g=>this.bottom(g)),a=upper.getWorldPosition(V()),b=lower.getWorldPosition(V()),c=end.getWorldPosition(V());
+      const flex=b.sub(a).angleTo(c.sub(lower.getWorldPosition(V())));
+      // Penalize penetration heavily, and also avoid an otherwise
+      // well-grounded paw being left in the air by a raised knee.
+      return gaps.reduce((sum,g,i)=>sum+g*g*(g<0?10:i===2?3:1),0)+Math.max(0,flex-2.25)**2*h*h;
+    };
+    let best=[upper,lower,end].map(j=>j.quaternion.clone()),score=cost();
+    if(score<h*h*.0016)return;
+    const knee=this.endHeight(lower,h*.07),paw=this.endHeight(end,h*.055);
+    // A small search over the two vertical joint targets. Planar axes
+    // are fixed, so the search cannot send any paw out behind the body.
+    for(const dy of [-.045,0,.045,.095,.15])for(const dz of [-.045,0,.045]){
+      this.segment(upper,lower,first,Math.max(.012,knee+dy*h));
+      this.segment(lower,end,second,Math.max(.012,paw+dz*h));
+      this.orientPaw(limb);this.refresh();
+      const value=cost();
+      if(value<score){score=value;best=[upper,lower,end].map(j=>j.quaternion.clone());}
+    }
+    for(const [i,j] of [upper,lower,end].entries())j.quaternion.copy(best[i]);
+    this.refresh();
   }
   private rebuild(){
     const a=this.actor,root=a.root,key=a.hitMeshes.map(m=>m.id).join(',');
@@ -283,6 +338,12 @@ export class CorpseMotion {
       const rest=neutral?.get(p.joint);if(rest){p.joint.quaternion.copy(rest.quaternion);p.joint.position.copy(rest.position);}
     }
     this.refresh();
+    this.pawRest.clear();
+    if(this.kind==='quadruped'){
+      const inverse=root.getWorldQuaternion(Q()).invert();
+      for(const l of limbs)if(l.end&&(l.type==='front'||l.type==='hind'))
+        this.pawRest.set(l.end,inverse.clone().multiply(l.end.getWorldQuaternion(Q())));
+    }
 
     // Four stable, species-specific silhouettes; three-quarter side poses
     // rather than a single 90-degree roll. Feet/paws can reach the ground.
@@ -294,7 +355,7 @@ export class CorpseMotion {
     }else{
       const poses=this.kind==='arachnid'?
         [new T.Euler(.07,0,.08),new T.Euler(-.08,0,-.10),new T.Euler(.10,0,.86),new T.Euler(-.12,0,-.86)]:
-        [new T.Euler(.06,0,1.40),new T.Euler(-.08,0,-1.40),new T.Euler(.04,0,.04),new T.Euler(-.12,0,-.70)];
+        [new T.Euler(.035,0,1.50),new T.Euler(-.04,0,-1.50),new T.Euler(.04,0,.035),new T.Euler(-.10,0,-.20)];
       tilt=Q().setFromEuler(poses[angle]);
     }
     this.endQ.copy(Q().setFromUnitVectors(Y,this.normal)).multiply(this.startQ).multiply(tilt);
@@ -303,6 +364,7 @@ export class CorpseMotion {
     this.side=this.plane(this.normal.clone().cross(this.long));
     // Keep anatomical left/right consistent after the torso rolls over.
     if(this.side.dot(this.flatSide)<0)this.side.negate();
+    this.belly=this.plane(V(0,-1,0).applyQuaternion(this.endQ));
     this.refresh();
     // Bring the torso into a relaxed plane before working on its limbs.
     // Attack animations may leave the spine strongly twisted or hunched.
@@ -344,8 +406,14 @@ export class CorpseMotion {
     // or weapon. Corrections are rotations only; bone lengths never change.
     for(let i=0;i<5;i++){
       for(const l of limbs){
-        this.correctSurface(l.upper);this.correctSurface(l.lower,true);
-        if(l.end)this.correctSurface(l.end,true);
+        if(this.kind==='quadruped'&&(l.type==='front'||l.type==='hind')){
+          // Re-solve only joint elevations, retaining the chosen anatomical
+          // headings; generic ground corrections can flip a paw backwards.
+          this.limb(l);
+        }else{
+          this.correctSurface(l.upper);this.correctSurface(l.lower,true);
+          if(l.end)this.correctSurface(l.end,true);
+        }
       }
       for(const b of extras)if(!/^Tail/.test(b.name)||i<2)this.correctSurface(b,!/^Tail/.test(b.name));
       for(const l of loose)this.correctSurface(l.joint,true);
@@ -357,7 +425,7 @@ export class CorpseMotion {
       this.optimize(b,[b],true);
       for(let i=0;i<3;i++){this.correctSurface(b,true);this.optimize(b,[b],true);}
     }
-    for(const l of limbs)if(l.end){
+    for(const l of limbs)if(l.end&&this.kind!=='quadruped'){
       const samples=this.groups.get(l.end)??[];
       if(this.bottom(samples)>this.height*.075){
         this.optimize(l.upper,[l.upper,l.lower,l.end]);
@@ -365,6 +433,7 @@ export class CorpseMotion {
         this.optimize(l.end,[l.end]);
       }
     }
+    if(this.kind==='quadruped')for(const l of limbs)if(l.type==='front'||l.type==='hind')this.settlePawChain(l);
     this.refresh();
     this.settle(this.samples);
     for(const p of this.poses){p.to.copy(p.joint.quaternion);p.toP.copy(p.joint.position);p.joint.quaternion.copy(p.from);p.joint.position.copy(p.fromP);}

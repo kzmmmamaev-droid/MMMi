@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {barkIds,timberIds,stoneIds,createWildSurfaces,wildSurfaceIds,stakeSurface} from '../src/game/wildMaterials';
 import {buildTribalSettlements} from '../src/game/tribalSettlements';
 import {tribalLayouts} from '../src/game/tribalLayout';
-import {woodland} from '../src/game/woodland';
+import {woodland,TREE_BARK_UV_REPEAT} from '../src/game/woodland';
 import {chooseSkeletonWeapon,skeletonWeaponIcons,mountSummonedSkeleton} from '../src/game/summonedSkeleton';
 import type {ArticulatedActor} from '../src/game/models';
 
@@ -42,12 +42,15 @@ const oldDocument=globalThis.document;
   },{get(t,p){return Reflect.get(t,p)??(()=>{});}});
   canvas.getContext=()=>context;return canvas;
 }};
+assert.equal(TREE_BARK_UV_REPEAT,3);
 const forestRoot=new T.Group(),trees=woodland(forestRoot,surfaces);
 for(let i=0;i<50;i++)trees.add(i*.45,0,Math.sin(i)*5,8,1);
 const update=trees.build();update(0,0,0,new T.Vector3(0,6,9),1);
 for(const id of barkIds){
   const map=surfaces.material(id).map;let batches=0,hasVisible=false;
-  forestRoot.traverse(o=>{if(o instanceof T.InstancedMesh&&o.material instanceof T.MeshStandardMaterial&&o.material.map===map){batches++;hasVisible||=o.count>0;}});
+  forestRoot.traverse(o=>{if(o instanceof T.InstancedMesh&&o.material instanceof T.MeshStandardMaterial&&o.material.map===map){batches++;hasVisible||=o.count>0;
+    const uv=o.geometry.getAttribute('uv');
+    assert.ok(Math.abs((uv.getX(12)-uv.getX(0))-3)<1e-5,id+' tree trunk tiles three times around the circumference');}});
   assert.equal(batches,3,id+' missing near/far/veil material');
   assert.ok(hasVisible);
 }
