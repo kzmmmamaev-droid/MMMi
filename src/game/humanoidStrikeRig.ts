@@ -9,7 +9,7 @@ export class HumanoidStrikeRig {
   private previous:Pose[]=[];
   private gripAxis?:T.Vector3;
   setGripAxis(axis:T.Vector3){this.gripAxis=axis.clone().normalize();}
-  constructor(private model:T.Group,private forcedSide?:'L'|'R'){
+  constructor(private model:T.Group,private forcedSide?:'L'|'R',private heavy=false){
     model.traverse(o=>{if(o instanceof T.Bone)this.bones.set(o.name,o);});
   }
   restoreClip(){for(const p of this.previous)p.bone.quaternion.copy(p.q);this.previous=[];}
@@ -20,6 +20,8 @@ export class HumanoidStrikeRig {
     const upper=this.bones.get('UpperArm'+side),elbow=this.bones.get('Forearm'+side),hand=this.bones.get('Hand'+side);
     if(!upper||!elbow||!hand)return;
     const chest=this.bones.get('Chest'),hips=this.bones.get('Hips');
+    const other=side==='L'?'R':'L',freeArm=this.bones.get('UpperArm'+other),freeElbow=this.bones.get('Forearm'+other);
+    if(this.heavy)for(const bone of [freeArm,freeElbow])if(bone)this.previous.push({bone,q:bone.quaternion.clone()});
     for(const bone of [hips,chest,upper,elbow,hand])if(bone)this.previous.push({bone,q:bone.quaternion.clone()});
     const root=this.model.getWorldQuaternion(Q());
     const twist=(bone:T.Bone|undefined,yaw:number,pitch:number)=>{
@@ -28,13 +30,19 @@ export class HumanoidStrikeRig {
       const delta=root.clone().multiply(Q().setFromEuler(new T.Euler(pitch,yaw,0,'YXZ'))).multiply(root.clone().invert());
       bone.quaternion.premultiply(p.clone().invert().multiply(delta).multiply(p));bone.updateWorldMatrix(true,true);
     };
-    twist(hips,arc.bodyTurn*.24,0);twist(chest,arc.bodyTurn*.76,.06*arc.weight);
+    const power=this.heavy?1.26:1;
+    twist(hips,arc.bodyTurn*.24*power,0);
+    twist(chest,arc.bodyTurn*.76*power,this.heavy?M.lerp(-.13,.21,M.smoothstep(strike.progress,.17,.69))*arc.weight:.06*arc.weight);
+    if(this.heavy){
+      twist(freeArm,-arc.bodyTurn*.28,.40*arc.weight);
+      twist(freeElbow,0,-.18*arc.weight);
+    }
     const origin=upper.getWorldPosition(V()),joint=elbow.getWorldPosition(V()),end=hand.getWorldPosition(V());
     const a=origin.distanceTo(joint),b=joint.distanceTo(end);
     if(Math.min(a,b)<1e-5)return;
     const sign=side==='L'?1:-1;
-    const angle=arc.handAngle,reach=(a+b)*.84;
-    const dir=V(Math.sin(angle)*reach,arc.handHeight*(a+b),Math.cos(angle)*reach).applyQuaternion(root);
+    const angle=arc.handAngle*(this.heavy?1.12:1),reach=(a+b)*(this.heavy?.92:.84);
+    const dir=V(Math.sin(angle)*reach,arc.handHeight*(a+b)*(this.heavy?1.3:1),Math.cos(angle)*reach).applyQuaternion(root);
     const length=M.clamp(dir.length(),Math.abs(a-b)+.02*(a+b),.97*(a+b));dir.normalize();
     const target=origin.clone().addScaledVector(dir,length);
     const pole=V(sign*.85,-.68,-.18).applyQuaternion(root);pole.addScaledVector(dir,-pole.dot(dir)).normalize();

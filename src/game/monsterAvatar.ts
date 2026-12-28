@@ -9,6 +9,7 @@ import {normalizedCreatureStride} from './creatureGait';
 import {isQuadruped} from './quadrupedGait';
 import {QuadrupedRig} from './quadrupedRig';
 import {HumanoidStrikeRig} from './humanoidStrikeRig';
+import {correctGhoulRig,MonsterBodyMotion} from './monsterBodyMotion';
 import {spiderBitePose,type MeleeFrame} from './heroCombatPose';
 export type Species=keyof typeof assets;
 export const monsterCatalog:Record<Species,{name:string,height:number}> = {
@@ -55,6 +56,7 @@ function loadMonster(kind:Species):Promise<GLTF>{
     }
     const gltf=await new GLTFLoader().parseAsync(raw,'');
     if(!['Idle','Creep','Walk','Attack','Hurt'].every(n=>gltf.animations.some(c=>c.name===n)))throw Error('Incomplete monster animations');
+    if(kind==='ghoul')correctGhoulRig(gltf);
     return gltf;
   }
   const promise=attempt(false).catch(()=>attempt(true)).catch(error=>{pending.delete(kind);throw error;});
@@ -85,7 +87,7 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
   const actions=new Map<string,T.AnimationAction>(),contacts:Contact[]=[];
   const point=new T.Vector3(),inverse=new T.Matrix4(),local=new T.Matrix4();
   let groundOffset=0,quadRig:QuadrupedRig|undefined,slashRig:HumanoidStrikeRig|undefined;
-  let lastStrike:MeleeFrame|undefined;
+  let lastStrike:MeleeFrame|undefined,bodyMotion:MonsterBodyMotion|undefined;
   const spiderLegs:{upper:T.Bone,middle?:T.Bone,side:number,front:boolean}[]=[];
   let spiderHead:T.Bone|undefined;
   const spiderClipPose=new Map<T.Bone,T.Quaternion>();
@@ -105,10 +107,10 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     const pain=M.clamp(hurt,0,1)*.52*(1-atk);
     const base=1-atk-pain;
     const cycle=M.euclideanModulo(phase/(Math.PI*2),1);
-    quadRig?.restoreClip();slashRig?.restoreClip();
+    bodyMotion?.restore();quadRig?.restoreClip();slashRig?.restoreClip();
     for(const [bone,q] of spiderClipPose)bone.quaternion.copy(q);
     spiderClipPose.clear();
-    sample('Idle',M.euclideanModulo(t,3),quadRig?base:base*(1-active));
+    sample('Idle',M.euclideanModulo(t,actions.get('Idle')?.getClip().duration??1),quadRig?base:base*(1-active));
     sample('Creep',cycle,quadRig?0:base*active*(1-full));
     sample('Walk',cycle,quadRig?0:base*active*full);
     sample('Attack',bite?.04:impact>0?.5+.499*swing:.375*windup,atk);
@@ -129,6 +131,7 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
       if(spiderHead)spiderClipPose.set(spiderHead,spiderHead.quaternion.clone());
       spiderHead?.quaternion.premultiply(turn.setFromAxisAngle(xAxis,-.19*bite.load+.38*bite.bite));
     }
+    bodyMotion?.apply(t,phase,walking,Math.max(atk,pain,strike?M.smoothstep(strike.progress,0,.12)*(1-M.smoothstep(strike.progress,.8,1)):0));
     // Keep the contact of the planted lowest paw / hoof on the terrain.
     wrapper.position.y=0;wrapper.updateWorldMatrix(true,false);wrapper.updateMatrixWorld(true);
     inverse.copy(actor.root.matrixWorld).invert();
@@ -176,7 +179,7 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
     for(const skin of skins)for(const bone of skin.bones)actor.corpseRestPose.set(bone,{position:bone.position.clone(),quaternion:bone.quaternion.clone()});
     wrapper.visible=false;actor.root.add(wrapper);
     if(isQuadruped(kind))quadRig=new QuadrupedRig(model,kind,naturalHeight,skins,contacts);
-    else if(kind!=='spider')slashRig=new HumanoidStrikeRig(model);
+    else if(kind!=='spider')slashRig=new HumanoidStrikeRig(model,undefined,kind==='orc'||kind==='demon');
     else{
       const bones=[...skins][0].bones;
       spiderHead=bones.find(b=>b.name==='Head');
@@ -185,6 +188,7 @@ export function mountMonsterAvatar(actor:ArticulatedActor,kind:Species,isBoss=fa
         if(m)spiderLegs.push({upper,middle:bones.find(b=>b.name==='Leg'+m[1]+'Middle'),side:Math.sign(upper.position.x)||1,front:Number(m[1])%3===0});
       }
     }
+    bodyMotion=new MonsterBodyMotion(model,kind);
     mixer=new T.AnimationMixer(model);
     for(const c of gltf.animations){
       const action=mixer.clipAction(c);action.play();action.paused=true;action.setEffectiveWeight(0);actions.set(c.name,action);

@@ -25,6 +25,8 @@ export function animateEnemyPose(a:ArticulatedActor,s:EnemyMotionState,dt:number
   const {kind,boss,phase:p,time:t}=s,w=M.clamp(s.travel,0,1),wind=M.smoothstep(s.windup,0,1),hit=M.clamp(s.impact,0,1),hurt=s.hurt;
   const heavy=kind==='boss'||['knight','sentinel','brute','ogre','golem','demon','mushroom','leshy'].includes(kind);
   const stride=Math.sin(p)*w, breath=Math.sin(t*2.1);
+  const broad=['knight','sentinel','brute','ogre','demon','imp'].includes(kind)||boss==='blood_archdemon';
+  const idle=(1-w)*(1-Math.max(wind,hit,s.strike?1:0));
   const groundRig=!!(a.leftKnee&&a.rightKnee&&a.leftAnkle&&a.rightAnkle);
   const flying=kind==='imp'||kind==='wraith';
   const attack=s.strike?0:hit>0?M.smoothstep(hit,0,1):0;
@@ -48,13 +50,14 @@ export function animateEnemyPose(a:ArticulatedActor,s:EnemyMotionState,dt:number
       limb.hip.rotation.set(angles.upper,0,0);limb.knee.rotation.set(angles.lower,0,0);
       limb.ankle.rotation.set(angles.paw+step.pitch-pitch+(hitting?swipe.pawPitch:0),0,0);
     }
-    settle(a.tailPivot,'x',.11*body.gather*profile.gallop);
+    settle(a.headGroup,'x',.026*breath*idle);
+    settle(a.tailPivot,'x',.11*body.gather*profile.gallop+.025*breath*idle);
     settle(a.tailPivot,'y',Math.sin(t*2.7+p)*(kind==='bear'?.07:.18));
     return;
   }
   if(['spider','beetle','mimic','toad'].includes(kind)){
     const bite=s.strike?spiderBitePose(s.strike.progress):undefined;
-    a.bodyGroup.rotation.set((bite?.pitch??0)+.035*w*Math.cos(p*2),0,0);
+    a.bodyGroup.rotation.set((bite?.pitch??0)+.035*w*Math.cos(p*2)+.018*breath*idle,0,.012*Math.sin(t*.9)*idle);
     a.bodyGroup.position.y=((bite?.lift??0)-.055*(bite?.load??0)+.02*Math.abs(stride)*(1-(bite?.weight??0)))*a.bodyGroup.scale.x;
     for(const l of a.locomotionLegs??[]){
       const q=p+(l.index%2+(l.side>0?0:1))*Math.PI;
@@ -72,11 +75,11 @@ export function animateEnemyPose(a:ArticulatedActor,s:EnemyMotionState,dt:number
     leg(a.leftLeg,a.leftKnee!,a.leftAnkle!,p,w,crouch,heavy);
     leg(a.rightLeg,a.rightKnee!,a.rightAnkle!,p+Math.PI,w,crouch,heavy);
     bodyY=-crouch*a.bodyGroup.scale.x;
-    const armAmp=heavy?.29:.52;
+    const armAmp=broad?.74:heavy?.29:.52;
     left=armAmp*stride;right=-armAmp*stride;
     pitch=(heavy?.075:.15)*w+breath*.017;
-    roll=(heavy?.07:.035)*stride;
-    yaw=(heavy?.07:.13)*stride;
+    roll=(broad?.12:heavy?.07:.035)*stride;
+    yaw=(broad?.23:heavy?.07:.13)*stride;
   }else if(flying){
     bodyY=(kind==='imp'?.42:.28)+Math.sin(t*(kind==='imp'?6.5:3.4))*.1;
     pitch=.28*w;
@@ -123,6 +126,8 @@ export function animateEnemyPose(a:ArticulatedActor,s:EnemyMotionState,dt:number
   }else{
     left-=.18*attack;right-=.18*attack;
   }
+  left+=.035*Math.sin(t*1.6)*idle;right+=.035*Math.sin(t*1.6+1.4)*idle;
+  yaw+=.032*Math.sin(t*.8)*idle;pitch+=.022*breath*idle;
   settle(a.leftArm,'x',left);settle(a.rightArm,'x',right);
   settle(a.leftArm,'z',lz);settle(a.rightArm,'z',rz);
   settle(a.leftElbow,'x',-el);settle(a.rightElbow,'x',-er);
@@ -132,7 +137,8 @@ export function animateEnemyPose(a:ArticulatedActor,s:EnemyMotionState,dt:number
     a.rightArm.rotation.y=-arc.handAngle*arc.weight;
     a.rightArm.rotation.z=M.lerp(rz,-.24,arc.weight);
     if(a.rightElbow)a.rightElbow.rotation.x=M.lerp(-er,-.36,arc.weight);
-    yaw+=arc.bodyTurn;
+    yaw+=arc.bodyTurn*(broad?1.26:1);
+    if(broad){pitch+=M.lerp(-.11,.20,M.smoothstep(s.strike.progress,.17,.69))*arc.weight;a.leftArm.rotation.x=left+.38*arc.weight;}
     if(a.weaponPivot)a.weaponPivot.rotation.y=arc.bladeAngle*.30*arc.weight;
   }else{
     settle(a.rightArm,'y',0);settle(a.weaponPivot,'y',0);
