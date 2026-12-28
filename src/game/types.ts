@@ -344,7 +344,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     id: 'mage',
     name: 'Маг',
     title: 'Повелитель Пепла',
-    description: 'Чародей запретных рун. Вначале сражается посохом, затем изучает магические стрелы, лёд и призыв духа грозы.',
+    description: 'Чародей запретных рун. Сражается посохом, магическими стрелами, огнём и льдом, призывает духа грозы.',
     levelBonusSummary: 'С ростом уровня и умений: растут урон и область действия заклинаний.',
     accentColor: '#8b5cf6',
     baseHp: 145,
@@ -388,10 +388,10 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
 
 export const SKILL_KEYS: readonly SkillKey[] = ['skill1','skill2','skill3','skill4'];
 const SKILL_UNLOCKS: Record<HeroClassId, Record<SkillKey,number>> = {
-  warrior: {skill1:1,skill2:1,skill3:1,skill4:4},
-  rogue: {skill1:1,skill2:1,skill3:1,skill4:4},
-  mage: {skill1:2,skill2:3,skill3:4,skill4:3},
-  necromancer: {skill1:2,skill2:1,skill3:3,skill4:3},
+  warrior: {skill1:1,skill2:1,skill3:1,skill4:1},
+  rogue: {skill1:1,skill2:1,skill3:1,skill4:1},
+  mage: {skill1:1,skill2:1,skill3:1,skill4:1},
+  necromancer: {skill1:1,skill2:1,skill3:1,skill4:1},
 };
 export function skillUnlockLevel(heroClass:HeroClassId, slot:SkillKey):number {
   return SKILL_UNLOCKS[heroClass][slot];

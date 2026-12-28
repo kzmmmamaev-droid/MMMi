@@ -12,12 +12,14 @@ for(const kind of classes){
   assert.ok(HERO_CLASSES[kind].attackRange<4);
   const ranks=initialSkillLevels(kind);
   for(const slot of SKILL_KEYS){
-    assert.equal(canUseSkill(kind,slot,1,ranks[slot]),ranks[slot]>0);
+    assert.equal(ranks[slot],1);
+    assert.equal(canUseSkill(kind,slot,1,ranks[slot]),true);
+    assert.equal(canLearnSkill(kind,slot,1,ranks[slot],1),true);
     assert.equal(canLearnSkill(kind,slot,1,ranks[slot],0),false);
   }
 }
-assert.deepEqual(initialSkillLevels('mage'),{skill1:0,skill2:0,skill3:0,skill4:0});
-assert.deepEqual(initialSkillLevels('necromancer'),{skill1:0,skill2:1,skill3:0,skill4:0});
+assert.deepEqual(initialSkillLevels('mage'),{skill1:1,skill2:1,skill3:1,skill4:1});
+assert.deepEqual(initialSkillLevels('necromancer'),{skill1:1,skill2:1,skill3:1,skill4:1});
 assert.deepEqual([1,2,3,4,5,6,7,8,9].filter(earnsSkillPoint),[2,3,4,6,9]);
 
 // Exercise the real combat methods without allocating a browser/WebGL scene.
@@ -42,18 +44,11 @@ function engine(kind:HeroClassId,level=1){
   return {e,events};
 }
 for(const [kind,slot] of [['warrior','skill4'],['rogue','skill4'],['mage','skill3']] as const){
-  const {e,events}=engine(kind,3);
-  e.upgradeSkill(slot);
-  e.triggerSkill(slot);
-  assert.equal(e.skillLevels[slot],0);
-  assert.equal(e.skillPoints,5);
-  assert.equal(e.mana,200);
-  assert.equal(events.summons.length,0);
-  e.level=4;e.triggerSkill(slot);
-  assert.equal(events.summons.length,0); // level alone is insufficient
-  e.upgradeSkill(slot);assert.equal(e.skillLevels[slot],1);assert.equal(e.skillPoints,4);
+  const {e,events}=engine(kind,1);
+  assert.equal(e.skillLevels[slot],1);
   e.triggerSkill(slot);assert.equal(events.summons.length,1);assert.ok(e.mana<200);
   assert.ok(e.attackSwingTimer>0);
+  e.upgradeSkill(slot);assert.equal(e.skillLevels[slot],2);assert.equal(e.skillPoints,4);
 }
 const warrior=engine('warrior').e;
 for(const kind of ['mage','necromancer'] as const){
@@ -65,15 +60,12 @@ for(const kind of ['mage','necromancer'] as const){
   assert.ok(e.getTotalDamage()<warrior.getTotalDamage());
   assert.equal(e.mana,200);
   e.attackSwingTimer=0;
-  e.upgradeSkill('skill1');e.triggerSkill('skill1');
-  assert.equal(e.skillLevels.skill1,0);assert.equal(events.projectiles.length,0);
-  e.level=2;e.triggerSkill('skill1');assert.equal(events.projectiles.length,0);
-  e.upgradeSkill('skill1');e.triggerSkill('skill1');
+  e.triggerSkill('skill1');
   assert.equal(e.skillLevels.skill1,1);assert.equal(events.projectiles.length,1);
   assert.equal(e.mana,170);assert.equal(e.cooldowns.skill1,1);assert.ok(e.skillSwing&&e.attackSwingTimer>0);
   assert.ok(skillCooldownSeconds(kind,'skill1',20)<1);
   assert.equal(events.projectiles[0][10],kind==='necromancer'?1:0);
-  e.level=3;e.attackSwingTimer=0;e.upgradeSkill('skill4');e.triggerSkill('skill4');
+  e.attackSwingTimer=0;e.triggerSkill('skill4');
   assert.equal(events.rings.length,1); // former AOE skill survived in new slot
   assert.equal(events.projectiles.length,1);
 }
@@ -92,4 +84,4 @@ necro.e.spawnStartingSkeleton();necro.e.spawnStartingSkeleton();
 assert.equal(necro.events.skeletons,1);
 assert.equal(necro.e.getMaxSkeletons(),1);
 assert.equal(necro.e.skillLevels.skill2,1);
-console.log('Verified melee, mana/cooldowns, real skill learning and casting gates, level-four companions, starter skeleton and retained caster area spells.');
+console.log('Verified melee, mana/cooldowns, real skill learning and casting gates, level-one companions, starter skeleton and retained caster area spells.');
