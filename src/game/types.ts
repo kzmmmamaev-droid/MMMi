@@ -308,7 +308,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
         cooldown: 3.0,
       },
       skill2: { name: 'Раскол Земли', desc: 'Сокрушительный удар по земле с оглушением.', mana: 30, cooldown: 6.5 },
-      skill3: { name: 'Багровая Волна', desc: 'Мощный залп рунических клинков вперёд.', mana: 34, cooldown: 8.0 },
+      skill3: { name: 'Боевая ярость', desc: 'На 5 минут усиливает обычный урон в 2–3 раза (по рангу умения).', mana: 34, cooldown: 300 },
       skill4: {
         name: 'Медвежья эгида',
         desc: 'Призывает медведя, который отвлекает врагов. Утраивает броню воина на 15 с. Повторный призыв лечит медведя.',
@@ -333,7 +333,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     isRanged: false,
     skills: {
       basic: { name: 'Парный Выпад', desc: 'Быстрые выпады проклятыми кинжалами.' },
-      skill1: { name: 'Веер Клинков', desc: 'Смертоносный круговой бросок кинжалов.', mana: 24, cooldown: 3.5 },
+      skill1: { name: 'Круговой удар', desc: 'Поражает всех врагов вокруг и оглушает их на 1 секунду.', mana: 24, cooldown: 3.5 },
       skill2: { name: 'Завеса теней', desc: 'Враги теряют вас из виду на 4 с. Каждый новый ранг добавляет 0,5 с. Атака снимает скрытность.', mana: 27, cooldown: 13 },
       skill3: { name: 'Стрелы Бездны', desc: 'Веерный залп пронзающих теневых болтов.', mana: 30, cooldown: 6.5 },
       skill4: { name: 'Лесной волк', desc: 'Призывает быстрого волка ближнего боя. Повторный призыв исцеляет его.', mana: 34, cooldown: 16 },
@@ -356,7 +356,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
     skills: {
       basic: { name: 'Удар посохом', desc: 'Обычный физический удар оружием по врагам вблизи.' },
       skill1: { name: 'Магическая стрела', desc: 'Выпускает светящуюся стрелу магической энергии в цель на расстоянии. Мудрость немного ускоряет перезарядку.', mana: 30, cooldown: 1 },
-      skill2: { name: 'Метеор Бездны', desc: 'Тяжёлый рунический удар с огромным маг. уроном.', mana: 38, cooldown: 7.0 },
+      skill2: { name: 'Огненный шар', desc: 'Летящий огненный шар взрывается при столкновении с врагом и наносит большой урон по области.', mana: 38, cooldown: 7.0 },
       skill3: { name: 'Дух грозы', desc: 'Призывает духа, который бьёт врагов молниями издалека. Повторный призыв исцеляет его.', mana: 38, cooldown: 16 },
       skill4: { name: 'Ледяной Разряд', desc: 'Волна стужи, наносящая небольшой урон и сильно замедляющая врагов.', mana: 34, cooldown: 4.5 },
       jump: { name: 'Прыжок', desc: 'Прыжок на месте или в направлении движения. Краткая защита при отталкивании.', cooldown: 0 },
@@ -532,6 +532,8 @@ export interface HudSnapshot {
   floorInfo: FloorInfo;
   cooldowns: SkillCooldownInfo[];
   shieldBuffRemaining: number;
+  furyBuffRemaining: number;
+  furyDamageMultiplier: number;
   potionCooldown: number;
   nearbyLoot: NearbyLootPrompt | null;
   nearbyChest: NearbyChestPrompt | null;

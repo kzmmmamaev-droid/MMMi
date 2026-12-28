@@ -190,6 +190,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   Броня ×3 ({Math.ceil(hud.shieldBuffRemaining)}с)
                 </span>
               )}
+              {hud.furyBuffRemaining>0&&<span className="text-orange-300 mr-1.5">Урон ×{hud.furyDamageMultiplier} ({Math.ceil(hud.furyBuffRemaining/60)} мин.)</span>}
               {hud.minionCount > 0 && !hud.companionName && (
                 <span className="text-teal-400 mr-1.5">Скел: {hud.minionCount}</span>
               )}
@@ -568,7 +569,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 const lowMana = hud.mana < cd.manaCost;
                 const locked = cd.level===0 || hud.level<cd.unlockLevel;
                 const lockLabel = hud.level<cd.unlockLevel ? `С ${cd.unlockLevel} ур.` : "Изучить";
-                const isShieldActive = cd.id === 'skill4' && hud.shieldBuffRemaining > 0;
+                const isShieldActive = (cd.id === 'skill4' && hud.shieldBuffRemaining > 0)||(cd.id==='skill3'&&hud.furyBuffRemaining>0);
                 return (
                   <button
                     key={cd.id}

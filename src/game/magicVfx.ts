@@ -202,7 +202,7 @@ export class MagicVfx {
 
   beginFrame(){this.heads.length=0;}
 
-  bolt(pos:Position,vx:number,vz:number,hex:number,age:number,energetic:boolean) {
+  bolt(pos:Position,vx:number,vz:number,hex:number,age:number,energetic:boolean,fireball=false) {
     if(this.heads.length+4>HEAD_LIMIT)return;
     const c=this.color(hex), len=Math.hypot(vx,vz)||1, dx=vx/len,dz=vz/len;
     const pulse=1+.09*Math.sin(age*31)+.05*Math.cos(age*53);
@@ -211,6 +211,12 @@ export class MagicVfx {
       this.heads.push({x:pos.x+dx*offset,y:pos.y,z:pos.z+dz*offset,
         width:w*width,height:h*width,dx,dz,kind,opacity,spin,color:c,seed:0});
     };
+    if(fireball){
+      add(0,1.95,1.95,0,.86);
+      add(-.26,2.4,1.38,1,.95,Math.sin(age*20)*.15);
+      add(0,1.15,1.15,0,1);
+      add(.05,.70,.70,2,1.0);return;
+    }
     add(-.27,1.4,.96,0,.58);
     add(-.46,2.1,.9,1,.91,Math.sin(age*21)*.12);
     add(-.16,1.22,.57,1,1,Math.cos(age*29)*.1);

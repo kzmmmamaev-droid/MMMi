@@ -1,3 +1,5 @@
+import {mountElementalAvatar} from './elementalAvatar';
+import {WARRIOR_FURY_SECONDS,ROGUE_STUN_SECONDS,warriorFuryMultiplier,segmentCircleHit} from './classSkillEffects';
 import { MagicVfx } from './magicVfx';
 import {nextSlashDirection,randomAttackSide,advanceMelee,meleeFrame,spiderBitePose,MELEE_CONTACT,type MeleeClock,type MeleeFrame,type SlashDirection} from './heroCombatPose';
 import {damageGrowth,damageRankMultiplier} from './damageGrowth';
@@ -342,6 +344,7 @@ interface AllyEntity {
 }
 
 interface ProjectileEntity {
+  explosionRadius?:number;
   trailColor: number;
   age: number;
   trailCarry: number;
@@ -517,6 +520,8 @@ export class DungeonEngine {
   private stealth=0;
   private veilMaterials=new Map<THREE.Material,Pick<THREE.Material,'opacity'|'transparent'>>();
   private warriorShieldTimer = 0;
+  private warriorFuryTimer = 0;
+  private warriorFuryPower = 1;
   private warriorShieldGroup: THREE.Group | null = null;
   private warriorShieldUnits: THREE.Group[] = [];
 
@@ -1815,6 +1820,10 @@ export class DungeonEngine {
     );
   }
 
+  private getBasicAttackDamage():number {
+    return Math.round(this.getTotalDamage()*(this.heroClass==='warrior'&&this.warriorFuryTimer>0?this.warriorFuryPower:1));
+  }
+
   public getTotalMagicDamage(): number {
     const cls = HERO_CLASSES[this.heroClass];
     let gearMagic = 0;
@@ -2442,7 +2451,7 @@ export class DungeonEngine {
     soundEngine.playSwing(this.attackCombo === 2 ? 0.85 : 1.05);
 
     const py = this.getGroundY(this.playerX, this.playerZ);
-    const atkDmg = this.getTotalDamage();
+    const atkDmg = this.getBasicAttackDamage();
     const slashColor = this.heroClass === 'warrior' ? (this.attackCombo === 2 ? 0xf97316 : 0xfef3c7)
       : this.heroClass === 'rogue' ? 0x34d399 : this.heroClass === 'mage' ? 0xd4c9b9 : 0xc3b7a5;
     this.spawnSlashArc(
@@ -2545,6 +2554,16 @@ export class DungeonEngine {
         };
         a.visualDispose=visual.dispose;
       }
+      if(kind==='spirit'){
+        const fallback=a.animate,visual=mountElementalAvatar(a.actor);
+        let imported=false;
+        void visual.ready.then(ready=>{imported=ready;});
+        a.animate=(t,phase,travel,swing,strideRatio,strike)=>{
+          if(!imported)fallback?.(t,phase,travel,swing,strideRatio,strike);
+          visual.animate(t,travel,swing);
+        };
+        a.visualDispose=visual.dispose;
+      }
       this.allies.push(a);
     }else{
       Object.assign(a,{hp:maxHp,maxHp,damage});
@@ -2641,6 +2660,24 @@ export class DungeonEngine {
     const warriorLevelDmgMult = this.heroClass === 'warrior' ? damageRankMultiplier(this.level,.04) : 1;
     const py = this.getGroundY(this.playerX, this.playerZ);
 
+    if(this.heroClass==='warrior'&&slot==='skill3'){
+      this.warriorFuryTimer=WARRIOR_FURY_SECONDS;
+      this.warriorFuryPower=warriorFuryMultiplier(skillRank);
+      soundEngine.playSpell('nova');
+      this.spawnRingWave(this.playerX,py+.18,this.playerZ,3,0xf97316);
+      this.spawnParticles(this.playerX,py+1,this.playerZ,0xfbbf24,25,5);
+      this.showBanner(`Боевая ярость · обычный урон ×${this.warriorFuryPower} (5 мин.)`,2.5);
+      this.pushHudSnapshot();return;
+    }
+    if(this.heroClass==='mage'&&slot==='skill2'){
+      soundEngine.playSpell('barrage');
+      if(this.cursorAimActive)this.aimTowardCursor();else this.faceNearestTarget(18);
+      const dx=Math.sin(this.playerYaw),dz=Math.cos(this.playerYaw);
+      this.spawnProjectile(this.playerX+dx*.9,py+1.25,this.playerZ+dz*.9,dx*19,dz*19,
+        baseDmg*3.6*rankDmgMult*mageLevelDmgMult,1.05,true,false,0xff6a16,0,true,3.4*mageAoeMult);
+      this.spawnParticles(this.playerX+dx*.9,py+1.25,this.playerZ+dz*.9,0xffa52f,10,3);
+      this.pushHudSnapshot();return;
+    }
     if(this.heroClass==='rogue'&&slot==='skill2'){
       this.attackHeld=this.strikePending=false;
       this.setStealth(4+.5*(skillRank-1));
@@ -2689,7 +2726,7 @@ export class DungeonEngine {
         soundEngine.playSpell('nova');
         this.spawnRingWave(this.playerX, py + 0.25, this.playerZ, 4.8, 0x10b981);
         this.spawnParticles(this.playerX, py + 1.1, this.playerZ, 0x10b981, 20, 7);
-        this.damageEnemiesInRadius(this.playerX, this.playerZ, 4.8, baseDmg * 1.75 * rankDmgMult, 3.2, 0.3);
+        this.damageEnemiesInRadius(this.playerX, this.playerZ, 4.8, baseDmg * 1.75 * rankDmgMult, 3.2, ROGUE_STUN_SECONDS,0,0,true);
         this.damageBarrelsInRadius(this.playerX, this.playerZ, 4.8);
       }
       this.triggerShake(0.18, 0.25);
@@ -3239,6 +3276,7 @@ export class DungeonEngine {
     this.mana = this.getMaxMana();
     this.cooldowns = { skill1: 0, skill2: 0, skill3: 0, skill4: 0, jump: 0 };
     this.warriorShieldTimer = 0;
+    this.warriorFuryTimer=0;this.warriorFuryPower=1;
     if (this.warriorShieldGroup) {
       this.warriorShieldGroup.visible = false;
     }
@@ -3284,13 +3322,14 @@ export class DungeonEngine {
     knockback: number,
     stun: number,
     extraDrainPct = 0,
-    slowDuration = 0
+    slowDuration = 0,
+    fullStun=false
   ): void {
     for (const e of this.enemies) {
       if (e.dead) continue;
       const dist = Math.hypot(e.x - cx, e.z - cz);
       if (dist <= radius + e.radius) {
-        this.applyDamageToEnemy(e, rawDmg, knockback, stun, extraDrainPct, true, slowDuration);
+        this.applyDamageToEnemy(e, rawDmg, knockback, stun, extraDrainPct, true, slowDuration,fullStun);
       }
     }
   }
@@ -3302,7 +3341,8 @@ export class DungeonEngine {
     stun: number,
     extraDrainPct = 0,
     allowLifeDrain = true,
-    slowDuration = 0
+    slowDuration = 0,
+    fullStun=false
   ): void {
     const isCrit = Math.random() * 100 < this.getCritChance();
     const critMult = isCrit ? this.getCritDamageMult() : 1.0;
@@ -3331,7 +3371,7 @@ export class DungeonEngine {
     }
 
     if (effectiveStun > 0) {
-      const appliedStun = e.isBoss && !e.isMiniBoss ? effectiveStun * 0.5 : effectiveStun;
+      const appliedStun = !fullStun && e.isBoss && !e.isMiniBoss ? effectiveStun * 0.5 : effectiveStun;
       e.stunTimer = Math.max(e.stunTimer, appliedStun);
       e.isWindingUp = false;
       if (e.telegraphRing) (e.telegraphRing.material as THREE.MeshBasicMaterial).opacity = 0;
@@ -3607,9 +3647,11 @@ export class DungeonEngine {
     piercing: boolean,
     colorHex: number,
     drainPct = 0,
-    chaotic = fromPlayer
+    chaotic = fromPlayer,
+    explosionRadius?:number
   ): void {
     this.projectiles.push({
+      explosionRadius,
       trailColor: colorHex,
       age: 0,
       trailCarry: 0,
@@ -3625,7 +3667,7 @@ export class DungeonEngine {
       fromPlayer,
       piercing,
       hitIds: new Set(),
-      radius: 0.45,
+      radius: explosionRadius?.60:0.45,
     });
   }
 
@@ -3911,6 +3953,7 @@ export class DungeonEngine {
     this.cooldowns.jump = Math.max(0, this.cooldowns.jump - dt);
     if(this.stealth)this.setStealth(Math.max(0,this.stealth-dt));
     this.warriorShieldTimer = Math.max(0, this.warriorShieldTimer - dt);
+    this.warriorFuryTimer=Math.max(0,this.warriorFuryTimer-dt);
     this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
     this.mana = Math.min(this.getMaxMana(), this.mana + (6.5 + this.attributes.wisdom * 0.3 + (this.heroClass==='mage'?this.passives.defense:0)) * dt);
@@ -4865,7 +4908,28 @@ export class DungeonEngine {
         }
       }
 
-      if (!remove && p.fromPlayer) {
+      if (!remove && p.fromPlayer && p.explosionRadius) {
+        let first:EnemyEntity|undefined,at=Infinity;
+        for(const e of this.enemies){
+          if(e.dead)continue;
+          const hit=segmentCircleHit(previous.x,previous.z,p.x,p.z,e.x,e.z,e.radius+p.radius);
+          if(hit!==undefined&&hit<at&&this.hasLineOfSight(previous.x,previous.z,e.x,e.z)){at=hit;first=e;}
+        }
+        if(first){
+          p.x=THREE.MathUtils.lerp(previous.x,p.x,at);p.z=THREE.MathUtils.lerp(previous.z,p.z,at);
+          const gy=this.getGroundY(p.x,p.z),radius=p.explosionRadius;
+          this.spawnRingWave(p.x,gy+.15,p.z,radius,0xff7b1f);
+          this.spawnParticles(p.x,gy+.8,p.z,0xff8924,36,7);
+          this.spawnParticles(p.x,gy+.9,p.z,0xffdd85,15,4);
+          soundEngine.playSpell('slam');this.triggerShake(.23,.30);
+          for(const e of this.enemies){
+            if(e.dead||Math.hypot(e.x-p.x,e.z-p.z)>radius+e.radius)continue;
+            if(e!==first&&!this.hasLineOfSight(p.x,p.z,e.x,e.z))continue;
+            this.applyDamageToEnemy(e,p.damage,0,0);
+          }
+          this.damageBarrelsInRadius(p.x,p.z,radius);remove=true;
+        }
+      } else if (!remove && p.fromPlayer) {
         this.damageBarrelsInRadius(p.x, p.z, 0.9);
         for (const e of this.enemies) {
           if (e.dead || p.hitIds.has(e.id)) continue;
@@ -4898,7 +4962,7 @@ export class DungeonEngine {
         if(p.life>0)this.magicVfx.impact(p.x,p.y,p.z,p.trailColor);
         this.projectiles.splice(i, 1);
       } else {
-        this.magicVfx.bolt(p,p.vx,p.vz,p.trailColor,p.age,p.energetic);
+        this.magicVfx.bolt(p,p.vx,p.vz,p.trailColor,p.age,p.energetic,!!p.explosionRadius);
       }
     }
   }
@@ -5226,7 +5290,7 @@ export class DungeonEngine {
       passives:{...this.passives},stealthRemaining:this.stealth,
       companionName:companion?familiars[companion].name:null,
       attributes: { ...this.attributes },
-      totalDamage: this.getTotalDamage(),
+      totalDamage: this.getBasicAttackDamage(),
       totalMagicDamage: this.getTotalMagicDamage(),
       totalArmor: this.getTotalArmor(),
       critChance: this.getCritChance(),
@@ -5275,6 +5339,8 @@ export class DungeonEngine {
         },
       ],
       shieldBuffRemaining: this.warriorShieldTimer,
+      furyBuffRemaining:this.warriorFuryTimer,
+      furyDamageMultiplier:this.warriorFuryTimer>0?this.warriorFuryPower:1,
       potionCooldown: this.potionCooldown,
       nearbyLoot,
       nearbyChest,
