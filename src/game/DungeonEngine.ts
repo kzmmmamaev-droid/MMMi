@@ -410,6 +410,7 @@ interface FloorVisit {
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onFloatingDamage: (evt: FloatingDamageEvent) => void;
+  onRespawn?: () => void;
 }
 
 export class DungeonEngine {
@@ -2243,7 +2244,7 @@ export class DungeonEngine {
     this.scene.environment = this.defaultEnvTexture;
   }
 
-  public clearCustomMap(): void {
+  public clearCustomMap(notify=true): void {
     this.restoreOcclusionUnits(this.customOcclusionUnits);
     this.customOcclusionUnits = [];
     disposeObject3D(this.customTorchGroup);
@@ -2263,8 +2264,7 @@ export class DungeonEngine {
     this.playerX = sx;
     this.playerZ = sz;
     this.regroundActiveEntities(true);
-    this.showBanner('Восстановлена стандартная карта подземелья', 2.4);
-    this.pushHudSnapshot();
+    if(notify){this.showBanner('Восстановлена стандартная карта подземелья', 2.4);this.pushHudSnapshot();}
   }
 
   private findSafeSpawnPosition(preferredX: number, preferredZ: number): [number, number] {
@@ -3956,7 +3956,7 @@ export class DungeonEngine {
       if (!this.isPaused && !this.isDead) {
         this.update(dt, now * 0.001);
       }else if(this.isDead){
-        this.heroAvatar?.update(dt,now*.001,0,0,this.playerYaw,1,this.attackCombo,false,0,false,true);
+        this.respawnAtCamp(now*.001);
       }
 
       this.lighting.render(this.scene, this.camera);
@@ -4029,7 +4029,9 @@ export class DungeonEngine {
     this.spawnNearbyForestEnemies();
     this.updateForestRespawns(dt);
     this.updateEnemies(dt, elapsed);
+    if(this.isDead){this.respawnAtCamp(elapsed);return;}
     this.updateProjectiles(dt);
+    if(this.isDead){this.respawnAtCamp(elapsed);return;}
     this.updateVfx(dt);
     this.updateDrops(dt, elapsed);
     this.updateProps(dt, elapsed);
@@ -4572,7 +4574,7 @@ export class DungeonEngine {
   }
 
   private updateEnemies(dt: number, elapsed: number): void {
-    for (let i = this.enemies.length - 1; i >= 0; i--) {
+    for (let i = this.enemies.length - 1; i >= 0 && !this.isDead; i--) {
       const e = this.enemies[i];
       if (e.dead) {
         e.deathTimer -= dt;
@@ -4937,9 +4939,57 @@ export class DungeonEngine {
       this.setStealth(0);
       this.jumpTime=-1;
       this.heroActor.root.position.y=this.getGroundY(this.playerX,this.playerZ);
+      // Defer the world transition until combat iteration has ended.
       this.isDead = true;
-      this.pushHudSnapshot();
     }
+  }
+
+  // Death is a return to the sanctuary, not a new character or a new run.
+  // Never call restartGame here: it deliberately erases progression.
+  private respawnAtCamp(elapsed:number):void {
+    if(!this.isDead)return;
+    if(this.floor){
+      this.saveFloorVisit();
+      // Leave custom dungeons as well, without leaving their collision mesh active.
+      if(this.loadedCustomMap)this.clearCustomMap(false);
+      this.loadFloor(0);
+    }
+    // A forest death keeps its existing enemies, pending respawns and dropped
+    // loot. The dungeon path above preserves the floor's progress separately.
+    this.projectiles=[];
+    this.magicVfx.reset();
+    for(const s of this.slashes){
+      this.vfxGroup.remove(s.mesh);s.mesh.geometry.dispose();(s.mesh.material as THREE.Material).dispose();
+    }
+    this.slashes=[];
+    for(const p of this.particles){
+      this.vfxGroup.remove(p.mesh);
+      if(p.mesh.geometry instanceof THREE.TubeGeometry)p.mesh.geometry.dispose();
+      (p.mesh.material as THREE.Material).dispose();
+    }
+    this.particles=[];
+    this.setStealth(0);
+    this.moveInputX=this.moveInputY=0;
+    this.attackHeld=this.cursorAimActive=this.strikePending=this.skillSwing=false;
+    this.attackSwingTimer=this.attackCooldown=0;
+    this.jumpTime=-1;
+    this.hitFlashTimer=this.shakeTimer=this.shakeIntensity=0;
+    const hunter=residents.find(n=>n.id==='hunter')!;
+    [this.playerX,this.playerZ]=this.findSafeSpawnPosition(hunter.x-1.6,hunter.z+1.45);
+    this.playerYaw=Math.atan2(hunter.x-this.playerX,hunter.z-this.playerZ);
+    this.allyOwnerLast=undefined;this.allyOwnerQuiet=0;
+    this.hp=this.getMaxHp();this.mana=this.getMaxMana();
+    this.invulnTimer=3;
+    this.isDead=false;
+    for(const a of this.allies)if(!a.dead)this.placeAlly(a);
+    this.spawnStartingSkeleton();
+    // Update the pose, lighting and camera before rendering at the new location.
+    this.updateHeroMovement(1,elapsed);
+    this.updateCamera(1);
+    this.forest?.update(elapsed,this.playerX,this.playerZ,this.camera.position,.05);
+    this.showBanner('Радан помог вам оправиться · Весь прогресс сохранён',4);
+    this.callbacks.onRespawn?.();
+    this.pushHudSnapshot();
   }
 
   private healFromSpell(amount:number){
@@ -4954,7 +5004,7 @@ export class DungeonEngine {
 
   private updateProjectiles(dt: number): void {
     this.magicVfx.beginFrame();
-    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+    for (let i = this.projectiles.length - 1; i >= 0 && !this.isDead; i--) {
       const p = this.projectiles[i];
       p.life -= dt;
       p.age += dt;

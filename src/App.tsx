@@ -72,6 +72,11 @@ export default function App() {
         onHudUpdate: (snapshot) => {
           setHud(snapshot);
         },
+        onRespawn: () => {
+          resetGameplayInput();
+          setFloatingDamages([]);
+          setNpc(undefined);
+        },
         onFloatingDamage: (evt) => {
           setFloatingDamages((prev) => [...prev.slice(-14), evt]);
           window.setTimeout(() => {
@@ -373,10 +378,10 @@ export default function App() {
         />
       )}
 
-      {hud && (hud.isDead || (manualPause && !inventoryOpen)) && (
+      {hud && manualPause && !inventoryOpen && (
         <DeathOverlay
           hud={hud}
-          isPauseOnly={!hud.isDead && manualPause}
+          isPauseOnly={true}
           onResume={() => setManualPause(false)}
           onRestart={() => {
             setManualPause(false);
