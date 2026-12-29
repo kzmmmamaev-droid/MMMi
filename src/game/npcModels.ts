@@ -3,7 +3,7 @@ import {GLTFLoader,type GLTF} from 'three/addons/loaders/GLTFLoader.js';
 import {disposeObject3D} from './mapLoader';
 import {NpcMotion} from './npcMotion';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
-import {patrolPosition,type VillagePatrol} from './villagePatrols';
+import {patrolPosition,VillageGreeting,type VillageGreetings,type VillagePatrol} from './villagePatrols';
 
 // Each self-contained GLB is compressed in three pieces to keep individual
 // static assets small. Keep the original painted material and fitted rig.
@@ -48,7 +48,7 @@ function acquireModel(id:NpcModel){
     if(current.value){disposeObject3D(current.value.scene);current.value.scene.traverse(o=>{if(o instanceof T.SkinnedMesh)o.skeleton.dispose();});}
   }};
 }
-export function buildNpc(parent:T.Group,height:(x:number,z:number)=>number,x:number,z:number,modelId:NpcModel,yaw:number,cloth:number,size=1,patrol?:VillagePatrol){
+export function buildNpc(parent:T.Group,height:(x:number,z:number)=>number,x:number,z:number,modelId:NpcModel,yaw:number,cloth:number,size=1,patrol?:VillagePatrol,greetings?:VillageGreetings){
   const anchor=new T.Group();
   anchor.position.set(x,height(x,z),z);
   anchor.rotation.y=yaw;
@@ -70,6 +70,7 @@ export function buildNpc(parent:T.Group,height:(x:number,z:number)=>number,x:num
   const asset=acquireModel(modelId);
   let progress=patrol?.start??0,direction=patrol?.direction??1,wait=patrol?.pause??0;
   let poseTime=0,moved=0,walkTime=0;
+  const greeting=patrol&&greetings?new VillageGreeting(greetings,x*1.7+z*.8):undefined;
   async function load(){
     const gltf=await asset.promise;
     if(disposed)return;
@@ -90,13 +91,15 @@ export function buildNpc(parent:T.Group,height:(x:number,z:number)=>number,x:num
   void load().catch(error=>{if(!disposed)console.warn('NPC model unavailable',modelId,error);});
   return {
     update(dt:number,px:number,pz:number){
-      if(!anchor.parent?.visible||!anchor.visible)return;
+      if(!anchor.parent?.visible||!anchor.visible){greeting?.cancel();return;}
       const distance=Math.hypot(px-anchor.position.x,pz-anchor.position.z);
-      if(distance>=72)return;
+      if(distance>=72){greeting?.cancel();return;}
       // Travel on the actual terrain. NPCs waiting at the endpoints turn
       // back, and pause for the player rather than walking through them.
       if(patrol&&model){
-        if(wait>0)wait=Math.max(0,wait-dt);
+        const visit=greeting?.update(dt,anchor.position.x,anchor.position.z,anchor.rotation.y,px,pz,patrol.speed);
+        if(visit){anchor.position.set(visit.x,height(visit.x,visit.z),visit.z);anchor.rotation.y=visit.yaw;moved+=visit.moved;}
+        else if(wait>0)wait=Math.max(0,wait-dt);
         else if(distance>1.05){
           const previous=progress;
           const next=T.MathUtils.clamp(progress+direction*patrol.speed*dt,0,patrol.length);
@@ -127,7 +130,7 @@ export function buildNpc(parent:T.Group,height:(x:number,z:number)=>number,x:num
     },
     dispose(){
       if(disposed)return;
-      disposed=true;mixer?.stopAllAction();
+      disposed=true;greeting?.cancel();mixer?.stopAllAction();
       if(model){mixer?.uncacheRoot(model);model.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();if(o instanceof T.SkinnedMesh)o.skeleton.dispose();});}
       else disposeObject3D(placeholder);
       parent.remove(anchor);asset.release();

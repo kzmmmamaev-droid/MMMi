@@ -29,7 +29,25 @@ for(const kind of ['wolf','bear','spider','goblin','orc','golem','demon','lich',
     const bodyType=kind==='wolf'||kind==='bear'?'quadruped':kind==='spider'?'arachnid':'biped';
     const corpse=new CorpseMotion(a,2,variant,bodyType,terrain);
     const originalScale=a.root.scale.clone();
-    for(let i=0;i<35;i++)corpse.advance(.58/35);
+    const boneMap=new Map(mesh.skeleton.bones.map(b=>[b.name,b]));
+    for(let i=0;i<35;i++){
+      corpse.advance(.58/35);
+      for(const b of mesh.skeleton.bones){
+        const rest=a.corpseRestPose?.get(b);if(!rest)continue;
+        if(/^(Hand|Foot)[LR]$/.test(b.name)){
+          assert.ok(b.quaternion.angleTo(rest.quaternion)<1.20,kind+' distal joint over-rotated '+b.name);
+        }
+      }
+      for(const label of ['L','R'])for(const [u,l,e,max] of [
+        ['UpperArm','Forearm','Hand',143],['Thigh','Shin','Foot',133],
+        ['FrontUpper','FrontLower','FrontPaw',135],['HindUpper','HindLower','HindPaw',135]
+      ] as const){
+        const upper=boneMap.get(u+label),lower=boneMap.get(l+label),end=boneMap.get(e+label);
+        if(!upper||!lower||!end)continue;
+        const p=upper.getWorldPosition(new T.Vector3()),q=lower.getWorldPosition(new T.Vector3()),r=end.getWorldPosition(new T.Vector3());
+        assert.ok(q.clone().sub(p).angleTo(r.clone().sub(q))*180/Math.PI<max,kind+' joint overfolded '+l+label);
+      }
+    }
     corpse.advance(.00001);
     a.root.updateMatrixWorld(true);
     const byBone=new Map<string,number>(),pos=mesh.geometry.attributes.position,skinIndex=mesh.geometry.attributes.skinIndex,skinWeight=mesh.geometry.attributes.skinWeight;

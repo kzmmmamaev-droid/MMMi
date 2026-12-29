@@ -8,6 +8,7 @@ type BodyType='biped'|'quadruped'|'arachnid';
 type Terrain=(x:number,z:number)=>number;
 type Sample={mesh:T.Mesh,index:number,owner:T.Object3D};
 type JointPose={joint:T.Object3D,from:T.Quaternion,to:T.Quaternion,fromP:T.Vector3,toP:T.Vector3};
+type RotationLimit={rest:T.Quaternion;axis:T.Vector3;swing:number;twist:number;flex?:{upper:T.Vector3;distal:T.Vector3;max:number};hinge?:{upper:T.Vector3;distal:T.Vector3;normal:T.Vector3;max:number;min:number;lateral:number}};
 type Limb={upper:T.Object3D,lower:T.Object3D,end?:T.Object3D,side:number,index:number,type:'arm'|'leg'|'front'|'hind'|'spider'};
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),Q=()=>new T.Quaternion(),Y=V(0,1,0),M=T.MathUtils;
 export function corpseVariant(roll=Math.random()):CorpseVariant{return M.clamp(Math.floor(roll*4),0,3) as CorpseVariant;}
@@ -67,6 +68,7 @@ export class CorpseMotion {
   private readonly pawRest=new Map<T.Object3D,T.Quaternion>();
   private height=1;
   private fittedAxes=new Map<T.Object3D,T.Vector3>();
+  private limits=new Map<T.Object3D,RotationLimit>();
 
   constructor(private actor:ArticulatedActor,ground:number,variant:CorpseVariant=corpseVariant(),kind:BodyType|boolean='biped',terrain?:Terrain){
     const root=actor.root;
@@ -98,10 +100,82 @@ export class CorpseMotion {
     v.addScaledVector(this.normal,-v.dot(this.normal));
     return v.lengthSq()<1e-8?this.flatForward.clone().addScaledVector(this.normal,-this.flatForward.dot(this.normal)).normalize():v.normalize();
   }
+  private constrain(joint:T.Object3D){
+    const limit=this.limits.get(joint);if(!limit)return;
+    const {rest,axis,hinge}=limit;
+    // Local swing/twist decomposition around the anatomical bone axis.
+    // The ground solver may rotate a foot, but cannot spin it backwards
+    // around its shin or let a wrist fold against the forearm.
+    const delta=joint.quaternion.clone().multiply(rest.clone().invert()).normalize();
+    if(delta.w<0)delta.set(-delta.x,-delta.y,-delta.z,-delta.w);
+    const v=V(delta.x,delta.y,delta.z),dot=v.dot(axis);
+    const twist=Q().set(axis.x*dot,axis.y*dot,axis.z*dot,delta.w).normalize();
+    const twistAngle=2*Math.atan2(V(twist.x,twist.y,twist.z).dot(axis),twist.w);
+    const swing=delta.clone().multiply(twist.clone().invert()).normalize();
+    const limitedTwist=Q().setFromAxisAngle(axis,M.clamp(twistAngle,-limit.twist,limit.twist));
+    const limitedSwing=Q().rotateTowards(swing,limit.swing);
+    joint.quaternion.copy(limitedSwing.multiply(limitedTwist).multiply(rest));
+    if(hinge){
+      const desired=hinge.distal.clone().applyQuaternion(delta);
+      const inPlane=desired.clone().addScaledVector(hinge.normal,-desired.dot(hinge.normal));
+      if(inPlane.lengthSq()<1e-8)inPlane.copy(hinge.upper);
+      inPlane.normalize();
+      const angle=Math.atan2(hinge.normal.dot(hinge.upper.clone().cross(inPlane)),hinge.upper.dot(inPlane));
+      const bend=hinge.upper.clone().applyAxisAngle(hinge.normal,M.clamp(angle,hinge.min,hinge.max));
+      const lateral=M.clamp(desired.dot(hinge.normal),-hinge.lateral,hinge.lateral);
+      bend.multiplyScalar(Math.sqrt(1-lateral*lateral)).addScaledVector(hinge.normal,lateral).normalize();
+      joint.quaternion.copy(Q().setFromUnitVectors(hinge.distal,bend).multiply(limitedTwist).multiply(rest));
+    }else if(limit.flex){
+      const f=limit.flex,desired=f.distal.clone().applyQuaternion(joint.quaternion.clone().multiply(rest.clone().invert())).normalize();
+      const angle=f.upper.angleTo(desired);
+      if(angle>f.max){
+        const q=Q().setFromUnitVectors(f.upper,desired);
+        const bend=f.upper.clone().applyQuaternion(Q().rotateTowards(q,f.max));
+        joint.quaternion.copy(Q().setFromUnitVectors(f.distal,bend).multiply(limitedTwist).multiply(rest));
+      }
+    }
+  }
+  private fitLimits(limbs:Limb[]){
+    this.limits.clear();
+    const toParent=(v:T.Vector3,j:T.Object3D)=>v.applyQuaternion(j.parent!.getWorldQuaternion(Q()).invert()).normalize();
+    const add=(j:T.Object3D,axis:T.Vector3,swing:number,twist:number,hinge?:RotationLimit['hinge'])=>{
+      if(!j.parent)return;
+      this.limits.set(j,{rest:j.quaternion.clone(),axis:axis.clone(),swing:M.degToRad(swing),twist:M.degToRad(twist),hinge});
+    };
+    for(const l of limbs){
+      const {upper,lower,end,type}=l;if(!lower.parent||!upper.parent)continue;
+      const a=upper.getWorldPosition(V()),b=lower.getWorldPosition(V());
+      const u=b.clone().sub(a).normalize();
+      if(u.lengthSq()<.5)continue;
+      add(upper,toParent(u.clone(),upper),type==='arm'?123:type==='leg'?82:type==='spider'?90:105,type==='arm'?75:45);
+      if(!end){add(lower,toParent(u.clone(),lower),85,25);continue;}
+      const c=end.getWorldPosition(V()),d=c.clone().sub(b).normalize();
+      if(d.lengthSq()<.5)continue;
+      const uLocal=toParent(u.clone(),lower),dLocal=toParent(d.clone(),lower);
+      let normal=uLocal.clone().cross(dLocal);
+      // Humanoid elbows flex toward the front of the torso and knees
+      // toward the back, even for an almost straight authored T-pose.
+      if(type==='arm'||type==='leg'){
+        const anatomical=toParent(this.flatForward.clone().multiplyScalar(type==='arm'?1:-1),lower);
+        normal=uLocal.clone().cross(anatomical);
+      }
+      if(normal.lengthSq()<.002)normal=uLocal.clone().cross(toParent(this.flatForward.clone(),lower));
+      if(normal.lengthSq()<.002)normal=uLocal.clone().cross(V(1,0,0));
+      normal.normalize();
+      const hinge=type==='arm'||type==='leg'?{upper:uLocal,distal:dLocal,normal,
+        min:M.degToRad(-3),max:M.degToRad(type==='arm'?140:130),lateral:Math.sin(M.degToRad(type==='arm'?14:9))}:undefined;
+      add(lower,dLocal,type==='spider'?105:135,type==='spider'?40:type==='arm'?32:22,hinge);
+      if(!hinge)this.limits.get(lower)!.flex={upper:uLocal,distal:dLocal,max:M.degToRad(type==='spider'?145:132)};
+      // Distal joints have tighter ranges than shoulders. Quadruped paws
+      // use the explicit neutral toe/sole frame in orientPaw instead.
+      if(end.parent&&type!=='front'&&type!=='hind')add(end,toParent(d.clone(),end),type==='arm'?52:type==='leg'?57:75,type==='arm'?36:type==='leg'?27:35);
+    }
+  }
   private turn(joint:T.Object3D,from:T.Vector3,to:T.Vector3){
     if(from.lengthSq()<1e-10||to.lengthSq()<1e-10||!joint.parent)return;
     const world=Q().setFromUnitVectors(from.normalize(),to.normalize()).multiply(joint.getWorldQuaternion(Q()));
     joint.quaternion.copy(joint.parent.getWorldQuaternion(Q()).invert().multiply(world));
+    this.constrain(joint);
     joint.updateWorldMatrix(true,true);
   }
   private segment(joint:T.Object3D,child:T.Object3D,heading:T.Vector3,childClearance:number){
@@ -169,7 +243,7 @@ export class CorpseMotion {
       const start=best.clone();
       for(const axis of [this.long,this.side,this.normal])for(const sign of [-1,1]){
         joint.quaternion.copy(start).premultiply(Q().setFromAxisAngle(axis.clone().applyQuaternion(parent),sign*step));
-        this.refresh();const value=cost();
+        this.constrain(joint);this.refresh();const value=cost();
         if(value<score){score=value;best.copy(joint.quaternion);}
       }
       joint.quaternion.copy(best);this.refresh();
@@ -191,7 +265,7 @@ export class CorpseMotion {
     // the wrists/ankles around to lay every sole perfectly flat.
     if(this.lyingOnSide)frame.multiply(Q().setFromAxisAngle(V(0,0,1),this.variant===0?.34:-.34));
     paw.quaternion.copy(paw.parent.getWorldQuaternion(Q()).invert().multiply(frame).multiply(rest));
-    paw.updateWorldMatrix(true,true);
+    this.constrain(paw);paw.updateWorldMatrix(true,true);
   }
   private direction(limb:Limb,distal:boolean){
     const {side,index,type}=limb,v=this.variant,lateral=this.side.clone().multiplyScalar(side);
@@ -338,6 +412,7 @@ export class CorpseMotion {
       const rest=neutral?.get(p.joint);if(rest){p.joint.quaternion.copy(rest.quaternion);p.joint.position.copy(rest.position);}
     }
     this.refresh();
+    this.fitLimits(limbs);
     this.pawRest.clear();
     if(this.kind==='quadruped'){
       const inverse=root.getWorldQuaternion(Q()).invert();
@@ -426,14 +501,26 @@ export class CorpseMotion {
       for(let i=0;i<3;i++){this.correctSurface(b,true);this.optimize(b,[b],true);}
     }
     for(const l of limbs)if(l.end&&this.kind!=='quadruped'){
-      const samples=this.groups.get(l.end)??[];
-      if(this.bottom(samples)>this.height*.075){
-        this.optimize(l.upper,[l.upper,l.lower,l.end]);
-        this.optimize(l.lower,[l.lower,l.end]);
+      const parts=[l.upper,l.lower,l.end],groups=parts.map(p=>this.groups.get(p)??[]).filter(g=>g.length);
+      const bottoms=groups.map(g=>this.bottom(g));
+      if(bottoms.some(h=>h>this.height*.045||h<-this.height*.025)){
+        const penetrating=bottoms.some(h=>h<-this.height*.025);
+        this.optimize(l.upper,parts,penetrating);
+        this.optimize(l.lower,[l.lower,l.end],penetrating);
         this.optimize(l.end,[l.end]);
+        // A second pass can lower the raised limb without forcing the foot
+        // or wrist beyond its anatomical limit.
+        if(penetrating)this.optimize(l.upper,parts);
       }
     }
     if(this.kind==='quadruped')for(const l of limbs)if(l.type==='front'||l.type==='hind')this.settlePawChain(l);
+    // Limb fitting may have moved a hand carrying a disproportionately
+    // long weapon. Refit the weapon *after* joint limits, not the wrist.
+    for(const b of extras)if(/^Weapon/.test(b.name)){
+      const heading=this.long.clone().multiplyScalar(-.5).addScaledVector(this.side,b.name.endsWith('L')?.92:-.92);
+      this.flatten(b,heading);this.refresh();
+      for(let i=0;i<2;i++){this.correctSurface(b,true);this.optimize(b,[b],true);}
+    }
     this.refresh();
     this.settle(this.samples);
     for(const p of this.poses){p.to.copy(p.joint.quaternion);p.toP.copy(p.joint.position);p.joint.quaternion.copy(p.from);p.joint.position.copy(p.fromP);}
@@ -448,7 +535,7 @@ export class CorpseMotion {
     // Accelerate into the fall, then let limbs settle just after the torso.
     const tilt=M.smoothstep(u,0,.84),relax=M.smoothstep(u,.09,1);
     root.quaternion.copy(this.startQ).slerp(this.endQ,tilt);root.position.copy(this.origin);root.scale.copy(this.scale);
-    for(const p of this.poses){p.joint.quaternion.copy(p.from).slerp(p.to,relax);p.joint.position.copy(p.fromP).lerp(p.toP,relax);}
+    for(const p of this.poses){p.joint.quaternion.copy(p.from).slerp(p.to,relax);p.joint.position.copy(p.fromP).lerp(p.toP,relax);this.constrain(p.joint);}
     this.refresh();this.settle(u===1?this.samples:this.movingSamples);
     return this.elapsed>=CORPSE_LIFETIME;
   }

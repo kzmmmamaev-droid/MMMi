@@ -84,9 +84,30 @@ export class NpcMotion {
     const w=this.weight,t=this.clock;
     this.model.updateMatrixWorld(true);
     const X=new T.Vector3(1,0,0),Y=new T.Vector3(0,1,0),Z=new T.Vector3(0,0,1);
-    this.rotate('Head',Y,6*Math.sin(t*.56)+2*Math.sin(t*1.14));
-    this.rotate('Chest',Z,(1-w)*1.5*Math.sin(t*.81));
-    this.rotate('Spine',X,1.3*Math.sin(t*1.3));
+    // Capture the neutral foot positions before moving the pelvis. The
+    // gait solver places them independently so hip sway doesn't drag soles.
+    const feet=new Map<string,{position:T.Vector3,rotation:T.Quaternion}>();
+    for(const side of ['L','R']){
+      const foot=this.bones.get('Foot'+side);
+      if(foot)feet.set(side,{position:foot.getWorldPosition(new T.Vector3()),rotation:foot.getWorldQuaternion(new T.Quaternion())});
+    }
+    const hips=this.bones.get('Hips'),sway=Math.sin(this.stride),twist=Math.cos(this.stride);
+    if(hips){
+      const offset=new T.Vector3(.035*sway*w,(-.045+.018*Math.cos(this.stride*2))*w,0);
+      offset.applyQuaternion(this.anchor.getWorldQuaternion(new T.Quaternion()))
+        .applyQuaternion(hips.parent!.getWorldQuaternion(new T.Quaternion()).invert());
+      hips.position.add(offset);hips.updateMatrixWorld(true);
+      this.rotate('Hips',Y,7*twist*w);
+      this.rotate('Hips',Z,4.2*sway*w);
+    }
+    // Shoulders counter-rotate against hips; a mild lateral weight transfer
+    // and twice-per-stride rise/fall give an easy, unhurried village gait.
+    this.rotate('Spine',Y,-9*twist*w);
+    this.rotate('Chest',Y,(this.bones.has('Spine')?-4.5:-13.5)*twist*w);
+    this.rotate('Chest',Z,-6*sway*w+(1-w)*1.5*Math.sin(t*.81));
+    this.rotate('Spine',X,1.3*Math.sin(t*1.3)+w*(2+1.6*Math.cos(this.stride*2)));
+    this.rotate('Head',Y,6*Math.sin(t*.56)+2*Math.sin(t*1.14)+4*twist*w);
+    this.rotate('Head',Z,1.8*sway*w);
     for(const [side,sign] of [['L',1],['R',-1]] as const){
       const phase=this.stride+(sign<0?Math.PI:0);
       this.rotate('UpperArm'+side,X,w*17*Math.cos(phase)+(1-w)*2.5*Math.sin(t*.93+sign));
@@ -108,8 +129,7 @@ export class NpcMotion {
     if(w<.002)return;
     // Keep feet at terrain level during stance; during swing lift them slightly.
     // The knee is solved analytically in the leg's sagittal plane.
-    const hips=this.bones.get('Hips');if(!hips)return;
-    hips.position.y-=.055*w;hips.updateMatrixWorld(true);
+    if(!hips)return;
     for(const [side,offset] of [['L',0],['R',.5]] as const){
       const thigh=this.bones.get('Thigh'+side),shin=this.bones.get('Shin'+side),foot=this.bones.get('Foot'+side);
       if(!thigh||!shin||!foot)continue;
@@ -122,7 +142,8 @@ export class NpcMotion {
       const step=swing?T.MathUtils.lerp(-reach,reach,T.MathUtils.smoothstep(f,0,1)):T.MathUtils.lerp(reach,-reach,f);
       const lift=swing?Math.sin(f*Math.PI)*.11:0;
       const q=this.anchor.getWorldQuaternion(new T.Quaternion());
-      const target=ankle.clone().add(new T.Vector3(0,(.055+lift)*w,step*w).applyQuaternion(q));
+      const neutral=feet.get(side);
+      const target=(neutral?.position.clone()??ankle.clone()).add(new T.Vector3((side==='L'?1:-1)*.025*w,lift*w,step*w).applyQuaternion(q));
       const direction=target.clone().sub(hip),length=T.MathUtils.clamp(direction.length(),Math.abs(a-b)+.002,a+b-.002);
       direction.normalize();
       target.copy(hip).addScaledVector(direction,length);
@@ -130,7 +151,7 @@ export class NpcMotion {
       bend.addScaledVector(direction,-bend.dot(direction)).normalize();
       const along=(a*a+length*length-b*b)/(2*length);
       const middle=hip.clone().addScaledVector(direction,along).addScaledVector(bend,Math.sqrt(Math.max(0,a*a-along*along)));
-      const footWorld=foot.getWorldQuaternion(new T.Quaternion());
+      const footWorld=neutral?.rotation??foot.getWorldQuaternion(new T.Quaternion());
       this.aim(thigh,shin,middle);this.aim(shin,foot,target);
       foot.quaternion.copy(foot.parent!.getWorldQuaternion(new T.Quaternion()).invert().multiply(footWorld));
       foot.updateMatrixWorld(true);

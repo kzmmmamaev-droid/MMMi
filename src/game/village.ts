@@ -5,7 +5,7 @@ import {buildTemple} from './temple';
 import {templeCollisionBoxes} from './templeCollision';
 import {buildPeasant} from './peasant';
 import {buildNpc,type NpcModel} from './npcModels';
-import {createVillagePatrols,patrolPosition} from './villagePatrols';
+import {createVillagePatrols,patrolPosition,VillageGreetings} from './villagePatrols';
 import {makeHouseKit} from './houses';
 import {buildCemetery} from './cemetery';
 import {createSightlineOcclusion} from './occlusion';
@@ -187,7 +187,8 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   // Keep the previously rigged walking peasant next to the well.
   villager(91,-86,0x4a6972,wood);
   const peasantFallback=join(pieces,district);pieces=fixed;
-  const peasant=buildPeasant(district,height,91,-86,peasantFallback);
+  const greetings=new VillageGreetings(walls);
+  const peasant=buildPeasant(district,height,91,-86,peasantFallback,greetings);
 
   // The user's temple replaces the ruined outdoor bell tower.
   const temple=buildTemple(district,height);
@@ -215,7 +216,7 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
     const [tx,tz]=patrolPosition(patrol.points,patrol.start+patrol.direction*.18);
     const modelId=(i%5) as NpcModel;
     const cloth=[0x8d492e,0x498c82,0x805242,0x616d40,0x565e75][modelId];
-    villagers.push(buildNpc(survivors,height,x,z,modelId,Math.atan2(tx-x,tz-z),cloth,.90+(i%7)*.015,patrol));
+    villagers.push(buildNpc(survivors,height,x,z,modelId,Math.atan2(tx-x,tz-z),cloth,.90+(i%7)*.015,patrol,greetings));
   }
   const templeRegistered=new Set<T.Mesh>();
   return {walls,mark,grainMap,setStage(n:number){stage=n;mark.visible=n<storyCompleteStage;

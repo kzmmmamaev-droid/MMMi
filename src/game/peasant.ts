@@ -3,10 +3,11 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {disposeObject3D} from './mapLoader';
 
 import {NpcMotion} from './npcMotion';
+import {VillageGreeting,type VillageGreetings} from './villagePatrols';
 
 // This is the user's mesh with a fitted seventeen-bone rig and idle/walk loops.
 // The original painted material is kept; the asset is loaded once per forest.
-export function buildPeasant(parent:T.Group,height:(x:number,z:number)=>number,x:number,z:number,fallback:T.Mesh){
+export function buildPeasant(parent:T.Group,height:(x:number,z:number)=>number,x:number,z:number,fallback:T.Mesh,greetings?:VillageGreetings){
   const anchor=new T.Group();
   anchor.position.set(x,height(x,z),z);
   anchor.rotation.y=.35;
@@ -16,6 +17,7 @@ export function buildPeasant(parent:T.Group,height:(x:number,z:number)=>number,x
   let model:T.Group|undefined,mixer:T.AnimationMixer|undefined;
   let motion:NpcMotion|undefined;
   let waypoint=0,wait=1.5;
+  const greeting=greetings?new VillageGreeting(greetings,x+z):undefined;
   // Walk around the well and down the open lanes; leave house walls untouched.
   const route:[[number,number],...[number,number][]]=[[x,z],[91,-89.3],[96.5,-90],[99,-87],[97.4,-82.8],[91,-82.5]];
   const syncVisibility=()=>{anchor.visible=visible&&ready;fallback.visible=visible&&!ready;};
@@ -43,9 +45,11 @@ export function buildPeasant(parent:T.Group,height:(x:number,z:number)=>number,x
   return {
     setVisible(value:boolean){visible=value;syncVisibility();},
     update(dt:number,px:number,pz:number){
-      if(!anchor.visible||Math.hypot(px-anchor.position.x,pz-anchor.position.z)>=45)return;
+      if(!anchor.visible||Math.hypot(px-anchor.position.x,pz-anchor.position.z)>=45){greeting?.cancel();return;}
       let distanceMoved=0;
-      if(wait>0){
+      const visit=greeting?.update(dt,anchor.position.x,anchor.position.z,anchor.rotation.y,px,pz,.94);
+      if(visit){anchor.position.set(visit.x,height(visit.x,visit.z),visit.z);anchor.rotation.y=visit.yaw;distanceMoved=visit.moved;}
+      else if(wait>0){
         wait=Math.max(0,wait-dt);
       }else{
         const [tx,tz]=route[waypoint],dx=tx-anchor.position.x,dz=tz-anchor.position.z;
@@ -69,7 +73,7 @@ export function buildPeasant(parent:T.Group,height:(x:number,z:number)=>number,x
       motion?.update(dt,distanceMoved);
     },
     dispose(){
-      disposed=true;
+      disposed=true;greeting?.cancel();
       mixer?.stopAllAction();
       if(model){mixer?.uncacheRoot(model);disposeObject3D(model);}
       parent.remove(anchor);
