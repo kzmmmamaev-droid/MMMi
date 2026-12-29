@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {createSettlementModels,type Placement} from './settlementModels';
+import type {SettlementAsset} from './settlementAssets';
 import {tribalLayouts} from './tribalLayout';
 import {createTribalHouseLoader} from './tribalHouseLoader';
 import {stakeSurface,timberIds,wildVariant,type WildSurfaceId,type WildSurfaces} from './wildMaterials';
@@ -25,7 +27,7 @@ export function buildTribalSettlements(root:T.Group,height:(x:number,z:number)=>
   const mat=new T.MeshStandardMaterial({roughness:.96});
   const light=new T.MeshBasicMaterial();
   const obj=new T.Object3D();
-  const loader=createTribalHouseLoader();
+  const loader=createTribalHouseLoader(),props=createSettlementModels();
   const groups:T.Group[]=[];
   const loadHouses:(()=>void)[]=[];
   let disposed=false;
@@ -125,8 +127,16 @@ export function buildTribalSettlements(root:T.Group,height:(x:number,z:number)=>
     });
     // Palisades: rough bark remains on some goblin stakes, while orc poles
     // are predominantly hewn timber. The sharpened cap is exposed wood.
+    const fenceFallback=new T.Group();group.add(fenceFallback);
+    const fenceModels=new Map<SettlementAsset,Placement[]>();
     for(const f of fences){
       const dx=f.x2-f.x1,dz=f.z2-f.z1,len=Math.hypot(dx,dz),n=Math.ceil(len/.60);
+      const count=Math.ceil(len/(goblin?3.5:4.4)),yaw=Math.atan2(-dz,dx);
+      for(let j=0;j<count;j++){
+        const t=(j+.5)/count,x=f.x1+dx*t,z=f.z1+dz*t;
+        const id: SettlementAsset=j%7===0?'palisade3':goblin?(j%2?'palisade1':'palisade2'):(j%2?'palisade4':'palisade2');
+        const list=fenceModels.get(id)??[];list.push({x,y:height(x,z),z,w:len/count+.10,h:goblin?2.9:3.7,d:id==='palisade3'?1.0:.63,yaw});fenceModels.set(id,list);
+      }
       const theta=Math.atan2(dx,dz);
       for(let i=0;i<=n;i++){
         const x=f.x1+dx*i/n,z=f.z1+dz*i/n,h=(goblin?2.5:3.3)+.16*Math.sin(i*2.7+f.x1);
@@ -150,6 +160,11 @@ export function buildTribalSettlements(root:T.Group,height:(x:number,z:number)=>
         part('railZ',beam,x,y,z,.28,.24,len/rails+.035,theta,0,false,timberIds[wildVariant(x,z,j)]);
       }
     }
+    flush(fenceFallback);
+    const importedFence=new T.Group();group.add(importedFence);
+    void Promise.all([...fenceModels].map(([id,items])=>props.batch(id,importedFence,items))).then(result=>{
+      if(disposed)return;if(result.every(Boolean))fenceFallback.visible=false;else importedFence.visible=false;
+    });
     for(const s of [-1,1])for(const axis of [0,1]){
       const x=v.x+(axis?s*v.halfWidth:0),z=v.z+(axis?0:s*v.halfDepth);
       const spin=axis?Math.PI/2:0,top=goblin?3.5:4.7;
@@ -171,11 +186,15 @@ export function buildTribalSettlements(root:T.Group,height:(x:number,z:number)=>
       }
       part('cone',roof,t.x,6.1,t.z,5.1,1.7,5.1,Math.PI/4);
     }
+    flush(group);
+    const fireFallback=new T.Group();group.add(fireFallback);
     for(let i=0;i<13;i++){
       const a=i*Math.PI*2/13;
       part('stone',0x786f60,fire.x+Math.cos(a)*fire.radius,.18,fire.z+Math.sin(a)*fire.radius,.48,.43,.48,a,0,false,'stone-granite');
     }
     for(let i=0;i<5;i++)part('log',0x4a2d23,fire.x,.17,fire.z,.22,fire.radius*1.4,.22,i*1.3,1.57);
+    flush(fireFallback);
+    void props.batch('fire',group,[{x:fire.x,y:height(fire.x,fire.z),z:fire.z,w:fire.radius*2.35,h:.58,d:fire.radius*2.35}],fireFallback);
     const flame=new T.Mesh(cone,new T.MeshBasicMaterial({color:0xff9a32,transparent:true,opacity:.9}));
     flame.position.set(fire.x,height(fire.x,fire.z)+.68,fire.z);flame.scale.set(.9,1.4,.9);group.add(flame);flames.push(flame);
     flush(group);
@@ -188,6 +207,6 @@ export function buildTribalSettlements(root:T.Group,height:(x:number,z:number)=>
       g.visible=dist<v.clearing+75+extra;
       flames[i].scale.set(.9+.12*Math.sin(t*8),1.4+.22*Math.sin(t*11+i),.9);
     });},
-    dispose(){disposed=true;loader.dispose();groups.forEach(g=>g.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();}));flames.forEach(f=>f.material instanceof T.Material&&f.material.dispose());Object.values(geos).forEach(g=>g.dispose());mat.dispose();light.dispose();}
+    dispose(){disposed=true;props.dispose();loader.dispose();groups.forEach(g=>g.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();}));flames.forEach(f=>f.material instanceof T.Material&&f.material.dispose());Object.values(geos).forEach(g=>g.dispose());mat.dispose();light.dispose();}
   };
 }

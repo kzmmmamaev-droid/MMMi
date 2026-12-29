@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {createMasonrySurface} from './masonryTextures';
 import {terrainSize} from './camp';
 
 // One padded atlas shared by every part of the ground, in five rows:
@@ -13,6 +14,7 @@ const fragment=`
 uniform sampler2D terrainAtlas;
 uniform sampler2D terrainControl;
 uniform sampler2D soilDetail;
+uniform sampler2D pavedMap;
 uniform float terrainReady;
 float terrainHash(vec2 p){
   return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);
@@ -43,6 +45,7 @@ vec3 groundRange(float index,vec2 metres){
 `;
 
 export function texturedTerrain(soil:T.Texture,control:T.Texture,detail:T.Texture){
+  const paving=createMasonrySurface('darkCobble');
   const ready={value:0};
   let disposed=false;
   const atlas=new T.TextureLoader().load('./assets/terrain/ground-atlas.webp',
@@ -58,13 +61,14 @@ export function texturedTerrain(soil:T.Texture,control:T.Texture,detail:T.Textur
     shader.uniforms.terrainAtlas={value:atlas};
     shader.uniforms.terrainControl={value:control};
     shader.uniforms.soilDetail={value:detail};
+    shader.uniforms.pavedMap={value:paving.map};
     shader.uniforms.terrainReady=ready;
     shader.fragmentShader=fragment+shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       vec3 baked=diffuseColor.rgb;
       if(terrainReady>.5){
         vec2 metres=vMapUv*${terrainSize.toFixed(1)};
-        vec2 controls=texture2D(terrainControl,vMapUv).rg;
+        vec3 controls=texture2D(terrainControl,vMapUv).rgb;
         float road=controls.r,settled=controls.g;
         // Irregular metre-scale variation, with independent longer-scale
         // changes around paths and on the shoulders of the village.
@@ -76,7 +80,9 @@ export function texturedTerrain(soil:T.Texture,control:T.Texture,detail:T.Textur
         // Keep derivative sampling outside spatially divergent branches.
         vec3 naturalColor=groundRange(terrainIndex,metres);
         vec3 roadColor=groundRange(roadIndex,metres);
-        vec3 surface=mix(naturalColor,roadColor,smoothstep(.03,.97,road));
+        vec3 surface=mix(naturalColor,roadColor*1.14,smoothstep(.02,.85,road));
+        vec3 pavers=texture2D(pavedMap,metres/2.8).rgb;
+        surface=mix(surface,pavers*1.12,smoothstep(.15,.80,controls.b));
         // Retain the authored contact shadows and the overall forest palette.
         vec3 grassBase=mix(vec3(39.,64.,48.),vec3(63.,76.,40.),settled);
         vec3 reference=pow(mix(grassBase,vec3(122.,94.,74.),road)/255.,vec3(2.2));
@@ -91,6 +97,6 @@ export function texturedTerrain(soil:T.Texture,control:T.Texture,detail:T.Textur
       }
     `);
   };
-  material.customProgramCacheKey=()=> 'ground-atlas-v1';
-  return {material,dispose(){disposed=true;atlas.dispose();control.dispose();soil.dispose();material.dispose();}};
+  material.customProgramCacheKey=()=> 'ground-atlas-v2';
+  return {material,dispose(){disposed=true;paving.dispose();atlas.dispose();control.dispose();soil.dispose();material.dispose();}};
 }

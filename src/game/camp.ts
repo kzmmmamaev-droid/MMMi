@@ -58,7 +58,7 @@ export const tribalRoads:number[][][]=[
   ])
 ];
 export const village={x:94,z:-85};
-export const villageRadius=87;
+export const villageRadius=125;
 // Separate churchyard behind the north side of the cathedral.
 export const graveyard={x:151,z:-158,halfWidth:15,halfDepth:12,clearing:23};
 export const villageRoads=[
@@ -74,6 +74,11 @@ export const villageRoads=[
   [[50,-52],[72,-52],[94,-48],[113,-51],[132,-53],[147,-45]],
   [[120,-90],[113,-91],[113,-110],[113,-126],[122,-137]],
   [[147,-45],[159,-60],[164,-70],[166,-86],[171,-86]],
+  [[50,-52],[37,-47],[27,-65],[28,-93],[39,-113],[53,-108]],
+  [[72,-122],[61,-144],[83,-153],[106,-153],[122,-137]],
+  [[94,-36],[94,-20],[124,-20],[147,-45]],
+  [[171,-86],[185,-74],[183,-50],[166,-36],[147,-45]],
+  [[171,-86],[200,-88],[204,-110],[204,-145]],
 ];
 export const belfry={x:151,z:-119};
 // The interaction is in the open courtyard, outside the temple footprint.

@@ -1,3 +1,5 @@
+import {houseAccessRoads} from './houses';
+import {createSettlementModels} from './settlementModels';
 import {forestTerrain,woodland} from './woodland';
 import {texturedTerrain} from './terrainMaterials';
 import {sampleMist} from './forestMist';
@@ -16,6 +18,7 @@ const V = (x:number,y:number,z:number) => new T.Vector3(x,y,z);
 
 export function createForest() {
   const root = new T.Group();
+  const settlementModels=createSettlementModels();
   const wild=createWildSurfaces(),naturalRock=wild.material('stone-granite');
   const sceneryOcclusion=createSightlineOcclusion();
   const vendors = new T.Group();vendors.visible=false;root.add(vendors);
@@ -34,12 +37,12 @@ export function createForest() {
   };
   // Paint forked tracks and moss in world coordinates, shared with the undergrowth mask.
   // Index nearby road sections once rather than testing every segment per texel.
-  type Section={x:number,z:number,dx:number,dz:number,inv:number,width:number};
+  type Section={x:number,z:number,dx:number,dz:number,inv:number,width:number;paved:boolean};
   const roads=new Map<number,Section[]>();
-  for(const road of [highRoad,branch,bellPath,...villageRoads,...tribalRoads,...trails.map(g=>g.road)]){
+  for(const road of [highRoad,branch,bellPath,...villageRoads,...houseAccessRoads,...tribalRoads,...trails.map(g=>g.road)]){
     for(let i=1;i<road.length;i++){
       const [x,z]=road[i-1],[u,v]=road[i],dx=u-x,dz=v-z;
-      const section={x,z,dx,dz,inv:1/(dx*dx+dz*dz),width:road===highRoad?2.45:road===branch?1.7:1.26};
+      const section={x,z,dx,dz,inv:1/(dx*dx+dz*dz),width:road===highRoad?3.05:road===branch?2.35:houseAccessRoads.includes(road)?1.05:villageRoads.includes(road)||road===bellPath?2.1:1.85,paved:road===bellPath||villageRoads.includes(road)&&villageRoads.indexOf(road)<12};
       for(let a=Math.floor((Math.min(x,u)-7)/16);a<=Math.floor((Math.max(x,u)+7)/16);a++)
         for(let b=Math.floor((Math.min(z,v)-7)/16);b<=Math.floor((Math.max(z,v)+7)/16);b++){
           const key=a*256+b;
@@ -67,7 +70,7 @@ export function createForest() {
   for(let i=0;i<res*res;i++){
     const x=((i%res)-res/2)/scale,z=(Math.floor(i/res)-res/2)/scale;
     const n=range(16)+7*Math.cos(x*3+z)*Math.sin(z*4)+6*Math.sin(x*13+z*2)*Math.cos(z*9);
-    const dirt=T.MathUtils.clamp(0.55-path(x,z)+range(.42),0,1);
+    const dirt=T.MathUtils.clamp(0.72-path(x,z)+range(.17),0,1);
     let settled=1-T.MathUtils.smoothstep(Math.hypot(x-village.x,z-village.z),villageRadius-5,villageRadius+3);
     for(const v of tribalVillages)if(Math.abs(x-v.x)<v.clearing+2&&Math.abs(z-v.z)<v.clearing+2)settled=Math.max(settled,1-T.MathUtils.smoothstep(Math.hypot(x-v.x,z-v.z),v.clearing-9,v.clearing+2));
     pixels.data.set([39+n+83*dirt+24*settled*(1-dirt),64+n+30*dirt+12*settled*(1-dirt),48+n+26*dirt-8*settled*(1-dirt),255],i*4);
@@ -75,6 +78,12 @@ export function createForest() {
     if((px&1)===0&&(py&1)===0){
       const k=((py>>1)*controlRes+(px>>1))*4;
       controlPixels.data[k]=Math.round(dirt*255);controlPixels.data[k+1]=Math.round(settled*255);controlPixels.data[k+3]=255;
+      let paved=0;
+      for(const g of roads.get(Math.floor(x/16)*256+Math.floor(z/16))??empty)if(g.paved){
+        const a=x-g.x,b=z-g.z,t=T.MathUtils.clamp((a*g.dx+b*g.dz)*g.inv,0,1);
+        paved=Math.max(paved,1-T.MathUtils.smoothstep(Math.hypot(a-t*g.dx,b-t*g.dz),g.width-.35,g.width+.20));
+      }
+      controlPixels.data[k+2]=Math.round(paved*255);
     }
   }
   soil.putImageData(pixels,0,0);
@@ -364,12 +373,13 @@ export function createForest() {
   vendorLayer=false;
   const {x,z}=camp;shade(x,z,2);solids.push({x,z,radius:.8});
   const fire={x,y:1.6,z,baseIntensity:25};
+  const fireFallback=new T.Group();root.add(fireFallback);
   for(let j=0;j<13;j++){
     const a=j*tau/13;
-    add('rock',0x70635b,x+Math.cos(a),.12,z+Math.sin(a),.63,.43,.58,a);
-    limb(V(x+Math.cos(a)*.87,.13,z+Math.sin(a)*.87),V(x,.58,z),.22,0x442322);
+    const rock=new T.Mesh(shapes.rock,naturalRock);rock.position.set(x+Math.cos(a),.18,z+Math.sin(a));rock.scale.set(.63,.43,.58);fireFallback.add(rock);
     add('rock',j%2?0xff5721:0xdd3010,x+.53*Math.cos(a),.26,z+.53*Math.sin(a),.26,.16,.29,a,0,true);
   }
+  void settlementModels.batch('fire',root,[{x,y:height(x,z),z,w:2.8,h:.61,d:2.8}],fireFallback);
   // Two crossed sheets with separate scrolling tongues, hot cores and a translucent fringe.
   const flameMat=new T.ShaderMaterial({
     transparent:true,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,
@@ -395,6 +405,16 @@ export function createForest() {
     const flame=new T.Mesh(sheet,flameMat);flame.position.set(x,1.43,z);
     flame.rotation.y=a;root.add(flame);
   }
+  // Small communal fires on open ground, clear of the main walkway and quest sites.
+  const villageFires=[{x:87,z:-80},{x:119,z:-74},{x:119,z:-110},{x:73,z:-75}];
+  for(const p of villageFires){
+    const y=height(p.x,p.z);solids.push({...p,radius:1.05});shade(p.x,p.z,1.7);
+    for(const a of [-.56,.86]){
+      const flame=new T.Mesh(sheet,flameMat);flame.position.set(p.x,y+1.23,p.z);flame.scale.setScalar(.78);flame.rotation.y=a;root.add(flame);
+    }
+    const l=new T.PointLight(0xff9a42,11,7,2);l.position.set(p.x,y+1.0,p.z);root.add(l);
+  }
+  void settlementModels.batch('fire',root,villageFires.map(p=>({...p,y:height(p.x,p.z),w:2.25,h:.49,d:2.25})));
   const ember=glow(x,1,z,4.8,0xff8225,.7);
   const updateTrees=trees.build();
   const patches:T.InstancedMesh[]=[];
@@ -480,7 +500,7 @@ export function createForest() {
       return [...local,...vendorSolids.filter(s=>Math.hypot(x-s.x,z-s.z)<s.radius+3)];
     return local;
   }
-  return {root,hamlet,tribalWalls:tribes.walls,solids,nearby,update,fire,height,dispose(){for(const npc of residentModels)npc.dispose();hamlet.dispose();tribes.dispose();trees.dispose();wild.dispose();mineral.dispose();groundSurface.dispose();for(const m of mist)m.material.dispose();}};
+  return {root,hamlet,tribalWalls:tribes.walls,solids,nearby,update,fire,height,dispose(){settlementModels.dispose();for(const npc of residentModels)npc.dispose();hamlet.dispose();tribes.dispose();trees.dispose();wild.dispose();mineral.dispose();groundSurface.dispose();for(const m of mist)m.material.dispose();}};
 }
 
 // Steps rise toward the rear wall, terminating in a dark stairwell or a daylight exit.

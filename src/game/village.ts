@@ -6,6 +6,7 @@ import {templeCollisionBoxes} from './templeCollision';
 import {buildPeasant} from './peasant';
 import {buildNpc,type NpcModel} from './npcModels';
 import {createVillagePatrols,patrolPosition,VillageGreetings} from './villagePatrols';
+import {createSettlementModels} from './settlementModels';
 import {makeHouseKit} from './houses';
 import {buildCemetery} from './cemetery';
 import {createSightlineOcclusion} from './occlusion';
@@ -16,7 +17,7 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   const district=new T.Group();
   root.add(district);
   const wood=0x513627,oak=0x865937,stone=0x68636a,iron=0x252326,brass=0xc78943;
-  const occlusion=createSightlineOcclusion();
+  const occlusion=createSightlineOcclusion(),models=createSettlementModels();
   // Grain remains for small non-stone props; masonry uses the artist's photos.
   const stonePhoto=createMasonrySurface('roughGray'),solidStone=createMasonrySurface('carvedStone');
   const grain=new Uint8Array(128*128*4);
@@ -62,11 +63,11 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
     walls.push({minX:x-w/2,maxX:x+w/2,minZ:z-d/2,maxZ:z+d/2});
   }
   const homes=makeHouseKit(district,wall,shade,occlusion.add);
-  function finishProps(fade=true){
+  function finishProps(fade=true,parent=district){
     if(!fixed.length)return;
     const all=fixed.splice(0);
     for(const [list,photo] of [[all.filter(g=>!g.userData.photo),undefined],[all.filter(g=>g.userData.photo),stonePhoto]] as const){
-      if(!list.length)continue;const mesh=join(list,district,photo);mesh.castShadow=true;
+      if(!list.length)continue;const mesh=join(list,parent,photo);mesh.castShadow=true;
       if(fade)occlusion.add([mesh]);
     }
   }
@@ -135,6 +136,7 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   drum(0xff9023,95,1.86,-99.3,.015,.11,.25);
   wall(94,-99,2.65,1.23);finishProps();
   // Well, windlass and bucket.
+  const wellFallback=new T.Group();district.add(wellFallback);
   shade(94,-85,3.8);shade(111,-86,2.4);
   wall(94,-85,2.55,2.55);
   for(let j=0;j<14;j++){
@@ -149,8 +151,9 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   }
   box(oak,94,2.5,-85,3.48,.24,.25);
   box(oak,94,1.72,-85,.055,1.6,.055);
-  const canopy=join(pieces,district);canopy.castShadow=true;occlusion.add([canopy]);pieces=fixed;
-  drum(wood,94,1.22,-85,.42,.31,.57);finishProps();
+  const canopy=join(pieces,wellFallback);canopy.castShadow=true;occlusion.add([canopy]);pieces=fixed;
+  drum(wood,94,1.22,-85,.42,.31,.57);finishProps(true,wellFallback);
+  void models.batch('well',district,[{x:94,y:height(94,-85),z:-85,w:3.05,h:3.7,d:2.55}],wellFallback);
   pieces=[];
   for(let j=-3;j<=3;j++)box(j%2?oak:wood,111+j*.41,.16,-86,.39,.27,2.25);
   for(const s of [-1,1])box(iron,111,.32,-86+s*.78,3.12,.1,.19);
@@ -239,5 +242,5 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
         mark.position.set(site.x,height(site.x,site.z)+[2.1,2.05,1.9,1.18][stage]+.12*Math.sin(t*3),site.z);
         mark.rotation.y=t*1.6;
       }
-    },dispose(){for(const npc of villagers)npc.dispose();peasant.dispose();homes.dispose();temple.dispose();cemetery.dispose();for(const sign of shopSigns){sign.geometry.dispose();const m=sign.material as T.MeshStandardMaterial;m.map?.dispose();m.dispose();}stonePhoto.dispose();solidStone.dispose();grainMap.dispose();map.dispose();}};
+    },dispose(){models.dispose();for(const npc of villagers)npc.dispose();peasant.dispose();homes.dispose();temple.dispose();cemetery.dispose();for(const sign of shopSigns){sign.geometry.dispose();const m=sign.material as T.MeshStandardMaterial;m.map?.dispose();m.dispose();}stonePhoto.dispose();solidStone.dispose();grainMap.dispose();map.dispose();}};
 }

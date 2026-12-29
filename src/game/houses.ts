@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {villageRoads,bellPath} from './camp';
+import {createSettlementModels,type Placement} from './settlementModels';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {createMasonrySurface,masonryWorldMeters,type MasonryId} from './masonryTextures';
 
@@ -14,35 +16,35 @@ export const houseSites:HouseSite[]=[
   {x:94,z:-98,w:8,d:6,h:3.5,roof:0x9a6750,plaster:0xd6c6a9,open:true,style:'timber',smoke:true},
   {x:82,z:-93,w:8,d:6,h:2.87,roof:0x76818a,plaster:0xc9bba1,open:true,style:'jetty',smoke:true},
   {x:106,z:-95,w:8,d:6,h:3.14,roof:0x776a65,plaster:0xccbfaa,open:true,style:'stone',smoke:true},
-  cottage(84,-76,7.3,6.4,3.05,'jetty',2),
-  cottage(101,-73,7.2,7.1,3.1,'barn',2),
-  cottage(110,-78,5.6,6.0,2.7,'thatch',1),
-  cottage(66,-97,7.2,8.6,3.0,'stone',1,'back',true),
-  cottage(81,-113,8.8,9.3,3.4,'hall',0,undefined,true),
-  cottage(95,-114,7.8,6.5,3.2,'jetty',2),
-  cottage(105,-122,5.8,5.5,2.8,'thatch',2),
-  cottage(58,-70,5.1,6.2,2.75,'thatch',1),
-  cottage(81,-59,7.2,8.2,3.35,'stone',2),
-  cottage(102,-59,6.2,7.4,3.0,'barn',2,undefined,true),
-  cottage(115,-62,8.5,6.9,3.15,'jetty',2),
-  cottage(129,-78,6.4,6.6,2.9,'stone',3),
-  cottage(64,-85,5.8,6.0,2.65,'timber',1),
+  cottage(65.6,-91,7.3,6.4,3.05,'jetty',1,'back'),
+  cottage(107.3,-40.4,7.2,7.1,3.1,'barn',2,'back'),
+  cottage(120,-99.2,5.6,6,2.7,'thatch',0,'back'),
+  cottage(47.4,-97.9,7.2,8.6,3,'stone',2,'back',true),
+  cottage(81,-132.8,8.8,9.3,3.4,'hall',0,'back',true),
+  cottage(95,-141.9,7.8,6.5,3.2,'jetty',2,'back'),
+  cottage(104,-115,5.8,5.5,2.8,'thatch',1,'back'),
+  cottage(37.9,-66,5.1,6.2,2.75,'thatch',3,'back'),
+  cottage(77.7,-40.7,7.2,8.2,3.35,'stone',2,'back'),
+  cottage(119.7,-41.8,6.2,7.4,3,'barn',2,'back',true),
+  cottage(153.2,-73.8,8.5,6.9,3.15,'jetty',1,'back'),
+  cottage(174.3,-59.6,6.4,6.6,2.9,'stone',1,'back'),
+  cottage(59,-42.8,5.8,6,2.65,'timber',2,'back'),
   // New outer lanes: smaller crofts, wide farm halls and irregularly oriented homes.
-  cottage(46,-90,6.6,8.3,2.65,'thatch',1,'back',true),
-  cottage(48,-67,6.3,7.8,2.95,'stone',1,'back'),
-  cottage(51.5,-37,7.8,12.3,3.6,'barn',1),
-  cottage(71,-43,6.1,7.0,2.7,'thatch',0,'left'),
-  cottage(84,-39,8.1,7.8,3.4,'jetty',0),
-  cottage(103,-40,6.4,9.5,3.1,'hall',0,'right',true),
-  cottage(124,-40,7.3,8.1,2.8,'barn',0,undefined,true),
-  cottage(139,-39,5.8,6.6,2.8,'thatch',3),
-  cottage(146,-83,7.6,10.5,3.05,'hall',3,'back'),
-  cottage(173,-90,5.5,7.0,2.75,'thatch',0),
-  cottage(57,-120,6.8,7.3,3.0,'stone',1,'back',true),
-  cottage(70,-129,8.7,12.8,3.5,'hall',0),
-  cottage(87,-132,6.5,7.5,3.15,'jetty',0,'left'),
-  cottage(99,-137,5.7,6.3,2.7,'thatch',0),
-  cottage(128,-62,5.1,4.6,2.6,'timber',3),
+  cottage(39,-123.3,6.6,8.3,2.65,'thatch',0,'back',true),
+  cottage(82.3,-22,6.3,7.8,2.95,'stone',1,'back'),
+  cottage(94,-6.1,7.8,12.3,3.6,'barn',2,'back'),
+  cottage(107,-10.3,6.1,7,2.7,'thatch',2,'back'),
+  cottage(121,-9.9,8.1,7.8,3.4,'jetty',2,'back'),
+  cottage(160,-26.3,6.4,9.5,3.1,'hall',2,'back',true),
+  cottage(58,-118.2,7.3,8.1,2.8,'barn',0,'back',true),
+  cottage(107.4,-161.1,5.8,6.6,2.8,'thatch',0,'back'),
+  cottage(95,-164.4,7.6,10.5,3.05,'hall',0,'back'),
+  cottage(82.1,-162.3,5.5,7,2.75,'thatch',0,'back'),
+  cottage(52,-142.2,6.8,7.3,3,'stone',1,'back',true),
+  cottage(190,-112,8.7,12.8,3.5,'hall',1,'back'),
+  cottage(69.2,-158.9,6.5,7.5,3.15,'jetty',0,'back'),
+  cottage(193,-137,5.7,6.3,2.7,'thatch',1,'back'),
+  cottage(135.7,-83.3,5.1,4.6,2.6,'timber',2,'back'),
 ];
 
 export function housePoint(s:HouseSite,x:number,z:number){
@@ -52,9 +54,22 @@ export function housePoint(s:HouseSite,x:number,z:number){
 export function houseYard(s:HouseSite){
   if(!s.yard)return null;
   const back=s.yard==='back',q=s.yard==='left'?-1:1;
-  const width=back?s.w+1.6:7.8,depth=back?8.3:s.d+2.1;
+  const width=back?s.w+1.6:7.8,depth=back?5.3:s.d+2.1;
   return {x:back?s.x:s.x+q*(s.w/2+.75+width/2),z:back?s.z-s.d/2-.75-depth/2:s.z,w:width,d:depth,back,q};
 }
+
+// Short visible paths from each open gate to its nearest public lane.
+export const houseAccessRoads=houseSites.filter(s=>!s.open).map(s=>{
+  const gate=housePoint(s,s.x,s.z+s.d/2+2.5),front=housePoint(s,s.x,s.z+s.d/2+.5);
+  let nearest={...gate},distance=Infinity;
+  for(const road of [...villageRoads,bellPath])for(let i=1;i<road.length;i++){
+    const [x,z]=road[i-1],[u,v]=road[i],dx=u-x,dz=v-z;
+    const t=T.MathUtils.clamp(((gate.x-x)*dx+(gate.z-z)*dz)/(dx*dx+dz*dz),0,1);
+    const q={x:x+t*dx,z:z+t*dz},d=Math.hypot(q.x-gate.x,q.z-gate.z);
+    if(d<distance){nearest=q;distance=d;}
+  }
+  return [[front.x,front.z],[gate.x,gate.z],[nearest.x,nearest.z]];
+});
 
 function tile(kind:Finish){
   const n=256,c=document.createElement('canvas');c.width=c.height=n;const ctx=c.getContext('2d')!;
@@ -100,6 +115,7 @@ function tile(kind:Finish){
 
 export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:number,d:number)=>void,
   shadeWorld:(x:number,z:number,r:number)=>void,occlude:(meshes:T.Mesh[])=>void){
+  const imported=createSettlementModels();
   const finishes:Finish[]=['cutStone','stone','plaster','wood','iron','soil','leaf'];
   const photoIds:Partial<Record<Finish,MasonryId>>={cutStone:'carvedStone',stone:'roughGray'};
   const photos=new Map<Finish,ReturnType<typeof createMasonrySurface>>();
@@ -453,29 +469,37 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
           add(new T.ConeGeometry(.21,.36,5),'leaf',row%2?0x8eaa6b:0x6b9854,xx,.38,zz);
         }
       }
-      // Wattle / timber railing, with a clear entrance on the homeward side.
-      function fence(ax:number,az:number,bx:number,bz:number){
-        const length=Math.hypot(bx-ax,bz-az),yaw=Math.atan2(-(bz-az),bx-ax),count=Math.ceil(length/.88);
-        for(let i=0;i<=count;i++){
-          const f=i/count,xx=T.MathUtils.lerp(ax,bx,f),zz=T.MathUtils.lerp(az,bz,f);
-          box('wood',wood,xx,.63,zz,.14,1.26,.15);
-          add(new T.ConeGeometry(.11,.18,4),'wood',wood,xx,1.35,zz,0,Math.PI/4);
-        }
-        for(const hh of [.40,.72,1.02])box('wood',0x88684b,(ax+bx)/2,hh,(az+bz)/2,length,.11,.14,0,yaw);
-        wall((ax+bx)/2,(az+bz)/2,Math.max(.18,Math.abs(bx-ax)),Math.max(.18,Math.abs(bz-az)));
-      }
-      const l=center-width/2,r=center+width/2,n=yardZ-depth/2,f=yardZ+depth/2;
-      if(isBack){fence(l,n,center-1.10,n);fence(center+1.10,n,r,n);fence(l,n,l,f);fence(r,n,r,f);}
-      else{
-        const outside=center+q*width/2;
-        fence(outside,n,outside,yardZ-1.10);fence(outside,yardZ+1.10,outside,f);
-        fence(l,n,r,n);fence(l,f,r,f);
-      }
       // Separate pile of cut wood and a trough on the larger crofts.
       const cornerX=center-width*.35,cornerZ=yardZ-depth*.36;
       box('wood',wood,cornerX,.29,cornerZ,1.05,.53,.74);
       box('wood',0x926f48,cornerX,.57,cornerZ,1.20,.12,.87);
       flush();
+    }
+    if(!s.open){
+      // A complete, independently fenced croft, with a walkable open gate
+      // on the front side facing its lane. The garden occupies the back.
+      const l=s.x-s.w/2-2.1,r=s.x+s.w/2+2.1,n=s.z-s.d/2-6.5,f=s.z+s.d/2+2.5;
+      const gap=1.35,placements:Placement[]=[],placeholder=new T.Group();
+      building.add(placeholder);const fallbackGeo=new T.BoxGeometry(),fallbackMat=new T.MeshStandardMaterial({color:0x735b42,roughness:.95});
+      function fence(ax:number,az:number,bx:number,bz:number){
+        const len=Math.hypot(bx-ax,bz-az),count=Math.ceil(len/3.2);
+        const a=world(ax,az),b=world(bx,bz),yaw=Math.atan2(a.z-b.z,b.x-a.x);
+        for(let i=0;i<count;i++){
+          const u=(i+.5)/count,p={x:T.MathUtils.lerp(a.x,b.x,u),z:T.MathUtils.lerp(a.z,b.z,u)};
+          placements.push({...p,y:0,w:len/count+.035,h:1.25,d:.26,yaw});
+          for(const y of [.36,.86]){
+            const rail=new T.Mesh(fallbackGeo,fallbackMat);rail.position.set(p.x,y,p.z);rail.rotation.y=yaw;rail.scale.set(len/count,.15,.13);placeholder.add(rail);
+          }
+          const post=new T.Mesh(fallbackGeo,fallbackMat);post.position.set(p.x,.60,p.z);post.scale.set(.18,1.2,.18);placeholder.add(post);
+        }
+        wall((ax+bx)/2,(az+bz)/2,Math.max(.26,Math.abs(bx-ax)),Math.max(.26,Math.abs(bz-az)));
+      }
+      fence(l,n,r,n);fence(l,n,l,f);fence(r,n,r,f);fence(l,f,s.x-gap,f);fence(s.x+gap,f,r,f);
+      void imported.batch('fence',building,placements,placeholder);
+      // Open leaf folds into the yard alongside the entry, leaving the full
+      // 2.7 m access gap free of collision.
+      const p=world(s.x-gap-.10,f-1.10),q=world(s.x-gap-.10,f+.10);
+      void imported.batch('gate',building,[{...p,y:0,w:2.4,h:1.55,d:.20,yaw:Math.atan2(p.z-q.z,q.x-p.x)}]);
     }
     current=undefined;building=parent;
   }
@@ -491,5 +515,5 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
       p.visible=active&&Math.hypot(c.x-px,c.z-pz)<62;p.position.set(c.x+f*2.7+Math.sin(f*6+i)*.3,c.y+f*4.6,c.z+f*.9);
       p.scale.setScalar(.7+f*2.3);p.material.opacity=.19*Math.sin(Math.PI*f)*(1-f*.48);
     }
-  },dispose(){disposed=true;for(const timer of atlasTimers)clearTimeout(timer);atlasTimers.clear();for(const [kind,texture] of Object.entries(textures))if(!photos.has(kind as Finish))texture.dispose();for(const photo of photos.values())photo.dispose();smokeTexture.dispose();materials.forEach(m=>m.dispose());smoke.forEach(c=>c.sprites.forEach(s=>s.material.dispose()));}};
+  },dispose(){disposed=true;imported.dispose();for(const timer of atlasTimers)clearTimeout(timer);atlasTimers.clear();for(const [kind,texture] of Object.entries(textures))if(!photos.has(kind as Finish))texture.dispose();for(const photo of photos.values())photo.dispose();smokeTexture.dispose();materials.forEach(m=>m.dispose());smoke.forEach(c=>c.sprites.forEach(s=>s.material.dispose()));}};
 }

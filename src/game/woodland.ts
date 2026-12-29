@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {createSettlementModels} from './settlementModels';
 import {barkIds,type WildSurfaces} from './wildMaterials';
 import {camp,trails,village,villageRadius,belfry,templeClearingRadius,terrainSize,graveyard,templeHalfWidth,templeHalfDepth,templeHillHeight,templeHillMargin,templeHillSlope,tribalVillages} from './camp';
 
@@ -191,6 +192,8 @@ function silhouette(rand:()=>number,kind:number){
 }
 
 export function woodland(root:T.Group,surfaces:WildSurfaces){
+  const imported=createSettlementModels();
+  let disposed=false;let changedModels=false;
   let seed=9387;
   const rand=()=> (seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
   const bark=barkMaps(rand),canopy=leafMap(rand);
@@ -205,11 +208,11 @@ export function woodland(root:T.Group,surfaces:WildSurfaces){
       transformed.xz+=vec2(.085,.044)*uv.y*uv.y*sin(windTime*1.37+position.y*1.4+instanceMatrix[3].x);
     `);
   };
-  const variants=Array.from({length:3},(_,k)=>silhouette(rand,k));
+  const variants=Array.from({length:5},(_,k)=>silhouette(rand,k%3));
   type Tree={x:number,z:number,m:T.Matrix4,tint:T.Color,wood:number,leaf:number};
   const groups=variants.map(()=>[] as Tree[]);
   function add(x:number,y:number,z:number,h:number,size=1){
-    const kind=Math.floor(rand()*3);
+    const choice=rand(),kind=choice<.12?3:choice<.21?4:Math.min(2,Math.floor((choice-.21)/.79*3));
     const m=new T.Matrix4().makeRotationY(rand()*tau);
     const r=(.83+rand()*.32)*size;
     m.scale(v(r,h/8.35,r));m.setPosition(x,y,z);
@@ -243,6 +246,7 @@ export function woodland(root:T.Group,surfaces:WildSurfaces){
     color.frustumCulled=false;
     color.count=0;root.add(color);
     return {
+      remove(){color.removeFromParent();color.geometry.dispose();mat.dispose();color.dispose();},
       start(){color.count=0;},
       add(item:Tree,alpha:number){
         color.setMatrixAt(color.count,item.m);
@@ -260,7 +264,7 @@ export function woodland(root:T.Group,surfaces:WildSurfaces){
   function build(){
     // Compact nearby instances into nine draws. Only nearby wood enters the shadow passes.
     const cells=groups.map((items,kind)=>{
-      const shape=variants[kind],trunk=trunks[kind];
+      const shape=variants[kind],trunk=trunks[kind%3];
       const near=new T.InstancedMesh(shape.wood,trunk,items.length);
       const far=new T.InstancedMesh(shape.wood,trunk,items.length);
       const crowns=new T.InstancedMesh(shape.leaves,foliage,items.length);
@@ -272,7 +276,18 @@ export function woodland(root:T.Group,surfaces:WildSurfaces){
       }
       const buckets=new Map<string,Tree[]>();
       for(const item of items){const k=Math.floor(item.x/32)+','+Math.floor(item.z/32);const a=buckets.get(k)??[];a.push(item);buckets.set(k,a);}
-      return {buckets,near,far,crowns,wood:veil(shape.wood,trunk,items.length),leaf:veil(shape.leaves,foliage,items.length)};
+      const cell={buckets,near,far,crowns,wood:veil(shape.wood,trunk,items.length),leaf:veil(shape.leaves,foliage,items.length),imported:false};
+      if(kind>=3)void imported.load(kind===3?'bare':'trees').then(template=>{
+        if(disposed)return;
+        // The artist's trunk/branch geometry becomes the base; use the existing
+        // bark material rather than its near-monochrome preview atlas.
+        const g=template.geometry.clone().scale(kind===3?5.8:7.6,8.35,kind===3?5.6:3.5);
+        const p=g.attributes.position,uv=g.attributes.uv;
+        for(let i=0;i<p.count;i++)uv.setXY(i,Math.atan2(p.getZ(i),p.getX(i))/tau*3,p.getY(i)*.78);
+        g.computeBoundingSphere();near.geometry=far.geometry=g;
+        cell.wood.remove();cell.wood=veil(g,trunk,items.length);cell.imported=true;changedModels=true;
+      }).catch(e=>console.warn('Tree model fallback',e));
+      return cell;
     });
     // Sort transparent trees along the current camera axis, not world north.
     const previousCamera=new T.Vector3(Infinity,0,0);
@@ -280,7 +295,8 @@ export function woodland(root:T.Group,surfaces:WildSurfaces){
     return (t:number,px:number,pz:number,camera:T.Vector3,dt:number)=>{
       time.value=t;
       const moved=Math.abs(lastX-px)+Math.abs(lastZ-pz)+previousCamera.distanceTo(camera);
-      if(!changing&&moved<.04)return;
+      if(!changing&&!changedModels&&moved<.04)return;
+      changedModels=false;
       const snap=moved>20;
       changing=false;lastX=px;lastZ=pz;previousCamera.copy(camera);
       const blend=snap?1:1-Math.exp(-9*dt);
@@ -293,7 +309,7 @@ export function woodland(root:T.Group,surfaces:WildSurfaces){
         changing=true;
         return next;
       }
-      for(const {buckets,near,far,crowns,wood,leaf} of cells){
+      for(const {buckets,near,far,crowns,wood,leaf,imported:isImported} of cells){
         const items:Tree[]=[];
         for(let i=Math.floor((px-drawRadius)/32);i<=Math.floor((px+drawRadius)/32);i++)
           for(let j=Math.floor((pz-drawRadius)/32);j<=Math.floor((pz+drawRadius)/32);j++)
@@ -318,6 +334,7 @@ export function woodland(root:T.Group,surfaces:WildSurfaces){
             const mesh=d2<18*18?near:far;
             mesh.setMatrixAt(mesh.count++,item.m);
           }
+          if(isImported)continue;
           if(item.leaf<1||cam2<14*14)leaf.add(item,item.leaf);
           else{
             crowns.setColorAt(crowns.count,item.tint);
@@ -330,5 +347,5 @@ export function woodland(root:T.Group,surfaces:WildSurfaces){
       }
     };
   }
-  return {add,build,dispose(){bark.map.dispose();bark.bumpMap.dispose();canopy.dispose();}};
+  return {add,build,dispose(){disposed=true;imported.dispose();bark.map.dispose();bark.bumpMap.dispose();canopy.dispose();}};
 }
