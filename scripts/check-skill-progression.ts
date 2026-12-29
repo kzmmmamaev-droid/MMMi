@@ -12,14 +12,15 @@ for(const kind of classes){
   assert.ok(HERO_CLASSES[kind].attackRange<4);
   const ranks=initialSkillLevels(kind);
   for(const slot of SKILL_KEYS){
+    if(!HERO_CLASSES[kind].skills[slot]){assert.equal(ranks[slot],0);continue;}
     assert.equal(ranks[slot],1);
     assert.equal(canUseSkill(kind,slot,1,ranks[slot]),true);
     assert.equal(canLearnSkill(kind,slot,1,ranks[slot],1),true);
     assert.equal(canLearnSkill(kind,slot,1,ranks[slot],0),false);
   }
 }
-assert.deepEqual(initialSkillLevels('mage'),{skill1:1,skill2:1,skill3:1,skill4:1});
-assert.deepEqual(initialSkillLevels('necromancer'),{skill1:1,skill2:1,skill3:1,skill4:1});
+assert.deepEqual(initialSkillLevels('mage'),{skill1:1,skill2:1,skill3:1,skill4:1,skill5:1});
+assert.deepEqual(initialSkillLevels('necromancer'),{skill1:1,skill2:1,skill3:1,skill4:1,skill5:1});
 assert.deepEqual([1,2,3,4,5,6,7,8,9].filter(earnsSkillPoint),[2,3,4,6,9]);
 
 // Exercise the real combat methods without allocating a browser/WebGL scene.
@@ -30,7 +31,7 @@ function engine(kind:HeroClassId,level=1){
   const e=Object.assign(Object.create(DungeonEngine.prototype),{
     heroClass:kind,level,skillLevels:initialSkillLevels(kind),skillPoints:5,
     mana:200,attributes:{wisdom:10,strength:10,agility:10,vitality:10},passives:{offense:0,defense:0},
-    equipped:{weapon:createStarterWeapon(kind)},cooldowns:{skill1:0,skill2:0,skill3:0,skill4:0,jump:0},
+    equipped:{weapon:createStarterWeapon(kind)},cooldowns:{skill1:0,skill2:0,skill3:0,skill4:0,skill5:0,jump:0},
     playerX:0,playerZ:0,playerYaw:0,attackSwingTimer:0,attackCooldown:0,jumpTime:-1,
     attackCombo:0,stealth:0,allies:[],getGroundY:()=>0,faceNearestTarget:()=>null,
     spawnProjectile:(...args:any[])=>events.projectiles.push(args),
@@ -62,7 +63,7 @@ for(const kind of ['mage','necromancer'] as const){
   e.attackSwingTimer=0;
   e.triggerSkill('skill1');
   assert.equal(e.skillLevels.skill1,1);assert.equal(events.projectiles.length,1);
-  assert.equal(e.mana,170);assert.equal(e.cooldowns.skill1,1);assert.ok(e.skillSwing&&e.attackSwingTimer>0);
+  assert.equal(e.mana,170);assert.equal(e.cooldowns.skill1,kind==='mage'?.5:1);assert.ok(e.skillSwing&&e.attackSwingTimer>0);
   assert.ok(skillCooldownSeconds(kind,'skill1',20)<1);
   assert.equal(events.projectiles[0][10],kind==='necromancer'?1:0);
   e.attackSwingTimer=0;e.triggerSkill('skill4');

@@ -9,7 +9,7 @@ export type Companion='bear'|'wolf'|'spirit';
 export const familiars={
   bear:{name:'Медведь',color:0xffb44b,hp:195,speed:5.7,interval:1.28,power:.91,radius:.82,reach:2.1},
   wolf:{name:'Волк',color:0x45ffc6,hp:88,speed:8.5,interval:.56,power:.55,radius:.52,reach:1.83},
-  spirit:{name:'Дух',color:0xaa91ff,hp:96,speed:6.5,interval:1.05,power:.83,radius:.46,reach:7.5}
+  spirit:{name:'Грозовой атронах',color:0xaa91ff,hp:96,speed:6.5,interval:1.05,power:.83,radius:.46,reach:7.5}
 };
 
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -251,7 +251,9 @@ export function buildCompanion(kind:Companion,textures:DungeonTextureSet){
       bodyGroup.position.y=.075*Math.sin(t*2.7);bodyGroup.rotation.x=.12*bite;
       bodyGroup.rotation.z=.025*Math.sin(t*1.6);head.rotation.y=.12*Math.sin(t*1.7);
       tail.rotation.y=t*.66;
-      leftArm.rotation.set(-.20-.84*bite,.08,.04);rightArm.rotation.set(-.20-.84*bite,-.08,-.04);
+      const phase=strike?.progress??1;
+      const throwAngle=phase<.22?.65*M.smoothstep(phase,0,.22):phase<.46?M.lerp(.65,-1.55,M.smoothstep(phase,.22,.46)):-1.55*(1-M.smoothstep(phase,.46,1));
+      leftArm.rotation.set(-.20-.16*bite+.1*Math.sin(t*2),.08,.04);rightArm.rotation.set(-.20+throwAngle,-.08,-.04);
       leftLeg.rotation.set(0,0,0);rightLeg.rotation.set(0,0,0);
     }else{
       const swipe=strike?pawSwipePose(strike.progress,strike.direction):undefined;

@@ -30,7 +30,7 @@ interface GameHUDProps {
   muted: boolean;
   onMove: (x: number, y: number) => void;
   onAttackHoldChange: (held: boolean) => void;
-  onSkill: (slot: 'skill1' | 'skill2' | 'skill3' | 'skill4') => void;
+  onSkill: (slot: 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5') => void;
   onJump: () => void;
   onPotion: () => void;
   onPickup: () => void;
@@ -95,12 +95,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
   const jumpCd = hud.cooldowns.find((c) => c.id === 'jump');
   const activeSkillList = hud.cooldowns.filter(
-    (c): c is typeof c & { id: 'skill1' | 'skill2' | 'skill3' | 'skill4' } => c.id !== 'jump'
+    (c): c is typeof c & { id: 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5' } => c.id !== 'jump'
   );
-  const skillIcons: Record<'skill1' | 'skill2' | 'skill3' | 'skill4', typeof Flame> = {
+  const skillIcons: Record<'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5', typeof Flame> = {
     skill1: heroClass === 'mage' ? Zap : heroClass === 'warrior' ? Hammer : heroClass==='necromancer'?Sparkles:Flame,
     skill2: heroClass==='rogue'?EyeOff:Zap,
     skill3: heroClass==='mage'?Gem:Sparkles,
+    skill5: heroClass==='rogue'?Sword:heroClass==='mage'?Sparkles:Flame,
     skill4: heroClass==='rogue'?PawPrint:heroClass==='mage'?Snowflake:heroClass==='necromancer'?Flame:Shield,
   };
   const floorRects = hud.minimapWalls.filter((w) => w.kind === 'floor');
@@ -190,6 +191,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   Броня ×3 ({Math.ceil(hud.shieldBuffRemaining)}с)
                 </span>
               )}
+              {hud.rogueCritBuffRemaining>0&&<span className="text-emerald-300 mr-1.5">Крит +30 п.п. · ×3 ({Math.ceil(hud.rogueCritBuffRemaining/60)} мин.)</span>}
               {hud.furyBuffRemaining>0&&<span className="text-orange-300 mr-1.5">Урон ×{hud.furyDamageMultiplier} ({Math.ceil(hud.furyBuffRemaining/60)} мин.)</span>}
               {hud.minionCount > 0 && !hud.companionName && (
                 <span className="text-teal-400 mr-1.5">Скел: {hud.minionCount}</span>
@@ -569,7 +571,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 const lowMana = hud.mana < cd.manaCost;
                 const locked = cd.level===0 || hud.level<cd.unlockLevel;
                 const lockLabel = hud.level<cd.unlockLevel ? `С ${cd.unlockLevel} ур.` : "Изучить";
-                const isShieldActive = (cd.id === 'skill4' && hud.shieldBuffRemaining > 0)||(cd.id==='skill3'&&hud.furyBuffRemaining>0);
+                const isShieldActive = (cd.id === 'skill4' && hud.shieldBuffRemaining > 0)||(cd.id==='skill3'&&hud.furyBuffRemaining>0)||(cd.id==='skill5'&&hud.rogueCritBuffRemaining>0);
                 return (
                   <button
                     key={cd.id}

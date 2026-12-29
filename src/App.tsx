@@ -160,6 +160,9 @@ export default function App() {
         case 'Digit4':
           engineRef.current?.triggerSkill('skill4');
           break;
+        case 'Digit5':
+          engineRef.current?.triggerSkill('skill5');
+          break;
         case 'ShiftLeft':
         case 'ShiftRight':
           engineRef.current?.triggerJump();

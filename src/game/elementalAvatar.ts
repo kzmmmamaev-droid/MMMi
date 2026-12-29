@@ -26,10 +26,13 @@ export function mountElementalAvatar(actor:ArticulatedActor){
   const meshes:AnimatedMesh[]=[],materials=new Set<T.Material>();
   function animate(t:number,travel:number,swing:number){
     if(!wrapper)return;
-    const cast=Math.sin(Math.PI*M.clamp(swing,0,1));
+    const phase=M.clamp(swing,0,1);
+    const cast=Math.sin(Math.PI*phase);
+    const throwAngle=phase<.22?.65*M.smoothstep(phase,0,.22):phase<.46?M.lerp(.65,-1.55,M.smoothstep(phase,.22,.46)):-1.55*(1-M.smoothstep(phase,.46,1));
     wrapper.position.y=.09+.055*Math.sin(t*2.7);
     wrapper.rotation.x=.07*travel+.10*cast;
-    wrapper.rotation.z=.035*Math.sin(t*1.6);
+    wrapper.rotation.z=.055*Math.sin(t*1.6)-.09*cast;
+    wrapper.rotation.y=.07*Math.sin(t*1.3)+.19*cast;
     // The supplied mesh is unrigged. Soft vertex masks animate the arms and
     // asymmetric whirlwind, with the torso retaining its original silhouette.
     for(const entry of meshes){
@@ -40,12 +43,13 @@ export function mountElementalAvatar(actor:ArticulatedActor){
         let nx=entry.normals[j],ny=entry.normals[j+1],nz=entry.normals[j+2];
         const tail=entry.tail[i],arm=entry.arm[i];
         if(tail>.001){
-          const angle=tail*(.30*Math.sin(t*2.1+y*3)+.13*Math.sin(t*3.1+y*5));
+          const angle=tail*(.49*Math.sin(t*2.1+y*3)+.18*Math.sin(t*3.1+y*5));
           const c=Math.cos(angle),s=Math.sin(angle);
           [x,z]=[x*c+z*s,z*c-x*s];[nx,nz]=[nx*c+nz*s,nz*c-nx*s];
+          x+=tail*.075*Math.sin(t*3.2+y*6);z+=tail*.06*Math.cos(t*2.8+y*5);
         }
         if(arm>.001){
-          const a=-arm*(.11*Math.sin(t*1.8+(x>0?0:1.6))+.52*cast);
+          const a=arm*(-.14*Math.sin(t*1.8+(x>0?0:1.6))+(x>0?throwAngle:-.24*cast));
           const c=Math.cos(a),s=Math.sin(a),dy=y-.40,dz=z-.015;
           y=.40+dy*c-dz*s;z=.015+dy*s+dz*c;[ny,nz]=[ny*c-nz*s,ny*s+nz*c];
         }
