@@ -1972,10 +1972,16 @@ export class DungeonEngine {
     }
   }
 
+  private cameraBaseTilt():number {
+    return this.cameraMode==='third_person'
+      ? this.floor ? Math.atan2(9.4-1.15,10) : Math.atan2(8.3-1.15,12)
+      : Math.atan2(17.5-1.15,14.5);
+  }
+
   public rotateCamera(dx: number, dy = 0): void {
     if (this.isPaused || this.isDead) return;
     this.cameraAzimuth -= dx * .006;
-    this.cameraTilt = THREE.MathUtils.clamp(this.cameraTilt + dy * .0035, -.28, .32);
+    this.cameraTilt = THREE.MathUtils.clamp(this.cameraTilt + dy * .0035, .015-this.cameraBaseTilt(), .32);
   }
 
   public zoomCamera(multiplier: number): void {
@@ -5230,10 +5236,15 @@ export class DungeonEngine {
       this.scene.fog.density=this.cameraFogBase/Math.max(1,this.cameraZoomVisual);
     }
     const radius=Math.hypot(targetOffsetY-1.15,targetOffsetZ)*this.cameraZoom;
-    const tilt=THREE.MathUtils.clamp(Math.atan2(targetOffsetY-1.15,targetOffsetZ)+this.cameraTilt,.24,1.18);
+    // Allow a near-horizontal view at chest height in both camera modes.
+    const baseTilt=this.cameraBaseTilt();
+    this.cameraTilt=Math.max(.015-baseTilt,this.cameraTilt);
+    const tilt=THREE.MathUtils.clamp(baseTilt+this.cameraTilt,.015,1.18);
     const horizontal=radius*Math.cos(tilt), vertical=radius*Math.sin(tilt);
     _v1.set(this.playerX+sin*horizontal,playerY+1.15+vertical,this.playerZ+cos*horizontal);
-    const lead=(!this.floor ? 4.5 : this.cameraMode === 'third_person' ? 1.8 : 0)*this.cameraZoom;
+    // At low angles center the hero instead of looking far past them.
+    const lead=(!this.floor ? 4.5 : this.cameraMode === 'third_person' ? 1.8 : 0)*this.cameraZoom*THREE.MathUtils.smoothstep(tilt,.015,.40);
+    _v1.y=Math.max(_v1.y,this.getGroundY(_v1.x,_v1.z)+.45);
     _v2.set(this.playerX-sin*lead,playerY+1.15,this.playerZ-cos*lead);
 
     if (dt >= 0.9) {
@@ -5256,6 +5267,8 @@ export class DungeonEngine {
       if (this.shakeTimer <= 0) this.shakeIntensity = 0;
     }
 
+    // Orbit smoothing and camera shake must not move the lens underground.
+    _v3.y=Math.max(_v3.y,this.getGroundY(_v3.x,_v3.z)+.45);
     this.camera.position.copy(_v3);
     this.camera.lookAt(this.camLook);
   }
