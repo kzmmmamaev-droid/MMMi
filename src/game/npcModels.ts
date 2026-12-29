@@ -82,7 +82,7 @@ export function buildNpc(parent:T.Group,height:(x:number,z:number)=>number,x:num
       const action=mixer.clipAction(idle).play();
       action.time=(Math.abs(x*1.7+z*.8))%idle.duration;
       mixer.update(0);
-      motion=new NpcMotion(model,anchor,Math.abs(x*1.7+z*.8));
+      motion=new NpcMotion(model,anchor,Math.abs(x*1.7+z*.8),modelId);
       motion.update(0);
     }
     anchor.remove(placeholder);disposeObject3D(placeholder);

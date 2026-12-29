@@ -12,6 +12,7 @@ export function npcBones(model:T.Object3D){
 export class NpcMotion {
   private bones:Map<string,T.Bone>;
   private palmAxes=new Map<string,T.Vector3>();
+  private wristOffsets=new Map<string,T.Vector3>();
   private correctShoulders:()=>void;
   private clock:number;
   private stride=0;
@@ -19,15 +20,35 @@ export class NpcMotion {
   private sampled:{bone:T.Bone,position:T.Vector3,quaternion:T.Quaternion}[]=[];
   private axis=new T.Vector3();
   private rotation=new T.Quaternion();
-  constructor(private model:T.Group,private anchor:T.Group,seed:number){
+  constructor(private model:T.Group,private anchor:T.Group,seed:number,modelId?:number){
     this.correctShoulders=stabilizeNpcShoulders(model);
     this.bones=npcBones(model);this.clock=seed;
     for(const [side,sign] of [['L',1],['R',-1]] as const){
       const hand=this.bones.get('Hand'+side);if(!hand)continue;
-      const axis=fittedHandAxis(model,hand,new T.Vector3(0,1,0),.8);
+      // The blacksmith's T-pose mesh has an approximately 15 cm lateral
+      // displacement from each authored wrist. Rebase the pivot and inverse
+      // bind matrix together so wrist rotation cannot swing the whole palm
+      // around a point outside the skin. Other supplied villagers are intact.
+      if(modelId===2)this.rebaseSmithWrist(side,hand,sign);
+      const axis=fittedHandAxis(model,hand,new T.Vector3(0,1,0),modelId===2?1:.8);
       this.palmAxes.set(side,axis);
       curveHand(model,hand,axis,new T.Vector3(sign,0,0),sign,false,true);
     }
+  }
+  private rebaseSmithWrist(side:string,hand:T.Bone,sign:number){
+    const forearm=this.bones.get('Forearm'+side);if(!forearm)return;
+    const shift=new T.Vector3(sign*.145,-.035,0);
+    this.model.traverse(o=>{
+      if(!(o instanceof T.SkinnedMesh))return;
+      const j=o.skeleton.bones.indexOf(hand),f=o.skeleton.bones.indexOf(forearm);
+      if(j<0||f<0)return;
+      const inv=o.skeleton.boneInverses[j];
+      const bindLocal=o.skeleton.boneInverses[f].clone().multiply(inv.clone().invert());
+      // Convert the bind-space wrist displacement to the forearm's frame.
+      this.wristOffsets.set(side,shift.clone().applyQuaternion(new T.Quaternion().setFromRotationMatrix(bindLocal)));
+      o.skeleton.boneInverses=o.skeleton.boneInverses.slice();
+      o.skeleton.boneInverses[j]=new T.Matrix4().makeTranslation(-shift.x,-shift.y,-shift.z).multiply(inv);
+    });
   }
   // Three's mixer skips writes for unchanged channels. Restore the last
   // sampled transforms first, so procedural offsets cannot accumulate.
@@ -76,8 +97,12 @@ export class NpcMotion {
       // NPC rigs use +Y along the fingers and mirrored X for the thumb.
       // Remove the baked wrist twist and align the palm with the forearm.
       const hand=this.bones.get('Hand'+side),forearm=this.bones.get('Forearm'+side);
-      if(hand&&forearm)alignRelaxedHand(hand,forearm,this.anchor.getWorldQuaternion(new T.Quaternion()),
-        this.palmAxes.get(side)??Y,new T.Vector3(sign,0,0),sign);
+      if(hand&&forearm){
+        const offset=this.wristOffsets.get(side);
+        if(offset){hand.position.add(offset);hand.updateMatrixWorld(true);}
+        alignRelaxedHand(hand,forearm,this.anchor.getWorldQuaternion(new T.Quaternion()),
+          this.palmAxes.get(side)??Y,new T.Vector3(sign,0,0),sign);
+      }
     }
     this.correctShoulders();
     if(w<.002)return;
