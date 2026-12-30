@@ -245,7 +245,7 @@ export const PASSIVES={
   mage:{offense:['Сила рун','+1 к магическому урону'],defense:['Поток маны','+1 мана в секунду']}
 } as const;
 
-export type SkillKey = 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5';
+export type SkillKey = 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5' | 'skill6';
 
 export type SkillLevels = Record<SkillKey, number>;
 
@@ -282,6 +282,7 @@ export interface HeroClassConfig {
     skill3: { name: string; desc: string; mana: number; cooldown: number };
     skill4?: { name: string; desc: string; mana: number; cooldown: number };
     skill5?: { name: string; desc: string; mana: number; cooldown: number };
+    skill6?: { name: string; desc: string; mana: number; cooldown: number };
     jump: { name: string; desc: string; cooldown: number };
   };
 }
@@ -383,6 +384,7 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
       skill1: { name: 'Сгусток тёмной энергии', desc: 'Выпускает заряд тёмной энергии на расстояние. Дополнительно похищает 1% снятого здоровья; мудрость ускоряет перезарядку.', mana: 30, cooldown: 1 },
       skill2: { name: 'Призыв Скелетов', desc: 'Поднимает призрачного скелета-стража (число и мощь растут с уровнем).', mana: 34, cooldown: 5.5 },
       skill3: { name: 'Поток Душ', desc: 'Пронзающие заряды с дополнительным вампиризмом 1%.', mana: 35, cooldown: 6.0 },
+      skill6: { name: 'Чума', desc: 'Заражает ближайшего видимого врага на 15 сек. Наносит 30–40 урона/сек., игнорируя броню. Передаётся врагам в радиусе 4–6 м (по рангу); не складывается.', mana: 34, cooldown: 12 },
       skill5: { name: 'Похищение крови', desc: 'Красный заряд наносит урон врагу и возвращается, восстанавливая 100% фактически снятого здоровья.', mana: 30, cooldown: 2 },
       skill4: { name: 'Жатва Жизни', desc: 'Поражает врагов вокруг. Дополнительно похищает 6% снятого здоровья.', mana: 32, cooldown: 4.5 },
       jump: { name: 'Прыжок', desc: 'Прыжок на месте или в направлении движения. Краткая защита при отталкивании.', cooldown: 0 },
@@ -390,12 +392,12 @@ export const HERO_CLASSES: Record<HeroClassId, HeroClassConfig> = {
   },
 };
 
-export const SKILL_KEYS: readonly SkillKey[] = ['skill1','skill2','skill3','skill4','skill5'];
+export const SKILL_KEYS: readonly SkillKey[] = ['skill1','skill2','skill3','skill4','skill5','skill6'];
 const SKILL_UNLOCKS: Record<HeroClassId, Record<SkillKey,number>> = {
-  warrior: {skill1:1,skill2:1,skill3:1,skill4:1,skill5:1},
-  rogue: {skill1:1,skill2:1,skill3:1,skill4:1,skill5:1},
-  mage: {skill1:1,skill2:1,skill3:1,skill4:1,skill5:1},
-  necromancer: {skill1:1,skill2:1,skill3:1,skill4:1,skill5:1},
+  warrior: {skill1:1,skill2:1,skill3:1,skill4:1,skill5:1,skill6:1},
+  rogue: {skill1:1,skill2:1,skill3:1,skill4:1,skill5:1,skill6:1},
+  mage: {skill1:1,skill2:1,skill3:1,skill4:1,skill5:1,skill6:1},
+  necromancer: {skill1:1,skill2:1,skill3:1,skill4:1,skill5:1,skill6:1},
 };
 export function skillUnlockLevel(heroClass:HeroClassId, slot:SkillKey):number {
   return SKILL_UNLOCKS[heroClass][slot];
@@ -426,7 +428,7 @@ export interface FloatingDamageEvent {
   x: number; // screen % or px
   y: number;
   text: string;
-  kind: 'normal' | 'crit' | 'heal' | 'gold' | 'loot' | 'player_hit';
+  kind: 'normal' | 'crit' | 'heal' | 'gold' | 'loot' | 'player_hit' | 'plague';
 }
 
 export interface MinimapDot {

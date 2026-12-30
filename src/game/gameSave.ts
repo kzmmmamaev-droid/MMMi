@@ -7,12 +7,12 @@ export type SavedFloor={enemies:[number,number][];total:number;portalOpen:boolea
 export type GameSave={
   version:1;savedAt:number;heroClass:HeroClassId;
   level:number;xp:number;xpToNext:number;gold:number;potions:number;kills:number;
-  statPoints:number;skillPoints:number;attributes:HeroAttributes;skillLevels:SkillLevels;passives:Record<PassiveKey,number>;
+  statPoints:number;skillPoints:number;attributes:HeroAttributes;skillLevels:Omit<SkillLevels,'skill6'>&Partial<Pick<SkillLevels,'skill6'>>;passives:Record<PassiveKey,number>;
   inventory:LootItem[];equipped:EquippedGear;hp:number;mana:number;
   huntStart:number|null;bellStage:number;catacombsCleared:boolean;cellarWallRevealed:boolean;expedition:HudSnapshot['expedition'];
   routeTitle:string;floor:number;x:number;z:number;yaw:number;floorVisits:[string,SavedFloor][];
   forestDrops:SavedDrop[];allies:{kind:Companion|'skeleton';hp:number}[];
-  cooldowns:Record<keyof SkillLevels|'jump',number>;potionCooldown:number;
+  cooldowns:Record<Exclude<keyof SkillLevels,'skill6'>|'jump',number>&{skill6?:number};potionCooldown:number;
   cameraMode:CameraMode;cameraAzimuth:number;cameraTilt:number;cameraZoom:number;
   buffs:{shield:number;fury:number;furyPower:number;crit:number;stealth:number};
 };
@@ -35,6 +35,7 @@ export function validateSave(value:unknown):value is GameSave{
   const route=[...trails,cellarRoute].find(r=>r.title===s.routeTitle);
   if(!route||!Number.isInteger(s.floor)||s.floor<0||s.floor>route.plans.length||Math.abs(s.x)>forestRadius||Math.abs(s.z)>forestRadius||s.hp<=0||s.level<1||s.xpToNext<=0||s.bellStage<0||s.bellStage>4)return false;
   if(!numberFields(s.attributes,['strength','agility','vitality','wisdom'])||!numberFields(s.skillLevels,['skill1','skill2','skill3','skill4','skill5'])||!numberFields(s.passives,['offense','defense'])||!numberFields(s.cooldowns,['skill1','skill2','skill3','skill4','skill5','jump']))return false;
+  if((s.skillLevels.skill6!==undefined&&(!Number.isInteger(s.skillLevels.skill6)||s.skillLevels.skill6<0||s.skillLevels.skill6>5))||(s.cooldowns.skill6!==undefined&&(!finite(s.cooldowns.skill6)||s.cooldowns.skill6<0)))return false;
   if(!numberFields(s.buffs,['shield','fury','furyPower','crit','stealth']))return false;
   if(!Array.isArray(s.inventory)||!s.inventory.every(validItem)||!object(s.equipped)||!Object.values(s.equipped).every(i=>i===null||validItem(i)))return false;
   if(!Array.isArray(s.floorVisits)||!s.floorVisits.every((e:any)=>Array.isArray(e)&&typeof e[0]==='string'&&object(e[1])&&['enemies','chests','altars','barrels','drops'].every(k=>Array.isArray(e[1][k]))))return false;

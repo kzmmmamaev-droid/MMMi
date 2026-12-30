@@ -19,6 +19,7 @@ import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
 import {advanceJump,jumpPose} from './heroJump';
 import {joystickSteering} from './joystickSteering';
+import {advancePlague,startPlague,PLAGUE_COLOR,PLAGUE_RANGE,type PlagueState} from './plague';
 import {camp,forestRadius,tribalVillageAt,trails,cellar,cellarExit,cellarRoute,residents,hunt,expeditionReward,offers,type Offer,type Resident} from './camp';
 import {createForest,makeStairs} from './forest';
 import {forestDanger,forestFrontier,forestEncounters,forestSheltered,forestSpawnAllowed} from './forestEncounters';
@@ -263,6 +264,7 @@ interface AltarEntity {
 }
 
 interface EnemyEntity {
+  plague?:PlagueState;
   floorSpawnIndex?:number;
   patrol:{x:number,z:number,walk:boolean,timer:number,heading:number};
   id: number;
@@ -493,7 +495,7 @@ export class DungeonEngine {
   private potionCooldown = 0;
   private statPoints = 0;
   private skillPoints = 0;
-  private skillLevels: SkillLevels = { skill1: 0, skill2: 0, skill3: 0, skill4: 0, skill5: 0 };
+  private skillLevels: SkillLevels = { skill1: 0, skill2: 0, skill3: 0, skill4: 0, skill5: 0, skill6: 0 };
   private kills = 0;
   private attributes: HeroAttributes = {
     strength: 10,
@@ -524,6 +526,7 @@ export class DungeonEngine {
     skill3: 0,
     skill4: 0,
     skill5: 0,
+    skill6: 0,
     jump: 0,
   };
   private passives:Record<PassiveKey,number>={offense:0,defense:0};
@@ -2428,11 +2431,11 @@ export class DungeonEngine {
     return true;
   }
 
-  private faceNearestTarget(maxDist = 11): EnemyEntity | null {
+  private faceNearestTarget(maxDist = 11,accept:(e:EnemyEntity)=>boolean=()=>true): EnemyEntity | null {
     let best: EnemyEntity | null = null;
     let bestDist = maxDist;
     for (const e of this.enemies) {
-      if (e.dead) continue;
+      if (e.dead||!accept(e)) continue;
       const d = Math.hypot(e.x - this.playerX, e.z - this.playerZ);
       if (d < bestDist && this.hasLineOfSight(this.playerX, this.playerZ, e.x, e.z)) {
         bestDist = d;
@@ -2677,6 +2680,9 @@ export class DungeonEngine {
       return;
     }
 
+    const plagueTarget=slot==='skill6'?this.faceNearestTarget(PLAGUE_RANGE,e=>!e.plague):null;
+    if(slot==='skill6'&&!plagueTarget){this.showBanner('Нет незаражённого врага в радиусе Чумы',1.5);return;}
+
     // A deliberate skill can interrupt a windup; all skills, including summons
     // and stealth, lock locomotion for their cast/strike animation.
     this.strikePending=false;
@@ -2693,6 +2699,12 @@ export class DungeonEngine {
     const warriorLevelDmgMult = this.heroClass === 'warrior' ? damageRankMultiplier(this.level,.04) : 1;
     const py = this.getGroundY(this.playerX, this.playerZ);
 
+    if(slot==='skill6'&&plagueTarget){
+      soundEngine.playSpell('nova');
+      if(startPlague(plagueTarget,skillRank))this.showPlagueInfection(plagueTarget);
+      this.spawnParticles(this.playerX,py+1.15,this.playerZ,PLAGUE_COLOR,10,3);
+      this.pushHudSnapshot();return;
+    }
     if(slot==='skill5'){
       if(this.heroClass==='rogue'){
         this.rogueCritTimer=ROGUE_CRIT_SECONDS;
@@ -3173,6 +3185,7 @@ export class DungeonEngine {
         this.cooldowns.skill3 = 0;
         this.cooldowns.skill4 = 0;
         this.cooldowns.skill5 = 0;
+        this.cooldowns.skill6 = 0;
       }
       soundEngine.playLevelUp();
       const fxCol = nearAltar.style === 'blood' ? 0xdc2626 : nearAltar.style === 'arcane' ? 0x38bdf8 : 0x2dd4bf;
@@ -3314,13 +3327,13 @@ export class DungeonEngine {
 
   private restoreGame(s:GameSave):void {
     this.level=s.level;this.xp=s.xp;this.xpToNext=s.xpToNext;this.gold=s.gold;this.potions=s.potions;this.kills=s.kills;
-    this.statPoints=s.statPoints;this.skillPoints=s.skillPoints;this.attributes=s.attributes;this.skillLevels=s.skillLevels;this.passives=s.passives;
+    this.statPoints=s.statPoints;this.skillPoints=s.skillPoints;this.attributes=s.attributes;this.skillLevels={...initialSkillLevels(s.heroClass),...s.skillLevels};this.passives=s.passives;
     this.inventory=s.inventory;this.equipped=s.equipped;this.huntStart=s.huntStart;this.bellStage=s.bellStage;
     this.catacombsCleared=s.catacombsCleared;this.cellarWallRevealed=s.cellarWallRevealed;this.expedition=s.expedition;
     this.route=[...trails,cellarRoute].find(r=>r.title===s.routeTitle)??trails[0];
     this.floorVisits=new Map(s.floorVisits.map(([key,v])=>[key,{...v,enemies:new Map(v.enemies),chests:new Map(v.chests),altars:new Set(v.altars),barrels:new Set(v.barrels)}]));
     this.hp=Math.min(this.getMaxHp(),Math.max(1,s.hp));this.mana=Math.min(this.getMaxMana(),Math.max(0,s.mana));
-    this.cooldowns=s.cooldowns;this.potionCooldown=s.potionCooldown;
+    this.cooldowns={skill6:0,...s.cooldowns};this.potionCooldown=s.potionCooldown;
     this.cameraMode=s.cameraMode;this.cameraAzimuth=s.cameraAzimuth;this.cameraTilt=s.cameraTilt;this.cameraZoom=THREE.MathUtils.clamp(s.cameraZoom,.45,3);
     this.loadFloor(s.floor);
     [this.playerX,this.playerZ]=this.findSafeSpawnPosition(s.x,s.z);this.playerYaw=s.yaw;
@@ -3386,7 +3399,7 @@ export class DungeonEngine {
     this.inventory = [];
     this.hp = this.getMaxHp();
     this.mana = this.getMaxMana();
-    this.cooldowns = { skill1: 0, skill2: 0, skill3: 0, skill4: 0, skill5: 0, jump: 0 };
+    this.cooldowns = { skill1: 0, skill2: 0, skill3: 0, skill4: 0, skill5: 0, skill6: 0, jump: 0 };
     this.warriorShieldTimer = 0;
     this.warriorFuryTimer=0;this.warriorFuryPower=1;this.rogueCritTimer=0;
     if (this.warriorShieldGroup) {
@@ -3454,13 +3467,14 @@ export class DungeonEngine {
     extraDrainPct = 0,
     allowLifeDrain = true,
     slowDuration = 0,
-    fullStun=false
+    fullStun=false,
+    plagueTick=false
   ): number {
     if(e.dead||e.hp<=0)return 0;
-    const isCrit = Math.random() * 100 < this.getCritChance();
+    const isCrit = !plagueTick && Math.random() * 100 < this.getCritChance();
     const critMult = isCrit ? this.getCritDamageMult() : 1.0;
     const variance = 0.9 + Math.random() * 0.2;
-    const dmg = armoredDamage(rawDmg * variance * critMult,e.armor??0);
+    const dmg = plagueTick ? rawDmg : armoredDamage(rawDmg * variance * critMult,e.armor??0);
 
     const removedHp=Math.min(e.hp,dmg);
     e.hp -= dmg;
@@ -3509,7 +3523,7 @@ export class DungeonEngine {
     }
 
     const ey = this.getGroundY(e.x, e.z);
-    if (allowLifeDrain) {
+    if (allowLifeDrain && !plagueTick) {
       const healed=this.drainLife(removedHp,extraDrainPct);
       if(healed>=2){
         this.emitFloatingText(this.playerX,this.getGroundY(this.playerX,this.playerZ)+2.1,
@@ -3518,14 +3532,14 @@ export class DungeonEngine {
       }
     }
 
-    soundEngine.playHit(isCrit);
-    this.spawnParticles(e.x, ey + 1.1, e.z, isCrit ? 0xfbbf24 : 0xdc2626, isCrit ? 12 : 7, 5);
+    if(!plagueTick)soundEngine.playHit(isCrit);
+    this.spawnParticles(e.x, ey + 1.1, e.z, plagueTick ? PLAGUE_COLOR : isCrit ? 0xfbbf24 : 0xdc2626, plagueTick?6:isCrit?12:7, plagueTick?2:5);
     this.emitFloatingText(
       e.x,
       ey + (e.isBoss ? 3.2 : 1.9),
       e.z,
       isCrit ? `${dmg}!` : `${dmg}`,
-      isCrit ? 'crit' : 'normal'
+      plagueTick?'plague':isCrit ? 'crit' : 'normal'
     );
     if (isCrit) this.triggerShake(0.09, 0.14);
 
@@ -3538,6 +3552,7 @@ export class DungeonEngine {
   private killEnemy(e: EnemyEntity): void {
     if(e.dead)return;
     e.dead = true;
+    e.plague=undefined;
     e.deathTimer = CORPSE_LIFETIME;
     const ground=this.getGroundY(e.x,e.z),species=importedMonsterSpecies(e.kind,e.bossArchetype);
     e.actor.root.position.set(e.x,ground,e.z);
@@ -4067,6 +4082,7 @@ export class DungeonEngine {
     this.cooldowns.skill3 = Math.max(0, this.cooldowns.skill3 - dt);
     this.cooldowns.skill4 = Math.max(0, this.cooldowns.skill4 - dt);
     this.cooldowns.skill5 = Math.max(0, this.cooldowns.skill5 - dt);
+    this.cooldowns.skill6 = Math.max(0, this.cooldowns.skill6 - dt);
     this.cooldowns.jump = Math.max(0, this.cooldowns.jump - dt);
     if(this.stealth)this.setStealth(Math.max(0,this.stealth-dt));
     this.warriorShieldTimer = Math.max(0, this.warriorShieldTimer - dt);
@@ -4094,6 +4110,7 @@ export class DungeonEngine {
     this.updateAllies(dt, elapsed);
     this.spawnNearbyForestEnemies();
     this.updateForestRespawns(dt);
+    if(this.heroClass==='necromancer')this.updatePlague(dt);
     this.updateEnemies(dt, elapsed);
     if(this.isDead){this.respawnAtCamp(elapsed);return;}
     this.updateProjectiles(dt);
@@ -4650,6 +4667,17 @@ export class DungeonEngine {
     return true;
   }
 
+  private showPlagueInfection(e:EnemyEntity){
+    const y=this.getGroundY(e.x,e.z);
+    this.spawnRingWave(e.x,y+.15,e.z,1.3,PLAGUE_COLOR);
+    this.spawnParticles(e.x,y+1,e.z,PLAGUE_COLOR,12,2.4);
+  }
+
+  private updatePlague(dt:number){
+    advancePlague(this.enemies,dt,(a,b)=>this.hasLineOfSight(a.x,a.z,b.x,b.z),
+      e=>this.showPlagueInfection(e), (e,damage)=>this.applyDamageToEnemy(e,damage,0,0,0,false,0,false,true));
+  }
+
   private updateEnemies(dt: number, elapsed: number): void {
     for (let i = this.enemies.length - 1; i >= 0 && !this.isDead; i--) {
       const e = this.enemies[i];
@@ -4674,7 +4702,7 @@ export class DungeonEngine {
         continue;
       }
 
-      if(!this.floor&&!e.isBoss&&!e.isMiniBoss&&Math.hypot(e.x-this.playerX,e.z-this.playerZ)>95&&Math.hypot(e.patrol.x-this.playerX,e.patrol.z-this.playerZ)>60){
+      if(!e.plague&&!this.floor&&!e.isBoss&&!e.isMiniBoss&&Math.hypot(e.x-this.playerX,e.z-this.playerZ)>95&&Math.hypot(e.patrol.x-this.playerX,e.patrol.z-this.playerZ)>60){
         this.pendingForestSpawns.push({x:e.patrol.x,z:e.patrol.z,kind:e.kind,elite:e.isElite,forestHealth:e.hp/e.maxHp});
         if(e.telegraphRing){this.levelGroup.remove(e.telegraphRing);e.telegraphRing.geometry.dispose();(e.telegraphRing.material as THREE.Material).dispose();}
         e.visual?.dispose();this.levelGroup.remove(e.actor.root);

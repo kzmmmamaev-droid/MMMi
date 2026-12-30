@@ -19,8 +19,8 @@ for(const kind of classes){
     assert.equal(canLearnSkill(kind,slot,1,ranks[slot],0),false);
   }
 }
-assert.deepEqual(initialSkillLevels('mage'),{skill1:1,skill2:1,skill3:1,skill4:1,skill5:1});
-assert.deepEqual(initialSkillLevels('necromancer'),{skill1:1,skill2:1,skill3:1,skill4:1,skill5:1});
+assert.deepEqual(initialSkillLevels('mage'),{skill1:1,skill2:1,skill3:1,skill4:1,skill5:1,skill6:0});
+assert.deepEqual(initialSkillLevels('necromancer'),{skill1:1,skill2:1,skill3:1,skill4:1,skill5:1,skill6:1});
 assert.deepEqual([1,2,3,4,5,6,7,8,9].filter(earnsSkillPoint),[2,3,4,6,9]);
 
 // Exercise the real combat methods without allocating a browser/WebGL scene.

@@ -3,7 +3,7 @@ import React, { useEffect,useRef,useState } from 'react';
 import {clampMapZoom,MINIMAP_MAX_ZOOM,minimapView,minimapWheelFactor,minimapDragFactor} from '../game/minimapZoom';
 import {houseSites,houseAccessRoads} from '../game/houses';
 import {
-  Backpack, EyeOff, PawPrint, Gem, Lock,
+  Backpack, EyeOff, PawPrint, Gem, Lock, Biohazard,
   Camera,
   Coins,
   MessageCircle,
@@ -23,7 +23,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { RARITY_META } from '../game/loot';
-import { FloatingDamageEvent, HERO_CLASSES, HeroClassId, HudSnapshot } from '../game/types';
+import { FloatingDamageEvent, HERO_CLASSES, HeroClassId, HudSnapshot, SkillKey } from '../game/types';
 
 interface GameHUDProps {
   heroClass: HeroClassId;
@@ -32,7 +32,7 @@ interface GameHUDProps {
   muted: boolean;
   onMove: (x: number, y: number) => void;
   onAttackHoldChange: (held: boolean) => void;
-  onSkill: (slot: 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5') => void;
+  onSkill: (slot: SkillKey) => void;
   onJump: () => void;
   onPotion: () => void;
   onPickup: () => void;
@@ -97,12 +97,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
   const jumpCd = hud.cooldowns.find((c) => c.id === 'jump');
   const activeSkillList = hud.cooldowns.filter(
-    (c): c is typeof c & { id: 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5' } => c.id !== 'jump'
+    (c): c is typeof c & { id: SkillKey } => c.id !== 'jump'
   );
-  const skillIcons: Record<'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5', typeof Flame> = {
+  const skillIcons: Record<SkillKey, typeof Flame> = {
     skill1: heroClass === 'mage' ? Zap : heroClass === 'warrior' ? Hammer : heroClass==='necromancer'?Sparkles:Flame,
     skill2: heroClass==='rogue'?EyeOff:Zap,
     skill3: heroClass==='mage'?Gem:Sparkles,
+    skill6: Biohazard,
     skill5: heroClass==='rogue'?Sword:heroClass==='mage'?Sparkles:Flame,
     skill4: heroClass==='rogue'?PawPrint:heroClass==='mage'?Snowflake:heroClass==='necromancer'?Flame:Shield,
   };
@@ -133,7 +134,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             key={d.id}
             style={{ left: `${d.x}%`, top: `${d.y}%` }}
             className={`absolute animate-float-damage font-mono-num font-bold whitespace-nowrap drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] ${
-              d.kind === 'crit'
+              d.kind === 'plague' ? 'text-lime-400 text-base sm:text-lg' : d.kind === 'crit'
                 ? 'text-amber-300 text-xl sm:text-2xl'
                 : d.kind === 'player_hit'
                 ? 'text-red-500 text-base sm:text-lg'
@@ -619,7 +620,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     }`}
                     style={{ backgroundColor: 'rgba(20, 15, 25, 0.92)' }}
                   >
-                    {locked ? <Lock className="w-4 h-4" /> : <Icon className="w-5 h-5" />}
+                    {locked ? <Lock className="w-4 h-4" /> : <Icon className={cd.id==='skill6'?'w-5 h-5 text-lime-400':'w-5 h-5'} />}
                     <span className={`text-[9px] font-mono-num mt-0.5 ${locked?'text-stone-400':'text-sky-300'}`}>
                       {locked?lockLabel:cd.manaCost}
                     </span>
