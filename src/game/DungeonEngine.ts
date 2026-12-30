@@ -1,3 +1,4 @@
+import type {GameSave,SavedFloor} from './gameSave';
 import {mountElementalAvatar} from './elementalAvatar';
 import {WARRIOR_FURY_SECONDS,ROGUE_STUN_SECONDS,ROGUE_CRIT_SECONDS,ROGUE_CRIT_BONUS,ROGUE_CRIT_MULTIPLIER,heroLevelDamage,monsterArmor,armoredDamage,warriorFuryMultiplier,segmentCircleHit} from './classSkillEffects';
 import { MagicVfx } from './magicVfx';
@@ -627,7 +628,8 @@ export class DungeonEngine {
     container: HTMLElement,
     heroClass: HeroClassId,
     callbacks: EngineCallbacks,
-    initialCustomMap?: CustomMapConfig | null
+    initialCustomMap?: CustomMapConfig | null,
+    initialSave?: GameSave
   ) {
     this.container = container;
     this.heroClass = heroClass;
@@ -640,8 +642,8 @@ export class DungeonEngine {
 
     this.initThree();
     this.buildHero();
-    this.loadFloor(initialCustomMap?.url ? 1 : 0);
-    this.spawnStartingSkeleton();
+    if(initialSave&&initialSave.heroClass===heroClass)this.restoreGame(initialSave);
+    else{this.loadFloor(initialCustomMap?.url ? 1 : 0);this.spawnStartingSkeleton();}
 
     if (initialCustomMap && (initialCustomMap.url || initialCustomMap.envMapUrl)) {
       this.setEnvironmentSettings(
@@ -3282,6 +3284,62 @@ export class DungeonEngine {
     if(slot==='skill2')this.refreshSkeletonStats();
     soundEngine.playLevelUp();
     this.pushHudSnapshot();
+  }
+
+  public createGameSave():GameSave {
+    if(this.isDead||this.hp<=0||this.loadedCustomMap)throw Error('Сохранение сейчас недоступно');
+    this.saveFloorVisit();
+    const floorVisits:[string,SavedFloor][]=[...this.floorVisits].map(([key,v])=>[key,{...v,enemies:[...v.enemies],chests:[...v.chests],altars:[...v.altars],barrels:[...v.barrels]}]);
+    return structuredClone({
+      version:1,savedAt:Date.now(),heroClass:this.heroClass,level:this.level,xp:this.xp,xpToNext:this.xpToNext,gold:this.gold,potions:this.potions,kills:this.kills,
+      statPoints:this.statPoints,skillPoints:this.skillPoints,attributes:this.attributes,skillLevels:this.skillLevels,passives:this.passives,
+      inventory:this.inventory,equipped:this.equipped,hp:this.hp,mana:this.mana,huntStart:this.huntStart,bellStage:this.bellStage,
+      catacombsCleared:this.catacombsCleared,cellarWallRevealed:this.cellarWallRevealed,expedition:this.expedition,
+      routeTitle:this.route.title,floor:this.floor,x:this.playerX,z:this.playerZ,yaw:this.playerYaw,floorVisits,
+      forestDrops:this.floor?[]:this.drops.map(({group,beam,...d})=>d),
+      allies:this.allies.filter(a=>!a.dead).map(a=>({kind:a.kind??'skeleton',hp:a.hp})),
+      cooldowns:this.cooldowns,potionCooldown:this.potionCooldown,
+      cameraMode:this.cameraMode,cameraAzimuth:this.cameraAzimuth,cameraTilt:this.cameraTilt,cameraZoom:this.cameraZoom,
+      buffs:{shield:this.warriorShieldTimer,fury:this.warriorFuryTimer,furyPower:this.warriorFuryPower,crit:this.rogueCritTimer,stealth:this.stealth},
+    } satisfies GameSave);
+  }
+
+  private restoreGame(s:GameSave):void {
+    this.level=s.level;this.xp=s.xp;this.xpToNext=s.xpToNext;this.gold=s.gold;this.potions=s.potions;this.kills=s.kills;
+    this.statPoints=s.statPoints;this.skillPoints=s.skillPoints;this.attributes=s.attributes;this.skillLevels=s.skillLevels;this.passives=s.passives;
+    this.inventory=s.inventory;this.equipped=s.equipped;this.huntStart=s.huntStart;this.bellStage=s.bellStage;
+    this.catacombsCleared=s.catacombsCleared;this.cellarWallRevealed=s.cellarWallRevealed;this.expedition=s.expedition;
+    this.route=[...trails,cellarRoute].find(r=>r.title===s.routeTitle)??trails[0];
+    this.floorVisits=new Map(s.floorVisits.map(([key,v])=>[key,{...v,enemies:new Map(v.enemies),chests:new Map(v.chests),altars:new Set(v.altars),barrels:new Set(v.barrels)}]));
+    this.hp=Math.min(this.getMaxHp(),Math.max(1,s.hp));this.mana=Math.min(this.getMaxMana(),Math.max(0,s.mana));
+    this.cooldowns=s.cooldowns;this.potionCooldown=s.potionCooldown;
+    this.cameraMode=s.cameraMode;this.cameraAzimuth=s.cameraAzimuth;this.cameraTilt=s.cameraTilt;this.cameraZoom=THREE.MathUtils.clamp(s.cameraZoom,.45,3);
+    this.loadFloor(s.floor);
+    [this.playerX,this.playerZ]=this.findSafeSpawnPosition(s.x,s.z);this.playerYaw=s.yaw;
+    if(!this.floor){
+      this.spawnNearbyForestEnemies(12);
+      for(const d of s.forestDrops){
+        if(d.kind==='gold')this.spawnGoldDrop(d.x,d.z,d.amount);
+        else if(d.kind==='orb')this.spawnOrbDrop(d.x,d.z);
+        else if(d.item)this.spawnItemDrop(d.x,d.z,d.item);
+        else continue;
+        this.drops[this.drops.length-1].age=d.age;
+      }
+    }
+    const rank=(kind:Companion)=>kind==='bear'?this.skillLevels.skill4:kind==='wolf'?this.skillLevels.skill4:this.skillLevels.skill3;
+    for(const a of s.allies){
+      if(a.kind==='skeleton'&&this.heroClass==='necromancer')this.spawnAlliedSkeleton(this.playerX,this.playerZ,this.playerYaw);
+      else if(a.kind!=='skeleton')this.summon(a.kind,Math.max(1,rank(a.kind)));
+      else continue;
+      const ally=a.kind==='skeleton'?this.allies.at(-1):this.allies.find(b=>b.kind===a.kind&&!b.dead);
+      if(ally)ally.hp=Math.min(ally.maxHp,a.hp);
+    }
+    this.warriorShieldTimer=s.buffs.shield;this.warriorFuryTimer=s.buffs.fury;this.warriorFuryPower=s.buffs.furyPower;this.rogueCritTimer=s.buffs.crit;
+    if(s.buffs.stealth>0)this.setStealth(s.buffs.stealth);
+    this.invulnTimer=2;
+    this.updateHeroMovement(1,performance.now()*.001);this.updateCamera(1);
+    this.forest?.update(performance.now()*.001,this.playerX,this.playerZ,this.camera.position,.05);
+    this.showBanner('Игра загружена',3);
   }
 
   public restartGame(): void {

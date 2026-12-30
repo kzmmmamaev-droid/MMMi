@@ -2,10 +2,10 @@ import {storyNotes,storySites,bellReward,villageName,storyTitle} from './game/ca
 import {CampDialog} from './components/CampDialog';
 import type {Resident} from './game/camp';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DeathOverlay } from './components/DeathOverlay';
+import {GameMenu} from './components/GameMenu';
+import {readGameSave,writeGameSave,readSettings,writeSettings,type GameSave} from './game/gameSave';
 import { GameHUD } from './components/GameHUD';
 import { InventoryModal } from './components/InventoryModal';
-import { TitleScreen } from './components/TitleScreen';
 import { DungeonEngine } from './game/DungeonEngine';
 import { soundEngine } from './game/sound';
 import {combinedMovement,mouseTransition} from './game/mouseMovement';
@@ -15,6 +15,7 @@ import {
   HeroClassId,
   HudSnapshot,
   SkillKey,
+  CameraMode,
 } from './game/types';
 
 export default function App() {
@@ -25,7 +26,11 @@ export default function App() {
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const [npc,setNpc]=useState<Resident>();
   const [manualPause, setManualPause] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [settings,setSettings]=useState(readSettings);
+  const muted=settings.muted;
+  const [saved,setSaved]=useState(readGameSave);
+  const [session,setSession]=useState(0);
+  const pendingSave=useRef<GameSave|undefined>(undefined);
 
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<DungeonEngine | null>(null);
@@ -83,9 +88,11 @@ export default function App() {
             setFloatingDamages((prev) => prev.filter((item) => item.id !== evt.id));
           }, 860);
         },
-      }
+      },null,pendingSave.current
     );
+    pendingSave.current=undefined;
     engineRef.current = engine;
+    engine.setCameraMode(settings.cameraMode);
     const mount=canvasMountRef.current;
     const onWheel=(e:WheelEvent)=>{
       e.preventDefault();
@@ -102,7 +109,7 @@ export default function App() {
       setHud(null);
       setFloatingDamages([]);
     };
-  }, [selectedClass,resetGameplayInput]);
+  }, [selectedClass,session,resetGameplayInput]);
 
   const talk=useCallback((resident:Resident|undefined)=>{
     if(!resident)return;
@@ -141,7 +148,8 @@ export default function App() {
         if(e.code==='Escape')setNpc(undefined);
         return;
       }
-      if((inventoryOpen||manualPause||dead)&&!['Escape','KeyI','Tab'].includes(e.code))return;
+      if(manualPause){if(e.code==='Escape'&&!e.repeat)setManualPause(false);return;}
+      if((inventoryOpen||dead)&&!['Escape','KeyI','Tab'].includes(e.code))return;
       if (e.repeat) {
         return;
       }
@@ -232,13 +240,26 @@ export default function App() {
     [syncCombinedMovement]
   );
 
-  const handleToggleMute = useCallback(() => {
-    setMuted((prev) => {
-      const next = !prev;
-      soundEngine.setMuted(next);
-      return next;
-    });
-  }, []);
+  useEffect(()=>{soundEngine.setMuted(settings.muted);writeSettings(settings);},[settings]);
+  const handleToggleMute=useCallback(()=>setSettings(s=>({...s,muted:!s.muted})),[]);
+  const changeCamera=(cameraMode:CameraMode)=>{setSettings(s=>({...s,cameraMode}));engineRef.current?.setCameraMode(cameraMode);};
+  function begin(hero:HeroClassId,save?:GameSave){
+    resetGameplayInput();pendingSave.current=save?structuredClone(save):undefined;
+    setManualPause(false);setInventoryOpen(false);setNpc(undefined);
+    setSession(n=>n+1);setSelectedClass(hero);
+  }
+  function loadSaved(){
+    const save=readGameSave();if(!save)throw Error('Сохранение не найдено или повреждено.');
+    begin(save.heroClass,save);
+  }
+  function saveProgress(){
+    const engine=engineRef.current;if(!engine)throw Error('Сначала начните игру.');
+    const save=engine.createGameSave();
+    try{writeGameSave(save);}catch{throw Error('Не удалось записать сохранение в браузер.');}
+    setSaved(save);
+  }
+  function exitToTitle(){resetGameplayInput();setManualPause(false);setInventoryOpen(false);setNpc(undefined);setSelectedClass(null);}
+  const menuProps={save:saved,settings,onNew:begin,onLoad:loadSaved,onMute:handleToggleMute,onCamera:changeCamera};
 
   const finishCameraPointer=(id:number,allowTap=false,x=0,y=0)=>{
     const touches=cameraTouches.current,drag=cameraDrag.current;
@@ -258,7 +279,7 @@ export default function App() {
   };
 
   if (!selectedClass) {
-    return <TitleScreen onStart={setSelectedClass} />;
+    return <GameMenu {...menuProps}/>;
   }
 
   return (
@@ -354,7 +375,7 @@ export default function App() {
           onDescend={() => engineRef.current?.descendNextFloor()}
           onToggleInventory={() => setInventoryOpen((v) => !v)}
           onToggleCamera={() =>
-            engineRef.current?.setCameraMode(
+            changeCamera(
               hud.cameraMode === 'third_person' ? 'isometric' : 'third_person'
             )
           }
@@ -379,21 +400,7 @@ export default function App() {
       )}
 
       {hud && manualPause && !inventoryOpen && (
-        <DeathOverlay
-          hud={hud}
-          isPauseOnly={true}
-          onResume={() => setManualPause(false)}
-          onRestart={() => {
-            setManualPause(false);
-            setInventoryOpen(false);
-            engineRef.current?.restartGame();
-          }}
-          onChangeClass={() => {
-            setManualPause(false);
-            setInventoryOpen(false);
-            setSelectedClass(null);
-          }}
-        />
+        <GameMenu {...menuProps} paused onSave={saveProgress} onResume={()=>setManualPause(false)} onExit={exitToTitle}/>
       )}
     </div>
   );
