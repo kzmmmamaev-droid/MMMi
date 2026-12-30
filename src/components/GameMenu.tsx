@@ -10,7 +10,16 @@ type Props={
  onResume?:()=>void;onExit?:()=>void;onMute:()=>void;onCamera:(mode:CameraMode)=>void;
 };
 const classes=[{id:'warrior',icon:Sword},{id:'rogue',icon:Zap},{id:'mage',icon:Flame},{id:'necromancer',icon:Skull}] as const;
-const textures={"--menu-bg":"url('./assets/menu-v1/background.webp')","--menu-button":"url('./assets/menu-v1/button.webp')",'--menu-wood':'url("./assets/wild-materials-v1/timber-grey.webp")','--menu-stone':'url("./assets/wild-materials-v1/stone-granite.webp")'} as CSSProperties;
+// Resolve from the game document, not the bundled stylesheet. Relative
+// custom-property URLs are resolved by CSS against the stylesheet location,
+// which otherwise produces assets/assets/ (or runtime/assets/).
+const menuTexture=(file:string)=>`url("${new URL('./assets/'+file,document.baseURI).href}")`;
+const textures=()=>({
+ '--menu-bg':menuTexture('menu-v1/background.webp'),
+ '--menu-button':menuTexture('menu-v1/button.webp'),
+ '--menu-wood':menuTexture('wild-materials-v1/timber-grey.webp'),
+ '--menu-stone':menuTexture('wild-materials-v1/stone-granite.webp'),
+} as CSSProperties);
 function MenuButton({children,icon,primary=false,disabled=false,onClick}:{children:ReactNode;icon?:ReactNode;primary?:boolean;disabled?:boolean;onClick:()=>void}){
  return <button type="button" className={'rpg-menu-button'+(primary?' rpg-menu-primary':'')} disabled={disabled} onClick={onClick}>
    <span className="rpg-menu-icon">{icon}</span><span>{children}</span><span aria-hidden="true" className="rpg-menu-end"/>
@@ -41,7 +50,7 @@ export function GameMenu({paused=false,saves,settings,onNew,onLoad,onSave,onResu
    try{if(hero)onNew(hero);else if(slot!==null)onLoad(slot);}catch(e){setNotice(e instanceof Error?e.message:'Не удалось запустить игру');}
  }
  const title=page==='save'?'Сохранить игру':page==='load'?'Загрузить игру':page==='class'?'Выбор героя':page==='settings'?'Настройки':page==='play'?'Играть':page==='confirm-exit'?'Выход':page==='closed'?'Игра завершена':paused?'Пауза':'Тёмный Предел';
- return <div className={'rpg-menu '+(paused?'rpg-menu-paused':'rpg-menu-title')} style={textures}>
+ return <div className={'rpg-menu '+(paused?'rpg-menu-paused':'rpg-menu-title')} style={textures()}>
    <div className={"rpg-menu-frame"+(page==='save'||page==='load'?' rpg-menu-slots-frame':'')} role={paused?'dialog':undefined} aria-modal={paused||undefined} aria-label={title}>
      <i className="rpg-corner tl"/><i className="rpg-corner tr"/><i className="rpg-corner bl"/><i className="rpg-corner br"/>
      <header className="rpg-menu-header">
