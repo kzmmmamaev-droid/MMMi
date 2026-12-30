@@ -77,7 +77,7 @@ export function GameMenu({paused=false,saves,settings,onNew,onLoad,onSave,onResu
            <MenuButton disabled={!onSave} onClick={()=>navigate('save')}>Сохранить</MenuButton>
            <MenuButton onClick={()=>navigate('load')}>Загрузить</MenuButton>
          </>}
-         <MenuButton primary={!paused} onClick={()=>navigate('play')}>Играть</MenuButton>
+         {!paused&&<MenuButton primary onClick={()=>navigate('play')}>Играть</MenuButton>}
          <MenuButton onClick={()=>navigate('settings')}>Настройки</MenuButton>
          <MenuButton onClick={()=>navigate('confirm-exit')}>Выход</MenuButton>
        </>}
