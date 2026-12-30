@@ -5543,7 +5543,7 @@ export class DungeonEngine {
           manaCost: 0,
           cooldown: cls.skills.jump.cooldown,
           remaining: this.cooldowns.jump,
-          keyHint: 'Shift',
+          keyHint: 'Space',
           level: 1,
           maxLevel: 1,
           unlockLevel: 1,

@@ -1,5 +1,7 @@
 import {highRoad,branch,bellPath,villageRoads,tribalRoads,tribalVillages,graveyard,storySites,cellar,trails,forestRadius,hunt,villageName,storyCombatStage,storyCompleteStage} from '../game/camp';
-import React, { useRef, useState } from 'react';
+import React, { useEffect,useRef,useState } from 'react';
+import {clampMapZoom,MINIMAP_MAX_ZOOM,minimapView,minimapWheelFactor,minimapDragFactor} from '../game/minimapZoom';
+import {houseSites,houseAccessRoads} from '../game/houses';
 import {
   Backpack, EyeOff, PawPrint, Gem, Lock,
   Camera,
@@ -109,6 +111,19 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   const wallRects = hud.minimapWalls.filter((w) => w.kind !== 'passage' && w.kind !== 'floor');
 
   const forest = hud.floorInfo.floor === 0;
+  const zone=forest?'forest':'dungeon';
+  const [mapZooms,setMapZooms]=useState({forest:1,dungeon:1});
+  const zoom=mapZooms[zone],view=minimapView(zoom,hud.playerNormPos.x,hud.playerNormPos.z);
+  const marker=(size:number)=>size/zoom;
+  const mapRef=useRef<HTMLDivElement>(null);
+  const mapDrag=useRef<{id:number;y:number}|null>(null);
+  const zoomBy=(factor:number)=>setMapZooms(z=>({...z,[zone]:clampMapZoom(z[zone]*factor,zone)}));
+  useEffect(()=>{
+    const el=mapRef.current;if(!el)return;
+    const wheel=(e:WheelEvent)=>{e.preventDefault();e.stopPropagation();zoomBy(minimapWheelFactor(e.deltaY,e.deltaMode));};
+    el.addEventListener('wheel',wheel,{passive:false});
+    return()=>el.removeEventListener('wheel',wheel);
+  },[zone]);
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-4">
       {/* Floating Damage Numbers */}
@@ -288,10 +303,19 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
           {/* Minimap Radar */}
           <div
-            className="max-sm:absolute max-sm:top-32 max-sm:left-3 max-sm:w-20 max-sm:h-20 w-32 h-32 md:w-36 md:h-36 lg:w-40 lg:h-40 shrink-0 rounded-xl border border-stone-700/70 p-1.5 relative overflow-hidden"
-            style={{ backgroundColor: 'rgba(12, 10, 16, 0.88)' }}
+            ref={mapRef}
+            className="max-sm:absolute max-sm:top-32 max-sm:left-3 max-sm:w-24 max-sm:h-24 w-32 h-32 md:w-36 md:h-36 lg:w-40 lg:h-40 shrink-0 rounded-xl border border-stone-700/70 p-1.5 relative overflow-hidden cursor-ns-resize touch-zone"
+            style={{ backgroundColor: 'rgba(12, 10, 16, 0.88)',touchAction:'none' }}
+            title="Масштаб карты: колёсико или движение пальцем вверх/вниз"
+            tabIndex={0} role="slider" aria-label="Масштаб мини-карты" aria-valuemin={1} aria-valuemax={MINIMAP_MAX_ZOOM[zone]} aria-valuenow={Number(zoom.toFixed(1))}
+            onKeyDown={e=>{if(['+','=','-','_','ArrowUp','ArrowDown','Home'].includes(e.key)){e.preventDefault();e.stopPropagation();if(e.key==='Home')setMapZooms(z=>({...z,[zone]:1}));else zoomBy(['-','_','ArrowDown'].includes(e.key)?1/1.3:1.3);}}}
+            onPointerDown={e=>{if(mapDrag.current)return;e.preventDefault();e.stopPropagation();mapDrag.current={id:e.pointerId,y:e.clientY};e.currentTarget.setPointerCapture(e.pointerId);}}
+            onPointerMove={e=>{const drag=mapDrag.current;if(drag?.id!==e.pointerId)return;zoomBy(minimapDragFactor(e.clientY-drag.y));drag.y=e.clientY;}}
+            onPointerUp={e=>{if(mapDrag.current?.id===e.pointerId)mapDrag.current=null;}}
+            onPointerCancel={()=>{mapDrag.current=null;}}
+            onLostPointerCapture={()=>{mapDrag.current=null;}}
           >
-            <svg viewBox="-1.08 -1.08 2.16 2.16" className="w-full h-full">
+            <svg viewBox={`${view.x} ${view.z} ${view.size} ${view.size}`} className="w-full h-full pointer-events-none">
               <rect
                 x="-1"
                 y="-1"
@@ -299,12 +323,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 height="2"
                 fill="rgba(28, 22, 34, 0.72)"
                 stroke="rgba(168, 162, 158, 0.28)"
-                strokeWidth="0.04"
+                strokeWidth={marker(.04)}
               />
-              {forest && <circle cx="0" cy=".01" r={42/forestRadius} fill="none" stroke="#997a55" strokeWidth=".018" strokeDasharray=".04 .04" />}
+              {forest && <circle cx="0" cy=".01" r={42/forestRadius} fill="none" stroke="#997a55" strokeWidth={marker(.018)} strokeDasharray={`${marker(.04)} ${marker(.04)}`} />}
               {forest && trails.map(g=><polyline key={g.floor} fill="none"
                 points={g.road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}
-                stroke={'#'+g.color.toString(16)} strokeWidth=".031" strokeDasharray=".055 .03" />)}
+                stroke={'#'+g.color.toString(16)} strokeWidth={Math.max(.004,marker(.031))} strokeDasharray={`${marker(.055)} ${marker(.03)}`} />)}
               {floorRects.map((w, idx) => (
                 <rect
                   key={`mf_${idx}`}
@@ -335,15 +359,19 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   fill="rgba(168, 162, 158, 0.78)"
                 />
               ))}
+              {forest&&zoom>=3&&houseSites.map((h,i)=><g key={'house'+i} transform={`translate(${h.x/forestRadius} ${h.z/forestRadius}) rotate(${(h.turn??0)*-90})`}>
+                <rect x={-h.w/2/forestRadius} y={-h.d/2/forestRadius} width={h.w/forestRadius} height={h.d/forestRadius} fill="#b9a489" stroke="#352a20" strokeWidth={marker(.006)}/>
+              </g>)}
+              {forest&&zoom>=3&&houseAccessRoads.map((road,i)=><polyline key={'access'+i} fill="none" stroke="#9e8a65" strokeWidth={Math.max(.001,marker(.006))} points={road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}/>)}
               {hud.minimap.map((dot, idx) =>
                 dot.kind === 'chest' ? (
                   <rect
                     key={idx}
-                    x={dot.x - 0.06}
-                    y={dot.z - 0.06}
-                    width="0.12"
-                    height="0.12"
-                    rx="0.02"
+                    x={dot.x - marker(.06)}
+                    y={dot.z - marker(.06)}
+                    width={marker(.12)}
+                    height={marker(.12)}
+                    rx={marker(.02)}
                     fill="#fb923c"
                   />
                 ) : (
@@ -351,7 +379,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     key={idx}
                     cx={dot.x}
                     cy={dot.z}
-                    r={
+                    r={marker(
                       dot.kind === 'boss'
                         ? 0.12
                         : dot.kind === 'miniboss'
@@ -361,7 +389,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                         : dot.kind === 'portal'
                         ? (forest ? 0.074 : 0.11)
                         : forest && dot.kind === 'enemy' ? 0.032 : 0.062
-                    }
+                    )}
                     fill={
                       dot.kind === 'boss'
                         ? '#f97316'
@@ -382,26 +410,27 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   />
                 )
               )}
-              {forest&&<circle cx="0" cy="0" r=".99" fill="none" stroke="#7f9a77" strokeWidth=".018"/>}
-              {forest&&tribalRoads.map((road,i)=><polyline key={'tribal-road'+i} fill="none" stroke="#a39373" strokeWidth=".019" points={road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}/>)}
-              {forest&&villageRoads.map((road,i)=><polyline key={'vroad'+i} fill="none" stroke="#ad9171" strokeWidth=".009" points={road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}/>)}
-              {forest&&<rect x={(graveyard.x-graveyard.halfWidth)/forestRadius} y={(graveyard.z-graveyard.halfDepth)/forestRadius} width={graveyard.halfWidth*2/forestRadius} height={graveyard.halfDepth*2/forestRadius} rx=".006" fill="#6e76644c" stroke="#8e9885" strokeWidth=".008"/>}
+              {forest&&<circle cx="0" cy="0" r=".99" fill="none" stroke="#7f9a77" strokeWidth={marker(.018)}/>}
+              {forest&&tribalRoads.map((road,i)=><polyline key={'tribal-road'+i} fill="none" stroke="#a39373" strokeWidth={Math.max(.003,marker(.019))} points={road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}/>)}
+              {forest&&villageRoads.map((road,i)=><polyline key={'vroad'+i} fill="none" stroke="#ad9171" strokeWidth={Math.max(.0017,marker(.009))} points={road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}/>)}
+              {forest&&<rect x={(graveyard.x-graveyard.halfWidth)/forestRadius} y={(graveyard.z-graveyard.halfDepth)/forestRadius} width={graveyard.halfWidth*2/forestRadius} height={graveyard.halfDepth*2/forestRadius} rx=".006" fill="#6e76644c" stroke="#8e9885" strokeWidth={Math.max(.001,marker(.008))}/>}
               {forest&&[highRoad,branch,...(hud.bellStage>0?[bellPath]:[])].map((road,i)=>
-                <polyline key={'road'+i} fill="none" stroke={i?'#ffcd61':'#c3a683'} strokeWidth=".026"
+                <polyline key={'road'+i} fill="none" stroke={i?'#ffcd61':'#c3a683'} strokeWidth={Math.max(.004,marker(.026))}
                   points={road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}/>)}
-              {forest&&hud.bellStage===storyCompleteStage&&!hud.catacombsCleared&&<circle cx={cellar.x/forestRadius} cy={cellar.z/forestRadius} r=".035" fill="none" stroke="#f8c46b" strokeWidth=".012" />}
+              {forest&&hud.bellStage===storyCompleteStage&&!hud.catacombsCleared&&<circle cx={cellar.x/forestRadius} cy={cellar.z/forestRadius} r={marker(.035)} fill="none" stroke="#f8c46b" strokeWidth={marker(.012)} />}
               {forest&&hud.bellStage<storyCompleteStage&&<circle cx={storySites[hud.bellStage].x/forestRadius} cy={storySites[hud.bellStage].z/forestRadius}
-                r=".056" fill="#ffca52" stroke="#382014" strokeWidth=".018"/>}
-              {forest&&tribalVillages.map(v=><g key={v.id} transform={`translate(${v.x/forestRadius} ${v.z/forestRadius})`}>
+                r={marker(.056)} fill="#ffca52" stroke="#382014" strokeWidth={marker(.018)}/>}
+              {forest&&tribalVillages.map(v=><g key={v.id} transform={`translate(${v.x/forestRadius} ${v.z/forestRadius}) scale(${1/zoom})`}>
                 <title>{v.name}</title>
                 <rect x="-.065" y="-.065" width=".13" height=".13" rx=".024" fill={'#'+v.color.toString(16)} stroke="#2d201a" strokeWidth=".015"/>
                 <text x="0" y=".031" textAnchor="middle" fontSize=".092" fontWeight="bold" fill="#211e17">{v.id==='goblin'?'Г':'О'}</text>
               </g>)}
               {/* Player Indicator */}
-              <g transform={`translate(${hud.playerNormPos.x} ${hud.playerNormPos.z}) rotate(${hud.playerNormPos.cameraHeading*180/Math.PI}) scale(${forest ? .078 : .12})`}>
+              <g transform={`translate(${hud.playerNormPos.x} ${hud.playerNormPos.z}) rotate(${hud.playerNormPos.cameraHeading*180/Math.PI}) scale(${marker(forest ? .078 : .12)})`}>
                 <path d="M 0 -1 L .68 .68 L -.68 .68 Z" fill="#ffffff" stroke="#181319" strokeWidth=".15" strokeLinejoin="round" />
               </g>
             </svg>
+            <span className="pointer-events-none absolute bottom-0.5 right-1 px-1 rounded bg-black/70 text-[9px] text-amber-100 font-mono-num">×{zoom.toFixed(zoom<10?1:0)}</span>
           </div>
         </div>
       </div>
@@ -546,7 +575,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               onClick={onJump}
               className="relative w-12 h-12 sm:w-13 sm:h-13 rounded-full border border-stone-500/70 flex items-center justify-center text-stone-200 active:scale-90 transition-transform overflow-hidden"
               style={{ backgroundColor: 'rgba(18, 16, 24, 0.9)' }}
-              title="Прыжок (Shift)"
+              title="Прыжок (Пробел / Shift)"
               aria-label="Прыжок"
               disabled={Boolean(jumpCd&&jumpCd.remaining>0)}
             >
@@ -620,7 +649,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               }}
               onPointerUp={() => onAttackHoldChange(false)}
               onPointerCancel={() => onAttackHoldChange(false)}
-              title={hud.canTalk?'Поговорить':'Основная атака (удерживайте Пробел / ЛКМ)'}
+              title={hud.canTalk?'Поговорить':'Основная атака (удерживайте ЛКМ)'}
               className="w-18 h-18 sm:w-20 sm:h-20 rounded-full border-2 border-red-500/80 text-white flex flex-col items-center justify-center shadow-lg shadow-red-950/60 active:scale-92 transition-transform"
               style={{
                 background: 'radial-gradient(circle at 35% 30%, #dc2626 0%, #7f1d1d 100%)',

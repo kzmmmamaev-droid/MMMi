@@ -3,25 +3,26 @@ import {ArrowLeft,DoorOpen,Flame,FolderOpen,Play,Save,Settings,Skull,Sword,Zap,V
 import type {CameraMode,HeroClassId} from '../game/types';
 import {SAVE_CLASS_NAMES,type GameSave,type GameSettings} from '../game/gameSave';
 
-type Page='main'|'play'|'class'|'settings'|'confirm-exit'|'closed';
+type Page='main'|'play'|'class'|'settings'|'confirm-exit'|'closed'|'save'|'load';
 type Props={
- paused?:boolean;save:GameSave|null;settings:GameSettings;
- onNew:(hero:HeroClassId)=>void;onLoad:()=>void;onSave?:()=>void;
+ paused?:boolean;saves:(GameSave|null)[];settings:GameSettings;
+ onNew:(hero:HeroClassId)=>void;onLoad:(slot:number)=>void;onSave?:(slot:number)=>void;
  onResume?:()=>void;onExit?:()=>void;onMute:()=>void;onCamera:(mode:CameraMode)=>void;
 };
 const classes=[{id:'warrior',icon:Sword},{id:'rogue',icon:Zap},{id:'mage',icon:Flame},{id:'necromancer',icon:Skull}] as const;
-const textures={'--menu-wood':'url("./assets/wild-materials-v1/timber-grey.webp")','--menu-stone':'url("./assets/wild-materials-v1/stone-granite.webp")'} as CSSProperties;
+const textures={"--menu-bg":"url('./assets/menu-v1/background.webp')","--menu-button":"url('./assets/menu-v1/button.webp')",'--menu-wood':'url("./assets/wild-materials-v1/timber-grey.webp")','--menu-stone':'url("./assets/wild-materials-v1/stone-granite.webp")'} as CSSProperties;
 function MenuButton({children,icon,primary=false,disabled=false,onClick}:{children:ReactNode;icon?:ReactNode;primary?:boolean;disabled?:boolean;onClick:()=>void}){
  return <button type="button" className={'rpg-menu-button'+(primary?' rpg-menu-primary':'')} disabled={disabled} onClick={onClick}>
    <span className="rpg-menu-icon">{icon}</span><span>{children}</span><span aria-hidden="true" className="rpg-menu-end"/>
  </button>;
 }
-export function GameMenu({paused=false,save,settings,onNew,onLoad,onSave,onResume,onExit,onMute,onCamera}:Props){
+export function GameMenu({paused=false,saves,settings,onNew,onLoad,onSave,onResume,onExit,onMute,onCamera}:Props){
  const [page,setPage]=useState<Page>('main');
  const [selected,setSelected]=useState<HeroClassId>('warrior');
  const [notice,setNotice]=useState('');
- function navigate(p:Page){setNotice('');setPage(p);}
- function back(){navigate(page==='class'?'play':'main');}
+ const [slot,setSlot]=useState<number|null>(null);
+ function navigate(p:Page){setNotice('');setPage(p);if(p==='save'||p==='load')setSlot(null);}
+ function back(){navigate(page==='class'||page==='save'||page==='load'?'play':'main');}
  useEffect(()=>{
    function key(e:KeyboardEvent){
      if(e.code!=='Escape'||e.repeat)return;
@@ -37,11 +38,11 @@ export function GameMenu({paused=false,save,settings,onNew,onLoad,onSave,onResum
      if(!gl){setNotice('Для игры необходим WebGL 2. Проверьте аппаратное ускорение браузера.');return;}
      gl.getExtension('WEBGL_lose_context')?.loseContext();
    }
-   try{hero?onNew(hero):onLoad();}catch(e){setNotice(e instanceof Error?e.message:'Не удалось запустить игру');}
+   try{if(hero)onNew(hero);else if(slot!==null)onLoad(slot);}catch(e){setNotice(e instanceof Error?e.message:'Не удалось запустить игру');}
  }
- const title=page==='class'?'Выбор героя':page==='settings'?'Настройки':page==='play'?'Играть':page==='confirm-exit'?'Выход':page==='closed'?'Игра завершена':paused?'Пауза':'Тёмный Предел';
+ const title=page==='save'?'Сохранить игру':page==='load'?'Загрузить игру':page==='class'?'Выбор героя':page==='settings'?'Настройки':page==='play'?'Играть':page==='confirm-exit'?'Выход':page==='closed'?'Игра завершена':paused?'Пауза':'Тёмный Предел';
  return <div className={'rpg-menu '+(paused?'rpg-menu-paused':'rpg-menu-title')} style={textures}>
-   <div className="rpg-menu-frame" role={paused?'dialog':undefined} aria-modal={paused||undefined} aria-label={title}>
+   <div className={"rpg-menu-frame"+(page==='save'||page==='load'?' rpg-menu-slots-frame':'')} role={paused?'dialog':undefined} aria-modal={paused||undefined} aria-label={title}>
      <i className="rpg-corner tl"/><i className="rpg-corner tr"/><i className="rpg-corner bl"/><i className="rpg-corner br"/>
      <header className="rpg-menu-header">
        {!paused&&page==='main'?<h1>{title}</h1>:<h2>{title}</h2>}
@@ -56,9 +57,26 @@ export function GameMenu({paused=false,save,settings,onNew,onLoad,onSave,onResum
        </>}
        {page==='play'&&<>
          <MenuButton icon={<Plus/>} primary onClick={()=>navigate('class')}>Новая игра</MenuButton>
-         <MenuButton icon={<Save/>} disabled={!onSave} onClick={()=>{try{onSave?.();setNotice('Игра сохранена.');}catch(e){setNotice(e instanceof Error?e.message:'Не удалось сохранить игру.');}}}>Сохранить</MenuButton>
-         <MenuButton icon={<FolderOpen/>} disabled={!save} onClick={()=>start()}>Загрузить</MenuButton>
-         {save&&<div className="rpg-save-meta"><strong>{SAVE_CLASS_NAMES[save.heroClass]} · {save.level} ур.</strong><span>{new Date(save.savedAt).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})}</span></div>}
+         <MenuButton icon={<Save/>} disabled={!onSave} onClick={()=>navigate('save')}>Сохранить</MenuButton>
+         <MenuButton icon={<FolderOpen/>} onClick={()=>navigate('load')}>Загрузить</MenuButton>
+         <MenuButton icon={<ArrowLeft/>} onClick={back}>Назад</MenuButton>
+       </>}
+       {(page==='save'||page==='load')&&<>
+         <div className="rpg-save-list" role="group" aria-label="Слоты сохранения">
+           {saves.map((save,i)=><button type="button" className={'rpg-save-slot'+(slot===i?' rpg-save-selected':'')} key={i}
+             aria-pressed={slot===i} disabled={page==='load'&&!save} onClick={()=>{setSlot(i);setNotice('');}}>
+             <span className="rpg-save-number">{i+1}</span>
+             <span className="rpg-save-info">
+               <strong>{save?SAVE_CLASS_NAMES[save.heroClass]+' · '+save.level+' ур.':'Пустой слот'}</strong>
+               {save&&<small>{new Date(save.savedAt).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})}{save.floor?' · Этаж '+save.floor:' · Лес'}</small>}
+             </span>
+             {slot===i&&<Check className="rpg-save-check"/>}
+           </button>)}
+         </div>
+         <MenuButton icon={page==='save'?<Save/>:<FolderOpen/>} primary disabled={slot===null||(page==='load'&&!saves[slot])}
+           onClick={()=>{if(slot===null)return;if(page==='load')start();else try{onSave?.(slot);setNotice('Игра сохранена в слот '+(slot+1)+'.');}catch(e){setNotice(e instanceof Error?e.message:'Не удалось сохранить игру.');}}}>
+           {page==='load'?'Загрузить':slot!==null&&saves[slot]?'Перезаписать':'Сохранить'}
+         </MenuButton>
          <MenuButton icon={<ArrowLeft/>} onClick={back}>Назад</MenuButton>
        </>}
        {page==='class'&&<>

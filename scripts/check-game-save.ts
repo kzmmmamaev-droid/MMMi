@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {DungeonEngine} from '../src/game/DungeonEngine';
-import {readGameSave,writeGameSave,validateSave,readSettings,writeSettings} from '../src/game/gameSave';
+import {readGameSave,writeGameSave,readSaveSlots,SAVE_SLOT_COUNT,validateSave,readSettings,writeSettings} from '../src/game/gameSave';
 import {trails} from '../src/game/camp';
 import {createStarterWeapon} from '../src/game/loot';
 
@@ -37,3 +37,13 @@ restored.restoreGame(structuredClone(saved));assert.equal(restored.floor,2);asse
 assert(!validateSave({...saved,heroClass:'invalid'}));assert(!validateSave({...saved,floor:99}));
 writeSettings({muted:true,cameraMode:'isometric'});assert.deepEqual(readSettings(),{muted:true,cameraMode:'isometric'});
 console.log('Save roundtrip: character, loot, equipment, quest state, dungeon progress, companion, cooldowns and position restored.');
+assert.equal(readSaveSlots().length,SAVE_SLOT_COUNT);
+assert.deepEqual(readSaveSlots(),[data,null,null,null,null]);
+writeGameSave({...data,gold:700},2);
+assert.equal(readGameSave(2)?.gold,700);
+assert.deepEqual(readGameSave(0),data);
+writeGameSave({...data,gold:800},2);
+assert.equal(readSaveSlots()[2]?.gold,800);
+assert.equal(readGameSave(5),null);
+assert.throws(()=>writeGameSave(data,-1));
+console.log('Five independent save slots, legacy save retained, slot overwrite verified.');

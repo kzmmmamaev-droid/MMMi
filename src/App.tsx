@@ -3,7 +3,7 @@ import {CampDialog} from './components/CampDialog';
 import type {Resident} from './game/camp';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {GameMenu} from './components/GameMenu';
-import {readGameSave,writeGameSave,readSettings,writeSettings,type GameSave} from './game/gameSave';
+import {readGameSave,readSaveSlots,writeGameSave,readSettings,writeSettings,type GameSave} from './game/gameSave';
 import { GameHUD } from './components/GameHUD';
 import { InventoryModal } from './components/InventoryModal';
 import { DungeonEngine } from './game/DungeonEngine';
@@ -28,7 +28,7 @@ export default function App() {
   const [manualPause, setManualPause] = useState(false);
   const [settings,setSettings]=useState(readSettings);
   const muted=settings.muted;
-  const [saved,setSaved]=useState(readGameSave);
+  const [saved,setSaved]=useState(readSaveSlots);
   const [session,setSession]=useState(0);
   const pendingSave=useRef<GameSave|undefined>(undefined);
 
@@ -60,7 +60,7 @@ export default function App() {
   const syncMouseButtons=useCallback((buttons:number,pressed=false)=>{
     const state=mouseTransition(mouseButtons.current,buttons,pressed);
     mouseButtons.current=state.buttons;
-    if(state.stopAttack&&!keysPressed.current.has('Space'))engineRef.current?.setAttackHeld(false);
+    if(state.stopAttack)engineRef.current?.setAttackHeld(false);
     if(!state.orbit&&cameraDrag.current&&!cameraDrag.current.touch)cameraDrag.current=null;
     syncCombinedMovement();
     return state;
@@ -159,7 +159,7 @@ export default function App() {
       switch (e.code) {
         case 'Space':
           e.preventDefault();
-          attack(true);
+          engineRef.current?.triggerJump();
           break;
         case 'Digit1':
           engineRef.current?.triggerSkill('skill1');
@@ -201,9 +201,6 @@ export default function App() {
 
     const onKeyUp = (e: KeyboardEvent) => {
       keysPressed.current.delete(e.code);
-      if (e.code === 'Space') {
-        engineRef.current?.setAttackHeld(false);
-      }
       syncCombinedMovement();
     };
 
@@ -248,18 +245,18 @@ export default function App() {
     setManualPause(false);setInventoryOpen(false);setNpc(undefined);
     setSession(n=>n+1);setSelectedClass(hero);
   }
-  function loadSaved(){
-    const save=readGameSave();if(!save)throw Error('Сохранение не найдено или повреждено.');
+  function loadSaved(slot:number){
+    const save=readGameSave(slot);if(!save)throw Error('Сохранение не найдено или повреждено.');
     begin(save.heroClass,save);
   }
-  function saveProgress(){
+  function saveProgress(slot:number){
     const engine=engineRef.current;if(!engine)throw Error('Сначала начните игру.');
     const save=engine.createGameSave();
-    try{writeGameSave(save);}catch{throw Error('Не удалось записать сохранение в браузер.');}
-    setSaved(save);
+    try{writeGameSave(save,slot);}catch{throw Error('Не удалось записать сохранение в браузер.');}
+    setSaved(readSaveSlots());
   }
   function exitToTitle(){resetGameplayInput();setManualPause(false);setInventoryOpen(false);setNpc(undefined);setSelectedClass(null);}
-  const menuProps={save:saved,settings,onNew:begin,onLoad:loadSaved,onMute:handleToggleMute,onCamera:changeCamera};
+  const menuProps={saves:saved,settings,onNew:begin,onLoad:loadSaved,onMute:handleToggleMute,onCamera:changeCamera};
 
   const finishCameraPointer=(id:number,allowTap=false,x=0,y=0)=>{
     const touches=cameraTouches.current,drag=cameraDrag.current;

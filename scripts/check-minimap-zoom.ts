@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {clampMapZoom,minimapView,minimapWheelFactor,minimapDragFactor} from '../src/game/minimapZoom';
+assert.equal(clampMapZoom(100,'forest'),32);
+assert.equal(clampMapZoom(100,'dungeon'),5);
+assert.equal(clampMapZoom(0,'forest'),1);
+assert.deepEqual(minimapView(1,0,0),{x:-1.08,z:-1.08,size:2.16});
+const v=minimapView(4,1,-1);
+assert(Math.abs(v.x+v.size-1.08)<1e-8);
+assert(Math.abs(v.z+1.08)<1e-8);
+assert(minimapWheelFactor(-100,0)>1);
+assert(minimapWheelFactor(100,0)<1);
+assert(minimapDragFactor(-30)>1);
+assert(minimapDragFactor(30)<1);
+console.log('Minimap zoom limits, view bounds, wheel and drag verified.');

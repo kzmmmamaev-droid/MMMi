@@ -17,6 +17,12 @@ export type GameSave={
   buffs:{shield:number;fury:number;furyPower:number;crit:number;stealth:number};
 };
 const KEY='dark-limit.save.v1';
+export const SAVE_SLOT_COUNT=5;
+function slotKey(slot:number){
+  if(!Number.isInteger(slot)||slot<0||slot>=SAVE_SLOT_COUNT)throw Error('Некорректный слот');
+  // Slot 1 is the previous single-slot format: old saves remain available.
+  return slot===0?KEY:KEY+'.'+(slot+1);
+}
 export const SAVE_CLASS_NAMES={warrior:'Воин',rogue:'Вор',mage:'Маг',necromancer:'Некромант'} as const;
 const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
 const object=(v:unknown):v is Record<string,any>=>typeof v==='object'&&v!==null&&!Array.isArray(v);
@@ -34,12 +40,13 @@ export function validateSave(value:unknown):value is GameSave{
   if(!Array.isArray(s.floorVisits)||!s.floorVisits.every((e:any)=>Array.isArray(e)&&typeof e[0]==='string'&&object(e[1])&&['enemies','chests','altars','barrels','drops'].every(k=>Array.isArray(e[1][k]))))return false;
   return Array.isArray(s.forestDrops)&&Array.isArray(s.allies)&&s.allies.every((a:any)=>object(a)&&['skeleton','wolf','bear','spirit'].includes(a.kind)&&finite(a.hp)&&a.hp>0)&&['third_person','isometric'].includes(s.cameraMode);
 }
-export function readGameSave():GameSave|null{
-  try{const raw=localStorage.getItem(KEY);if(!raw)return null;const parsed:unknown=JSON.parse(raw);return validateSave(parsed)?parsed:null;}catch{return null;}
+export function readGameSave(slot=0):GameSave|null{
+  try{const raw=localStorage.getItem(slotKey(slot));if(!raw)return null;const parsed:unknown=JSON.parse(raw);return validateSave(parsed)?parsed:null;}catch{return null;}
 }
-export function writeGameSave(save:GameSave){
+export function readSaveSlots(){return Array.from({length:SAVE_SLOT_COUNT},(_,i)=>readGameSave(i));}
+export function writeGameSave(save:GameSave,slot=0){
   if(!validateSave(save))throw Error('Некорректное сохранение');
-  localStorage.setItem(KEY,JSON.stringify(save));
+  localStorage.setItem(slotKey(slot),JSON.stringify(save));
 }
 export type GameSettings={muted:boolean;cameraMode:CameraMode};
 const SETTINGS='dark-limit.settings.v1';
