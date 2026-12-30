@@ -39,8 +39,12 @@ export function GameMenu({paused=false,saves,settings,onNew,onLoad,onSave,onResu
  const [selected,setSelected]=useState<HeroClassId>('warrior');
  const [notice,setNotice]=useState('');
  const [slot,setSlot]=useState<number|null>(null);
- function navigate(p:Page){setNotice('');setPage(p);if(p==='save'||p==='load')setSlot(null);}
- function back(){navigate(page==='class'||page==='save'||page==='load'?'play':'main');}
+ const [slotReturn,setSlotReturn]=useState<'main'|'play'>('play');
+ function navigate(p:Page){
+   setNotice('');setPage(p);
+   if(p==='save'||p==='load'){setSlot(null);setSlotReturn(page==='main'?'main':'play');}
+ }
+ function back(){navigate(page==='save'||page==='load'?slotReturn:page==='class'?'play':'main');}
  useEffect(()=>{
    function key(e:KeyboardEvent){
      if(e.code!=='Escape'||e.repeat)return;
@@ -66,9 +70,13 @@ export function GameMenu({paused=false,saves,settings,onNew,onLoad,onSave,onResu
        {!paused&&page==='main'?<h1>{title}</h1>:<h2>{title}</h2>}
        <div className="rpg-menu-rule" aria-hidden="true"><i/></div>
      </header>
-     <div className="rpg-menu-content">
+     <div className={"rpg-menu-content"+(paused&&page==='main'?' rpg-menu-pause-main':'')}>
        {page==='main'&&<>
-         {paused&&<MenuButton primary onClick={()=>onResume?.()}>Продолжить</MenuButton>}
+         {paused&&<>
+           <MenuButton primary onClick={()=>onResume?.()}>Продолжить</MenuButton>
+           <MenuButton disabled={!onSave} onClick={()=>navigate('save')}>Сохранить</MenuButton>
+           <MenuButton onClick={()=>navigate('load')}>Загрузить</MenuButton>
+         </>}
          <MenuButton primary={!paused} onClick={()=>navigate('play')}>Играть</MenuButton>
          <MenuButton onClick={()=>navigate('settings')}>Настройки</MenuButton>
          <MenuButton onClick={()=>navigate('confirm-exit')}>Выход</MenuButton>

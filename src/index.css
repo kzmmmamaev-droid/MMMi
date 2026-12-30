@@ -229,3 +229,9 @@
  .rpg-class{font-size:17px}
  .rpg-menu-button,.rpg-menu-primary{font-size:23px}
 }
+
+/* Keep the direct pause actions visible on short landscape screens. */
+@media(max-height:500px) and (min-width:550px){
+ .rpg-menu-pause-main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+ .rpg-menu-pause-main .rpg-menu-button{font-size:clamp(17px,3vw,23px);padding-inline:10px}
+}
