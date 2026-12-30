@@ -19,7 +19,7 @@ import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
 import {advanceJump,jumpPose} from './heroJump';
 import {joystickSteering} from './joystickSteering';
-import {advancePlague,startPlague,PLAGUE_COLOR,PLAGUE_RANGE,type PlagueState} from './plague';
+import {advancePlague,startPlague,plagueDamageRange,plagueRadius,PLAGUE_COLOR,PLAGUE_RANGE,type PlagueState} from './plague';
 import {camp,forestRadius,tribalVillageAt,trails,cellar,cellarExit,cellarRoute,residents,hunt,expeditionReward,offers,type Offer,type Resident} from './camp';
 import {createForest,makeStairs} from './forest';
 import {forestDanger,forestFrontier,forestEncounters,forestSheltered,forestSpawnAllowed} from './forestEncounters';
@@ -2701,7 +2701,7 @@ export class DungeonEngine {
 
     if(slot==='skill6'&&plagueTarget){
       soundEngine.playSpell('nova');
-      if(startPlague(plagueTarget,skillRank))this.showPlagueInfection(plagueTarget);
+      if(startPlague(plagueTarget,skillRank,this.level))this.showPlagueInfection(plagueTarget);
       this.spawnParticles(this.playerX,py+1.15,this.playerZ,PLAGUE_COLOR,10,3);
       this.pushHudSnapshot();return;
     }
@@ -2895,14 +2895,6 @@ export class DungeonEngine {
           0,
           4.5 + (skillRank - 1) * 0.5
         );
-        this.damageBarrelsInRadius(this.playerX, this.playerZ, radius);
-        this.triggerShake(.18,.25);
-      }else if(this.heroClass==='necromancer'){
-        soundEngine.playSpell('nova');
-        const radius = 5.8;
-        this.spawnRingWave(this.playerX, py + 0.25, this.playerZ, radius, 0x14b8a6);
-        this.spawnParticles(this.playerX, py + 1.1, this.playerZ, 0x2dd4bf, 24, 7);
-        this.damageEnemiesInRadius(this.playerX, this.playerZ, radius, baseDmg * 1.7 * rankDmgMult, 2.4, 0.35, 6);
         this.damageBarrelsInRadius(this.playerX, this.playerZ, radius);
         this.triggerShake(.18,.25);
       }else if(this.heroClass==='warrior'){
@@ -3334,6 +3326,13 @@ export class DungeonEngine {
     this.floorVisits=new Map(s.floorVisits.map(([key,v])=>[key,{...v,enemies:new Map(v.enemies),chests:new Map(v.chests),altars:new Set(v.altars),barrels:new Set(v.barrels)}]));
     this.hp=Math.min(this.getMaxHp(),Math.max(1,s.hp));this.mana=Math.min(this.getMaxMana(),Math.max(0,s.mana));
     this.cooldowns={skill6:0,...s.cooldowns};this.potionCooldown=s.potionCooldown;
+    // Refund only purchased ranks of the removed Harvest skill. Rank 1 was
+    // free; zeroing the old slot prevents duplicate refunds on future saves.
+    if(this.heroClass==='necromancer'){
+      this.skillPoints+=Math.max(0,this.skillLevels.skill4-1);
+      this.skillLevels.skill4=0;
+      this.cooldowns.skill4=0;
+    }
     this.cameraMode=s.cameraMode;this.cameraAzimuth=s.cameraAzimuth;this.cameraTilt=s.cameraTilt;this.cameraZoom=THREE.MathUtils.clamp(s.cameraZoom,.45,3);
     this.loadFloor(s.floor);
     [this.playerX,this.playerZ]=this.findSafeSpawnPosition(s.x,s.z);this.playerYaw=s.yaw;
@@ -5581,7 +5580,8 @@ export class DungeonEngine {
             id:slot,name:spec.name,manaCost:spec.mana,
             cooldown:skillCooldownSeconds(this.heroClass,slot,this.attributes.wisdom),
             remaining:this.cooldowns[slot],keyHint:slot.slice(-1),level:this.skillLevels[slot],
-            maxLevel:5,unlockLevel:skillUnlockLevel(this.heroClass,slot),desc:spec.desc,
+            maxLevel:5,unlockLevel:skillUnlockLevel(this.heroClass,slot),
+            desc:slot==='skill6'?(()=>{const {min,max}=plagueDamageRange(this.level);return `15 сек. · ${min}–${max} урона/сек. без учёта брони. Заражает ближайших врагов в радиусе ${plagueRadius(this.skillLevels[slot])} м; не складывается.`;})():spec.desc,
           }]:[];
         }),
         {

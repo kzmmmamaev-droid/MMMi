@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {advancePlague,startPlague,plagueDamage,plagueRadius,type PlagueTarget} from '../src/game/plague';
+import {advancePlague,startPlague,plagueDamage,plagueDamageRange,plagueRadius,type PlagueTarget} from '../src/game/plague';
 import {DungeonEngine} from '../src/game/DungeonEngine';
 import {initialSkillLevels,HERO_CLASSES} from '../src/game/types';
 import * as T from 'three';
@@ -34,3 +34,16 @@ assert(e.enemies[0].plague);assert.equal(e.mana,160-HERO_CLASSES.necromancer.ski
 const old=e.enemies[0].hp;e.updatePlague(1);assert(old-e.enemies[0].hp>=30&&old-e.enemies[0].hp<=40);
 e.cooldowns.skill6=0;e.attackSwingTimer=0;const mana=e.mana;e.triggerSkill('skill6');assert.equal(e.mana,mana);
 console.log('Plague: 15 ticks, 30–40 damage, armor and critical immunity, spreading and chaining, line of sight, no stacking, cast cost and cooldown.');
+
+assert.deepEqual(plagueDamageRange(1),{min:30,max:40});
+assert.deepEqual(plagueDamageRange(10),{min:93,max:124});
+assert.deepEqual(plagueDamageRange(20),{min:208,max:277});
+const highA=make(21,0),highB=make(22,3);
+assert(startPlague(highA,1,20));
+const highHits:number[]=[];
+advancePlague([highA,highB],1,()=>true,()=>{},(_,d)=>highHits.push(d),()=>0);
+advancePlague([highA,highB],1,()=>true,()=>{},(_,d)=>highHits.push(d),()=>.999);
+assert.deepEqual(highHits,[208,277,277]);
+assert.equal(HERO_CLASSES.necromancer.skills.skill4,undefined);
+assert.equal(initialSkillLevels('necromancer').skill4,0);
+console.log('Level scaling inherited by contagious enemies; Harvest removed.');

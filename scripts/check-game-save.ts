@@ -52,8 +52,14 @@ restored.heroClass='necromancer';restored.allies=[];
 const oldNecro={...saved,heroClass:'necromancer',allies:[]};
 assert(validateSave(oldNecro));restored.restoreGame(structuredClone(oldNecro));
 assert.equal(restored.skillLevels.skill6,1);
+assert.equal(restored.skillLevels.skill4,0);assert.equal(restored.cooldowns.skill4,0);assert.equal(restored.skillPoints,saved.skillPoints+saved.skillLevels.skill4-1);
 assert.equal(restored.cooldowns.skill6,0);
 const upgradedNecro={...oldNecro,skillLevels:{...saved.skillLevels,skill6:4},cooldowns:{...saved.cooldowns,skill6:8}};
 assert(validateSave(upgradedNecro));restored.restoreGame(structuredClone(upgradedNecro));
 assert.equal(restored.skillLevels.skill6,4);assert.equal(restored.cooldowns.skill6,8);
 console.log('Legacy necromancer gets Plague at rank one; upgraded Plague and cooldown survive loading.');
+
+const migrated={...upgradedNecro,skillLevels:{...upgradedNecro.skillLevels,skill4:0},skillPoints:restored.skillPoints};
+restored.restoreGame(structuredClone(migrated));
+assert.equal(restored.skillPoints,migrated.skillPoints);
+console.log('Removed Harvest ranks refunded only once.');
