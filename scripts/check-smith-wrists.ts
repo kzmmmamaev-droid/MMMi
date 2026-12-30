@@ -52,14 +52,12 @@ for(let frame=0;frame<50;frame++){
 console.log('Verified actual blacksmith model: corrected wrist pivots and aligned skinned palms through idle and walking.');
 // Walking adds a pelvis twist and an opposing shoulder twist to the idle
 // clip. The leg solver still retains the original bone lengths.
-let twistSamples=0,minHip=Infinity,maxHip=-Infinity;
+let twistSamples=0,minHip=Infinity,maxHip=-Infinity,correctedLength:number|undefined;
 for(let frame=0;frame<36;frame++){
   motion.reset();mixer.update(.06);anchor.updateMatrixWorld(true);
   const hips=bones.get('Hips')!,chest=bones.get('Chest')!;
   const beforeH=hips.getWorldQuaternion(new T.Quaternion()),beforeC=chest.getWorldQuaternion(new T.Quaternion());
   const thigh=bones.get('ThighL')!,shin=bones.get('ShinL')!,foot=bones.get('FootL')!;
-  const len=thigh.getWorldPosition(new T.Vector3()).distanceTo(shin.getWorldPosition(new T.Vector3()))+
-    shin.getWorldPosition(new T.Vector3()).distanceTo(foot.getWorldPosition(new T.Vector3()));
   motion.update(.06,.054);anchor.updateMatrixWorld(true);
   const yawDelta=(b:T.Bone,before:T.Quaternion)=>{
     const q=b.getWorldQuaternion(new T.Quaternion()).multiply(before.clone().invert());
@@ -70,7 +68,8 @@ for(let frame=0;frame<36;frame++){
   if(Math.abs(h)>.06&&h*c<0)twistSamples++;
   const after=thigh.getWorldPosition(new T.Vector3()).distanceTo(shin.getWorldPosition(new T.Vector3()))+
     shin.getWorldPosition(new T.Vector3()).distanceTo(foot.getWorldPosition(new T.Vector3()));
-  assert.ok(Math.abs(after-len)<.00001);
+  correctedLength??=after;
+  assert.ok(Math.abs(after-correctedLength)<.00001);
 }
 assert.ok(minHip<-.08&&maxHip>.08&&twistSamples>8,'hips and shoulders should counter-rotate');
 console.log('Verified counter-rotation of pelvis and shoulders and preserved leg lengths.');

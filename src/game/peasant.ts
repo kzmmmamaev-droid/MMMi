@@ -3,6 +3,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {disposeObject3D} from './mapLoader';
 
 import {NpcMotion} from './npcMotion';
+import {prepareNpcMaterials} from './npcMaterials';
 import {VillageGreeting,type VillageGreetings} from './villagePatrols';
 
 // This is the user's mesh with a fitted seventeen-bone rig and idle/walk loops.
@@ -25,20 +26,14 @@ export function buildPeasant(parent:T.Group,height:(x:number,z:number)=>number,x
   new GLTFLoader().load('./assets/peasant/peasant.gltf',gltf=>{
     if(disposed){disposeObject3D(gltf.scene);return;}
     model=gltf.scene;
-    model.traverse(o=>{
-      if(!(o instanceof T.Mesh))return;
-      o.castShadow=true;o.receiveShadow=true;
-      for(const m of Array.isArray(o.material)?o.material:[o.material]){
-        if(m instanceof T.MeshStandardMaterial){m.metalness=Math.min(m.metalness,.12);m.roughness=Math.max(m.roughness,.85);}
-      }
-    });
+    prepareNpcMaterials(model);
     anchor.add(model);
     const idle=gltf.animations.find(a=>a.name==='Idle')??gltf.animations[0];
     if(idle){
       mixer=new T.AnimationMixer(model);
       mixer.clipAction(idle).setLoop(T.LoopRepeat,Infinity).play();
       mixer.update(0);
-      motion=new NpcMotion(model,anchor,.4);
+      motion=new NpcMotion(model,anchor,.4,undefined,height);
     }
     ready=true;syncVisibility();
   },undefined,error=>console.warn('Peasant model unavailable; keeping village fallback',error));

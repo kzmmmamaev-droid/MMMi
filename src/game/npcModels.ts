@@ -2,6 +2,7 @@ import * as T from 'three';
 import {GLTFLoader,type GLTF} from 'three/addons/loaders/GLTFLoader.js';
 import {disposeObject3D} from './mapLoader';
 import {NpcMotion} from './npcMotion';
+import {prepareNpcMaterials} from './npcMaterials';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {patrolPosition,VillageGreeting,type VillageGreetings,type VillagePatrol} from './villagePatrols';
 
@@ -25,13 +26,7 @@ function acquireModel(id:NpcModel){
       }));
       const raw=await new Response(new Blob(chunks).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
       const gltf=await new GLTFLoader().parseAsync(raw,'');
-      gltf.scene.traverse(o=>{
-        if(!(o instanceof T.Mesh))return;
-        o.castShadow=true;o.receiveShadow=true;
-        for(const m of Array.isArray(o.material)?o.material:[o.material]){
-          if(m instanceof T.MeshStandardMaterial){m.metalness=Math.min(m.metalness,.12);m.roughness=Math.max(m.roughness,.85);}
-        }
-      });
+      prepareNpcMaterials(gltf.scene,id);
       return gltf;
     })()};
     entry=fresh;npcModels.set(id,fresh);
@@ -83,7 +78,7 @@ export function buildNpc(parent:T.Group,height:(x:number,z:number)=>number,x:num
       const action=mixer.clipAction(idle).play();
       action.time=(Math.abs(x*1.7+z*.8))%idle.duration;
       mixer.update(0);
-      motion=new NpcMotion(model,anchor,Math.abs(x*1.7+z*.8),modelId);
+      motion=new NpcMotion(model,anchor,Math.abs(x*1.7+z*.8),modelId,height);
       motion.update(0);
     }
     anchor.remove(placeholder);disposeObject3D(placeholder);
