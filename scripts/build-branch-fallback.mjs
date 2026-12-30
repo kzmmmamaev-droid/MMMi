@@ -18,4 +18,8 @@ let html=readFileSync(new URL('index.html',dist),'utf8').replace(/((?:src|href)=
 if(!html.includes('src="./runtime/index-')||/<script[^>]+src="\/src\/main\.tsx"/.test(html))throw Error('Missing built game entry');
 for(const m of html.matchAll(/(?:src|href)="\.\/runtime\/([^"]+)"/g))if(!existsSync(new URL(m[1],runtime)))throw Error('Missing runtime '+m[1]);
 writeFileSync(new URL('play.html',pub),html);
+const js=html.match(/src="\.\/runtime\/(index-[\w-]+\.js)"/)?.[1];
+const css=html.match(/href="\.\/runtime\/(index-[\w-]+\.css)"/)?.[1];
+if(!js||!css)throw Error('Missing source-branch entry files');
+writeFileSync(new URL('entry.json',runtime),JSON.stringify({js,css})+'\n');
 console.log('Static Pages fallback written to public/play.html and public/runtime.');

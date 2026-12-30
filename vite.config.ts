@@ -41,12 +41,13 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
-          // A player who opened the source-branch fallback can keep using
-          // that URL after Actions takes over and publishes the dist tree.
+          // The legacy URL serves the same full built game, not a redirect.
+          // The document base points to the site root for models and UI assets.
           const legacyEntry = path.resolve(distDir,'public');
           fs.mkdirSync(legacyEntry,{recursive:true});
+          const builtEntry = fs.readFileSync(path.join(distDir,'index.html'),'utf8');
           fs.writeFileSync(path.join(legacyEntry,'play.html'),
-            '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Тёмный Предел</title><body style="background:#0b090e;color:#e7e5e4;font:16px system-ui">Загрузка игры… <a href="../" style="color:#e7e5e4">Открыть игру</a><script>location.replace("../"+location.search+location.hash)</script></body>');
+            builtEntry.replace('<head>', '<head>\n    <base href="../">'));
 
         },
       },

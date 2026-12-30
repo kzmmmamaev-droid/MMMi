@@ -21,15 +21,43 @@
   <body class="bg-[#0b090e] text-stone-100 antialiased overflow-hidden select-none" style="margin:0;background:#0b090e;color:#e7e5e4">
     <div id="root"><div id="game-startup" role="status" style="min-height:100vh;display:grid;place-content:center;text-align:center;padding:24px;box-sizing:border-box;font:16px system-ui,sans-serif">Загрузка «Тёмного Предела»…</div></div>
     <script>
-      // GitHub Pages can briefly publish main's raw source rather than Vite's
-      // output. Raw TSX is not executable; start the checked-in static build.
-      // The production index has a hashed module URL so never redirects.
+      // Source-branch Pages publishes raw index.html, not the Vite artifact.
+      // Boot the checked-in bundle in this document instead of redirecting.
+      // Mixed cached releases must never bounce between two entry pages.
       if (location.hostname.endsWith(".github.io") &&
           document.querySelector('script[src="/src/main.tsx"]')) {
-        const fallback = new URL("./public/play.html", location.href);
-        fallback.search = location.search;
-        fallback.hash = location.hash;
-        location.replace(fallback.href);
+        const publicBase = new URL("./public/", location.href);
+        fetch(new URL("runtime/entry.json", publicBase), {cache: "no-store"})
+          .then(response => {
+            if (!response.ok) throw Error("Нет файла запуска");
+            return response.json();
+          })
+          .then(entry => {
+            if (!/^index-[\w-]+\.js$/.test(entry.js) || !/^index-[\w-]+\.css$/.test(entry.css)) {
+              throw Error("Неверный файл запуска");
+            }
+            const base = document.createElement("base");
+            base.href = publicBase.href;
+            document.head.prepend(base);
+            const css = document.createElement("link");
+            css.rel = "stylesheet";
+            css.href = new URL("runtime/" + entry.css, publicBase).href;
+            document.head.append(css);
+            const script = document.createElement("script");
+            script.type = "module";
+            script.src = new URL("runtime/" + entry.js, publicBase).href;
+            document.head.append(script);
+          })
+          .catch(() => {
+            const startup = document.getElementById("game-startup");
+            if (startup) {
+              startup.textContent = "Не удалось загрузить сборку. ";
+              const link = document.createElement("a");
+              link.href = new URL("play.html", publicBase).href + "?entry=direct-v2";
+              link.textContent = "Открыть резервную страницу";
+              startup.append(link);
+            }
+          });
       }
       setTimeout(function () {
         const startup = document.getElementById("game-startup");
