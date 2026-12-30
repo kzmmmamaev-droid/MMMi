@@ -86,3 +86,20 @@ assert.equal(necro.events.skeletons,1);
 assert.equal(necro.e.getMaxSkeletons(),1);
 assert.equal(necro.e.skillLevels.skill2,1);
 console.log('Verified melee, mana/cooldowns, real skill learning and casting gates, level-one companions, starter skeleton and retained caster area spells.');
+
+// Soul Stream is stronger independently of the global damage-growth rate.
+// Check the actual cast for all five ranks, including mana and projectile count.
+for(let rank=1;rank<=5;rank++){
+  const {e,events}=engine('necromancer',12);
+  e.skillLevels.skill3=rank;
+  const oldRankOneDamage=e.getEffectiveAttackDamage()*1.45;
+  e.triggerSkill('skill3');
+  assert.equal(events.projectiles.length,5);
+  for(const projectile of events.projectiles){
+    assert.ok(Math.abs(projectile[5]-oldRankOneDamage*2*(1+.25*(rank-1)))<1e-8);
+    assert.equal(projectile[10],1);
+  }
+  assert.equal(e.mana,165);
+  assert.equal(e.cooldowns.skill3,6);
+}
+console.log('Verified Soul Stream: double first-rank damage, five linear ranks up to four times the original first rank, unchanged mana, cooldown and drain.');

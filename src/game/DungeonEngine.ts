@@ -2859,7 +2859,10 @@ export class DungeonEngine {
       const chaotic=this.heroClass==='necromancer';
       const color=chaotic?0x2dd4bf:this.heroClass==='warrior'?0xf87171:0x34d399;
       const drainPct=chaotic?1:0;
-      const projDmg = baseDmg * 1.45 * rankDmgMult * mageLevelDmgMult * warriorLevelDmgMult;
+      // Soul Stream doubles its original first-rank damage. Four upgrades
+      // raise it by another 100%, without changing other classes' barrage.
+      const barrageRankMult = chaotic ? 2 * (1 + .25 * Math.min(4, Math.max(0, skillRank - 1))) : rankDmgMult;
+      const projDmg = baseDmg * 1.45 * barrageRankMult * mageLevelDmgMult * warriorLevelDmgMult;
       for (let i = 0; i < count; i++) {
         const angle = this.playerYaw + (i - (count - 1) / 2) * spread;
         const vx = Math.sin(angle) * speed;
