@@ -101,9 +101,9 @@ export function buildCemetery(parent:T.Group,height:(x:number,z:number)=>number,
   }
   const arch=new T.CatmullRomCurve3(Array.from({length:10},(_,i)=>{
     const a=Math.PI-i*Math.PI/9;
-    return new T.Vector3(cx+Math.cos(a)*graveyardGateWidth/2,2.23+Math.sin(a)*.95,cz+hd);
+    return new T.Vector3(Math.cos(a)*graveyardGateWidth/2,2.23+Math.sin(a)*.95,0);
   }));
-  paint(new T.TubeGeometry(arch,16,.061,6,false),'iron',iron,0,0,0);
+  paint(new T.TubeGeometry(arch,16,.061,6,false),'iron',iron,cx,0,cz+hd);
   flush();
 
   function shapedStone(x:number,y:number,z:number,w:number,h:number,d:number,pointed:boolean,yaw:number,c:number){

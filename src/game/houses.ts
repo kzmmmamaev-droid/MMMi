@@ -114,7 +114,7 @@ function tile(kind:Finish){
 }
 
 export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:number,d:number)=>void,
-  shadeWorld:(x:number,z:number,r:number)=>void,occlude:(meshes:T.Mesh[])=>void){
+  shadeWorld:(x:number,z:number,r:number)=>void,occlude:(meshes:T.Mesh[])=>void,height:(x:number,z:number)=>number=()=>0){
   const imported=createSettlementModels();
   const finishes:Finish[]=['cutStone','stone','plaster','wood','iron','soil','leaf'];
   const photoIds:Partial<Record<Finish,MasonryId>>={cutStone:'carvedStone',stone:'roughGray'};
@@ -219,7 +219,7 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
     if(fade)occlude(meshes);
   }
   function house(s:HouseSite,index:number){
-    current=s;building=new T.Group();building.name='Ravenwood '+s.style;parent.add(building);units.push({x:s.x,z:s.z,group:building});
+    current=s;building=new T.Group();building.name='Ravenwood '+s.style;building.position.y=height(s.x,s.z);parent.add(building);units.push({x:s.x,z:s.z,group:building});
     // Artist sheets are orthographic, not repeating tiling textures. The long
     // facade faces the road; the gables are on the two short ends.
     const {x,z,open,style}=s;

@@ -62,7 +62,7 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   function wall(x:number,z:number,w:number,d:number){
     walls.push({minX:x-w/2,maxX:x+w/2,minZ:z-d/2,maxZ:z+d/2});
   }
-  const homes=makeHouseKit(district,wall,shade,occlusion.add);
+  const homes=makeHouseKit(district,wall,shade,occlusion.add,height);
   function finishProps(fade=true,parent=district){
     if(!fixed.length)return;
     const all=fixed.splice(0);
@@ -224,7 +224,7 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   const templeRegistered=new Set<T.Mesh>();
   return {walls,mark,grainMap,setStage(n:number){stage=n;mark.visible=n<storyCompleteStage;
       const complete=n===storyCompleteStage;
-      lid.position.x=complete?3.2:0;cellarOpening.visible=complete;
+      lid.position.z=complete?3.2:0;cellarOpening.visible=complete;
       survivors.visible=complete;peasant.setVisible(complete);vendors.visible=complete;},
     update(t:number,px:number,pz:number,dt:number,camera:T.Vector3){
       district.visible=Math.hypot(px-village.x,pz-village.z)<villageRadius+32||Math.hypot(px-graveyard.x,pz-graveyard.z)<90;

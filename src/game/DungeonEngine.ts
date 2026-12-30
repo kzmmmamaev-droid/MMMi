@@ -1605,7 +1605,7 @@ export class DungeonEngine {
     if (Math.abs(cx) > half - 1.5 || Math.abs(cz) > half - 1.5) return false;
     if (!this.floor && !forestSpawnAllowed(cx,cz,radius+.6)) return false;
     if (this.isPointInsideWall(cx, cz, radius + 0.35)) return false;
-    if (this.getGroundY(cx, cz) > 2.4) return false;
+    if (this.floor && this.getGroundY(cx, cz) > 2.4) return false;
 
     if (Math.hypot(cx - this.playerX, cz - this.playerZ) < radius + 2.3) return false;
     if (Math.hypot(cx - this.portalPos.x, cz - this.portalPos.z) < radius + 1.4) return false;
@@ -2285,7 +2285,7 @@ export class DungeonEngine {
     const isSafe = (cx: number, cz: number): boolean => {
       if (Math.abs(cx) > half - 1.6 || Math.abs(cz) > half - 1.6) return false;
       if (this.isPointInsideWall(cx, cz, 0.95)) return false;
-      if (this.getGroundY(cx, cz) > 2.4) return false;
+      if (this.floor && this.getGroundY(cx, cz) > 2.4) return false;
       for (let i = 0; i < this.obstacles.length; i++) {
         const obs = this.obstacles[i];
         if (Math.hypot(cx - obs.x, cz - obs.z) < obs.radius + 1.05) return false;

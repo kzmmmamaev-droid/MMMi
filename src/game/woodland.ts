@@ -2,18 +2,14 @@ import * as T from 'three';
 import {createSettlementModels} from './settlementModels';
 import {prepareTreeGeometry,splitTreeGeometry} from './importedTrees';
 import {barkIds,type WildSurfaces} from './wildMaterials';
-import {camp,trails,village,villageRadius,belfry,templeClearingRadius,terrainSize,graveyard,templeHalfWidth,templeHalfDepth,templeHillHeight,templeHillMargin,templeHillSlope,tribalVillages} from './camp';
+import {camp,trails,village,villageRadius,belfry,templeClearingRadius,terrainSize,graveyard,tribalVillages} from './camp';
+import {ravenwoodRelief} from './ravenwoodTerrain';
+export {templeHill} from './ravenwoodTerrain';
 
 const tau=Math.PI*2;
 const v=(x:number,y:number,z:number)=>new T.Vector3(x,y,z);
 const radial=(a:number,r:number,y:number)=>v(Math.cos(a)*r,y,Math.sin(a)*r);
 
-// Broad, level church foundation with curved footpaths into the low rise.
-export function templeHill(x:number,z:number){
-  const dx=Math.max(0,Math.abs(x-belfry.x)-templeHalfWidth-templeHillMargin);
-  const dz=Math.max(0,Math.abs(z-belfry.z)-templeHalfDepth-templeHillMargin);
-  return templeHillHeight*(1-T.MathUtils.smoothstep(Math.hypot(dx,dz),0,templeHillSlope));
-}
 export function forestTerrain(){
   const size=terrainSize,n=800,step=size/n,tile=40;
   const heights=new Float32Array((n+1)*(n+1));
@@ -28,7 +24,7 @@ export function forestTerrain(){
       fade=Math.min(fade,T.MathUtils.smoothstep(Math.hypot(dx,dz),c.r,c.r+7));
     }
     heights[j*(n+1)+i]=fade*(1.12*Math.sin(.165*x+.06*z)*Math.cos(.153*z)
-      +.56*Math.cos(.215*z-.14*x)+.24*Math.sin(.31*x+.32*z))+templeHill(x,z);
+      +.56*Math.cos(.215*z-.14*x)+.24*Math.sin(.31*x+.32*z))+ravenwoodRelief(x,z);
   }
   // Retain original ground sampling resolution while rendering only nearby tiles.
   const geometries:T.BufferGeometry[]=[];
