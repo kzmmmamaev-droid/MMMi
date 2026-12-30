@@ -41,8 +41,9 @@ export default function App() {
   const joyMove = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const syncCombinedMovement = useCallback(() => {
-    const {x,y}=combinedMovement(keysPressed.current,joyMove.current,mouseButtons.current);
+    const {x,y}=combinedMovement(keysPressed.current,{x:0,y:0},mouseButtons.current);
     engineRef.current?.setMoveVector(x,y);
+    engineRef.current?.setJoystickVector(joyMove.current.x,joyMove.current.y);
   }, []);
 
   const resetGameplayInput=useCallback(()=>{

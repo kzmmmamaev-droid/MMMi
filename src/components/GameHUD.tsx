@@ -523,6 +523,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           <div
             ref={joyRef}
             onPointerDown={(e) => {
+              if(activePointerId.current!==null)return;
               e.currentTarget.setPointerCapture(e.pointerId);
               activePointerId.current = e.pointerId;
               updateJoystick(e.clientX, e.clientY);
@@ -537,7 +538,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 resetJoystick();
               }
             }}
-            onPointerCancel={resetJoystick}
+            onPointerCancel={e=>{if(activePointerId.current===e.pointerId)resetJoystick();}}
+            onLostPointerCapture={e=>{if(activePointerId.current===e.pointerId)resetJoystick();}}
             className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-full border border-stone-600/50 flex items-center justify-center cursor-pointer"
             style={{ backgroundColor: 'rgba(16, 13, 21, 0.58)' }}
           >

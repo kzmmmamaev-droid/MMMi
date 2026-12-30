@@ -18,6 +18,7 @@ import {CORPSE_LIFETIME,CorpseMotion,corpseVariant} from './corpseMotion';
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
 import {advanceJump,jumpPose} from './heroJump';
+import {joystickSteering} from './joystickSteering';
 import {camp,forestRadius,tribalVillageAt,trails,cellar,cellarExit,cellarRoute,residents,hunt,expeditionReward,offers,type Offer,type Resident} from './camp';
 import {createForest,makeStairs} from './forest';
 import {forestDanger,forestFrontier,forestEncounters,forestSheltered,forestSpawnAllowed} from './forestEncounters';
@@ -467,6 +468,8 @@ export class DungeonEngine {
   private playerYaw = Math.PI;
   private moveInputX = 0;
   private moveInputY = 0;
+  private joyInputX = 0;
+  private joyInputY = 0;
   private motion!: HeroMotion;
   private heroAvatar?: ReturnType<typeof mountHeroAvatar>;
   private swingDuration = .36;
@@ -1945,6 +1948,11 @@ export class DungeonEngine {
   public setMoveVector(x: number, y: number): void {
     this.moveInputX = THREE.MathUtils.clamp(x, -1, 1);
     this.moveInputY = THREE.MathUtils.clamp(y, -1, 1);
+  }
+
+  public setJoystickVector(x:number,y:number):void {
+    this.joyInputX=THREE.MathUtils.clamp(x,-1,1);
+    this.joyInputY=THREE.MathUtils.clamp(y,-1,1);
   }
 
   public setCursorAim(clientX: number, clientY: number, active?: boolean): void {
@@ -4240,8 +4248,19 @@ export class DungeonEngine {
     // Air movement follows the ordinary camera-relative input and speed;
     // no horizontal boost, teleport or ability to tunnel through walls.
     if(this.attackSwingTimer<=0&&!this.strikePending) {
+      const steering=joystickSteering(this.joyInputX,this.joyInputY,this.playerYaw,dt);
       const mag = Math.hypot(this.moveInputX, this.moveInputY);
-      if (mag > 0.08) {
+      if(steering.active){
+        this.playerYaw=steering.heading;
+        // Keep the relative third-person camera angle while steering; the
+        // isometric view remains fixed and independent of the hero's heading.
+        if(this.cameraMode==='third_person')this.cameraAzimuth+=steering.yawDelta;
+        if(Math.hypot(steering.x,steering.z)>0){
+          const speed=this.getMoveSpeed();
+          this.moveActorSafely(pBox,steering.x*speed*dt,steering.z*speed*dt,true);
+          moved=true;
+        }
+      } else if (mag > 0.08) {
         const {x:nx,z:nz} = this.movementInWorld(this.moveInputX / Math.max(1, mag), this.moveInputY / Math.max(1, mag));
         const speed = this.getMoveSpeed() * Math.min(1, mag);
         this.moveActorSafely(pBox,nx*speed*dt,nz*speed*dt,true);
@@ -5027,7 +5046,7 @@ export class DungeonEngine {
     }
     this.particles=[];
     this.setStealth(0);
-    this.moveInputX=this.moveInputY=0;
+    this.moveInputX=this.moveInputY=this.joyInputX=this.joyInputY=0;
     this.attackHeld=this.cursorAimActive=this.strikePending=this.skillSwing=false;
     this.attackSwingTimer=this.attackCooldown=0;
     this.jumpTime=-1;
