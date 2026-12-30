@@ -176,3 +176,56 @@
 .rpg-save-check{width:20px;height:20px;color:#ffdda0;flex:none}
 @media(max-width:600px){.rpg-menu-title,.rpg-menu-paused{background-size:cover}.rpg-menu-button,.rpg-menu-primary{min-height:56px;padding:10px 19px}.rpg-menu-slots-frame{padding:21px 17px}}
 @media(max-height:500px){.rpg-menu-button,.rpg-menu-primary{min-height:43px;padding:7px 19px}.rpg-menu-slots-frame{padding:15px 25px}.rpg-save-list{max-height:34vh}.rpg-save-slot{min-height:44px}}
+
+/* Textured leather panel with a forged bronze edge, using fixed corner slices.
+   Keeping lettering live preserves Cyrillic readability and responsive menus. */
+.rpg-menu{
+ font-family:'Ravenwood Serif',Georgia,'Times New Roman',serif;
+}
+.rpg-menu-frame,
+.rpg-menu-slots-frame{
+ border:26px solid #6c4a2b;
+ border-image-source:var(--menu-panel);
+ border-image-slice:12% fill;
+ border-image-width:26px;
+ border-image-repeat:stretch;
+ border-radius:0;
+ background:#21180f;
+ padding:20px 19px 22px;
+ box-shadow:0 12px 32px #000b;
+}
+.rpg-menu-frame::before{display:none}
+.rpg-menu-header h1,.rpg-menu-header h2{
+ font-family:'Ravenwood Serif',Georgia,serif;
+ font-size:clamp(29px,5vw,43px);
+ letter-spacing:.075em;
+ font-weight:700;
+ color:#f1d49a;
+ text-shadow:0 2px 2px #090503,0 -1px 0 #876031,0 0 12px #bc8e3d25;
+}
+.rpg-menu-header h2{font-size:clamp(27px,4vw,36px);letter-spacing:.045em}
+.rpg-menu-button,.rpg-menu-primary{
+ display:flex;align-items:center;justify-content:center;text-align:center;gap:0;
+ font-family:'Ravenwood Serif',Georgia,serif;
+ font-size:clamp(23px,3vw,28px);font-weight:700;
+ letter-spacing:.055em;
+ line-height:1.04;
+ text-shadow:0 2px 2px #090503,0 -1px 0 #876031,0 0 6px #0008;
+}
+.rpg-setting-control,.rpg-setting-choice button{
+ font-family:'Ravenwood Serif',Georgia,serif;font-weight:700;font-size:17px;
+}
+.rpg-class{font-size:21px;font-weight:700}
+.rpg-save-info strong{font-size:20px;font-weight:700}
+@media(max-width:600px){
+ .rpg-menu-frame,.rpg-menu-slots-frame{border-width:20px;border-image-width:20px;padding:17px 12px 19px}
+ .rpg-menu-header h1{font-size:clamp(29px,7vw,39px)}
+ .rpg-menu-header h2{font-size:clamp(25px,6vw,32px)}
+ .rpg-menu-button,.rpg-menu-primary{font-size:clamp(21px,5vw,25px)}
+}
+@media(max-height:500px){
+ .rpg-menu-frame,.rpg-menu-slots-frame{border-width:17px;border-image-width:17px;padding:10px 24px}
+ .rpg-menu-header h1,.rpg-menu-header h2{font-size:clamp(24px,4vw,31px)}
+ .rpg-class{font-size:17px}
+ .rpg-menu-button,.rpg-menu-primary{font-size:23px}
+}
