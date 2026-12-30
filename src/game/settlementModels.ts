@@ -21,6 +21,7 @@ export function createSettlementModels(){
       geometry.translate(-center.x,-b.min.y,-center.z);geometry.scale(1/size.x,1/size.y,1/size.z);
       geometry.computeBoundingSphere();
       const mesh=new T.Mesh(geometry,base.material);
+      mesh.userData.sourceSize=size.clone();
       if(disposed){geometry.dispose();throw Error('Disposed settlement models');}
       meshes.add(mesh);return mesh;
     })();

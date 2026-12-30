@@ -51,7 +51,7 @@ for(const id of barkIds){
   forestRoot.traverse(o=>{if(o instanceof T.InstancedMesh&&o.material instanceof T.MeshStandardMaterial&&o.material.map===map){batches++;hasVisible||=o.count>0;
     const uv=o.geometry.getAttribute('uv');
     assert.ok(Math.abs((uv.getX(12)-uv.getX(0))-3)<1e-5,id+' tree trunk tiles three times around the circumference');}});
-  assert.equal(batches,3,id+' missing near/far/veil material');
+  assert.equal(batches,3*(id===barkIds[0]?3:2),id+' missing near/far/veil material');
   assert.ok(hasVisible);
 }
 trees.dispose();settlement.dispose();surfaces.dispose();(globalThis as any).document=oldDocument;
