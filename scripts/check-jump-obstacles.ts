@@ -30,3 +30,20 @@ assert(Math.abs(perch.heroActor.root.position.y-.6)<.01,'land on obstacle');
 perch.setJoystickVector(0,-1);for(let i=0;i<90;i++)perch.updateHeroMovement(1/60,i/60);
 assert(Math.abs(perch.heroActor.root.position.y)<.01&&perch.playerZ<-4,'step down from rock');
 console.log('Ground collisions, both fence heights, fires, rocks, landing on top, descent, and ordinary wall verified.');
+for(const top of [1.25,1.835]){
+  const stable=mock([fence(top)]);
+  run(stable,true,28);stable.setJoystickVector(0,0);
+  // Release just outside a narrow fence: foot contact should catch and
+  // center the hero on the board rather than slide off its edge.
+  stable.playerZ=-1.73;
+  for(let i=0;i<180;i++)stable.updateHeroMovement(1/60,i/60);
+  assert(Math.abs(stable.heroActor.root.position.y-top)<.01,'stable fence perch '+top);
+  assert(stable.playerZ<=-1.87&&stable.playerZ>=-2.13);
+  stable.setJoystickVector(0,-1);
+  for(let i=0;i<90;i++)stable.updateHeroMovement(1/60,i/60);
+  assert(stable.heroActor.root.position.y<.01&&stable.playerZ<-4,'intentional step off');
+}
+const edge=mock([],[{x:0,z:-2.3,radius:.65,jumpTop:.6}]);run(edge,true,17);edge.setJoystickVector(0,0);edge.playerZ=-1.48;
+for(let i=0;i<180;i++)edge.updateHeroMovement(1/60,i/60);
+assert(Math.abs(edge.heroActor.root.position.y-.6)<.01,'rock edge landing remains stable');
+console.log('Edge landing assist and stable 3-second fence/rock perches verified.');

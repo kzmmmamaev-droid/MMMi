@@ -150,13 +150,14 @@ export function createForest() {
   const slopeRocks=slopeCliffs(grade),allRocks=[...forestCliffs,...slopeRocks];
   // Small collision footprints stay inside the exposed rock cores rather
   // than extending across the surrounding walkable/jumpable slope.
-  solids.push(...slopeRocks.map(c=>({x:c.x,z:c.z,radius:Math.min(c.w,c.d)*.28})));
+  const slopePlacements=new Map(slopeRocks.map(c=>[c,embeddedCliff(c,height)]));
+  solids.push(...slopeRocks.map(c=>({x:c.x,z:c.z,radius:Math.min(c.w,c.d)*.28,jumpTop:slopePlacements.get(c)!.y+slopePlacements.get(c)!.h})));
   for(const id of ['rock3','rock4'] as const)for(let cluster=0;cluster<=16;cluster++){
     const rocks=allRocks.filter(c=>c.id===id&&c.cluster===cluster);
     if(!rocks.length)continue;
     const group=new T.Group(),fallback=new T.Group();root.add(group);group.add(fallback);
     const placements=rocks.map(c=>{
-      const placement=c.cluster===16?embeddedCliff(c,height):{...c,y:height(c.x,c.z)-c.h*.13};
+      const placement=c.cluster===16?slopePlacements.get(c)!:{...c,y:height(c.x,c.z)-c.h*.13};
       const {y,h}=placement;
       const mesh=new T.Mesh(boulder,naturalRock);
       boulder.computeBoundingBox();const bounds=boulder.boundingBox!,size=bounds.getSize(new T.Vector3());

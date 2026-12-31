@@ -8,6 +8,7 @@ import {buildNpc,type NpcModel} from './npcModels';
 import {createVillagePatrols,patrolPosition,VillageGreetings} from './villagePatrols';
 import {createSettlementModels} from './settlementModels';
 import {makeHouseKit} from './houses';
+import {buildRavenwoodSign} from './ravenwoodSign';
 import {buildCemetery} from './cemetery';
 import {createSightlineOcclusion} from './occlusion';
 import {createMasonrySurface,masonryWorldMeters} from './masonryTextures';
@@ -199,17 +200,10 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   for(const z of [-3,0,3])shade(belfry.x,belfry.z+z*templeScale,5*templeScale);
   // Distinct enclosed churchyard behind the cathedral, not markers along the nave.
   const cemetery=buildCemetery(district,height,wall,shade,occlusion.add);
-  // Wayside arrow at the junction.
-  const y=height(32,-40);
-  box(wood,32,y+1.55,-40,.24,3.3,.24);
-  box(oak,32,y+2.52,-40,4,.91,.26);
+  // The user's actual weathered wooden arrow points toward the village.
+  const ravenwoodSign=buildRavenwoodSign(district,height,models);
+  wall(32,-40,.32,.32);
   finishProps();
-  const sign=document.createElement('canvas');sign.width=512;sign.height=112;
-  const ctx=sign.getContext('2d')!;ctx.fillStyle='#382720';ctx.fillRect(0,0,512,112);
-  ctx.font='bold 64px Georgia';ctx.fillStyle='#ffda91';ctx.textAlign='center';ctx.fillText(villageName+'  →',256,80,480);
-  const map=new T.CanvasTexture(sign);map.colorSpace=T.SRGBColorSpace;
-  const board=new T.Mesh(new T.PlaneGeometry(3.87,.85),new T.MeshBasicMaterial({map}));
-  board.position.set(32,y+2.52,-39.85);district.add(board);occlusion.add([board]);
   const mark=new T.Mesh(new T.OctahedronGeometry(.26),new T.MeshBasicMaterial({color:0xffd277}));
   district.add(mark);
   let stage=0;
@@ -242,5 +236,5 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
         mark.position.set(site.x,height(site.x,site.z)+[2.1,2.05,1.9,1.18][stage]+.12*Math.sin(t*3),site.z);
         mark.rotation.y=t*1.6;
       }
-    },dispose(){models.dispose();for(const npc of villagers)npc.dispose();peasant.dispose();homes.dispose();temple.dispose();cemetery.dispose();for(const sign of shopSigns){sign.geometry.dispose();const m=sign.material as T.MeshStandardMaterial;m.map?.dispose();m.dispose();}stonePhoto.dispose();solidStone.dispose();grainMap.dispose();map.dispose();}};
+    },dispose(){models.dispose();for(const npc of villagers)npc.dispose();peasant.dispose();homes.dispose();temple.dispose();cemetery.dispose();for(const sign of shopSigns){sign.geometry.dispose();const m=sign.material as T.MeshStandardMaterial;m.map?.dispose();m.dispose();}stonePhoto.dispose();solidStone.dispose();grainMap.dispose();ravenwoodSign.dispose();}};
 }

@@ -4,7 +4,7 @@ import {MeshoptSimplifier,MeshoptEncoder} from 'meshoptimizer';
 await Promise.all([MeshoptSimplifier.ready,MeshoptEncoder.ready]);
 const path='../settlement-import/ready',out='public/assets/settlement-v1';
 fs.mkdirSync(out,{recursive:true});
-const defaultIds=['fence','gate','palisade1','palisade2','palisade3','palisade4','well','fire','trees','bare','rock3','rock4'];
+const defaultIds=['fence','gate','palisade1','palisade2','palisade3','palisade4','well','fire','trees','bare','rock3','rock4','sign'];
 const selected=process.argv.slice(2);
 const manifest=selected.length?JSON.parse(fs.readFileSync('src/game/settlementAssets.ts','utf8').match(/= (\{[^\n]*\}) as const/)[1]):{};
 for(const id of selected.length?selected:defaultIds){
