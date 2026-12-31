@@ -113,7 +113,7 @@ function tile(kind:Finish){
   return t;
 }
 
-export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:number,d:number)=>void,
+export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:number,d:number,jumpHeight?:number)=>void,
   shadeWorld:(x:number,z:number,r:number)=>void,occlude:(meshes:T.Mesh[])=>void,height:(x:number,z:number)=>number=()=>0){
   const imported=createSettlementModels();
   const finishes:Finish[]=['cutStone','stone','plaster','wood','iron','soil','leaf'];
@@ -175,9 +175,9 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
   let batches=new Map<Finish,T.BufferGeometry[]>();
   let current:HouseSite|undefined;
   const world=(x:number,z:number)=>current?housePoint(current,x,z):{x,z};
-  function wall(x:number,z:number,w:number,d:number){
+  function wall(x:number,z:number,w:number,d:number,jumpHeight?:number){
     const p=world(x,z);if((current?.turn??0)%2===1)[w,d]=[d,w];
-    wallWorld(p.x,p.z,w,d);
+    wallWorld(p.x,p.z,w,d,jumpHeight);
   }
   function shade(x:number,z:number,r:number){const p=world(x,z);shadeWorld(p.x,p.z,r);}
 
@@ -492,7 +492,7 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
           }
           const post=new T.Mesh(fallbackGeo,fallbackMat);post.position.set(p.x,.60,p.z);post.scale.set(.18,1.2,.18);placeholder.add(post);
         }
-        wall((ax+bx)/2,(az+bz)/2,Math.max(.26,Math.abs(bx-ax)),Math.max(.26,Math.abs(bz-az)));
+        wall((ax+bx)/2,(az+bz)/2,Math.max(.26,Math.abs(bx-ax)),Math.max(.26,Math.abs(bz-az)),1.25);
       }
       fence(l,n,r,n);fence(l,n,l,f);fence(r,n,r,f);fence(l,f,s.x-gap,f);fence(s.x+gap,f,r,f);
       void imported.batch('fence',building,placements,placeholder);

@@ -4,7 +4,7 @@ import {graveyard} from './camp';
 import {createMasonrySurface,masonryWorldMeters,STONE_DETAIL_METERS} from './masonryTextures';
 
 type Kind='stone'|'masonry'|'paving'|'moss'|'iron'|'earth';
-type Wall=(x:number,z:number,w:number,d:number)=>void;
+type Wall=(x:number,z:number,w:number,d:number,jumpHeight?:number)=>void;
 const M=T.MathUtils;
 export const graveyardGateWidth=4.2;
 export const graves:readonly {x:number,z:number,style:number,scale:number,yaw:number}[]=
@@ -83,7 +83,7 @@ export function buildCemetery(parent:T.Group,height:(x:number,z:number)=>number,
       }
     }
     for(const hh of [.90,1.43])box('iron',iron,mx,hh,mz,len,.065,.09,yaw);
-    wall(mx,mz,Math.max(.7,Math.abs(bx-ax)),Math.max(.7,Math.abs(bz-az)));
+    wall(mx,mz,Math.max(.7,Math.abs(bx-ax)),Math.max(.7,Math.abs(bz-az)),1.835);
     flush();
   }
   boundary(cx-hw,cz-hd,cx+hw,cz-hd);

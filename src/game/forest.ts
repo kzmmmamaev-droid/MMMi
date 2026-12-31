@@ -1,4 +1,4 @@
-import {slopeCliffs} from './slopeCliffs';
+import {slopeCliffs,embeddedCliff} from './slopeCliffs';
 import {forestCliffs,cliffSolids,rockBlocked} from './forestCliffs';
 import {houseAccessRoads} from './houses';
 import {createSettlementModels} from './settlementModels';
@@ -24,9 +24,9 @@ export function createForest() {
   const wild=createWildSurfaces(),naturalRock=wild.material('stone-granite');
   const sceneryOcclusion=createSightlineOcclusion();
   const vendors = new T.Group();vendors.visible=false;root.add(vendors);
-  const vendorSolids:{x:number,z:number,radius:number}[]=[];
+  const vendorSolids:{x:number,z:number,radius:number,jumpTop?:number}[]=[];
   let vendorLayer=false;
-  const solids: {x:number,z:number,radius:number}[] = [];
+  const solids: {x:number,z:number,radius:number,jumpTop?:number}[] = [];
   let seed = 375;
   const rand = () => (seed = Math.imul(seed,1664525)+1013904223 >>> 0) / 4294967296;
   const range = (n:number) => (rand()*2-1)*n;
@@ -156,12 +156,14 @@ export function createForest() {
     if(!rocks.length)continue;
     const group=new T.Group(),fallback=new T.Group();root.add(group);group.add(fallback);
     const placements=rocks.map(c=>{
-      const y=height(c.x,c.z)-c.h*(c.cluster===16?.48:.13);
+      const placement=c.cluster===16?embeddedCliff(c,height):{...c,y:height(c.x,c.z)-c.h*.13};
+      const {y,h}=placement;
       const mesh=new T.Mesh(boulder,naturalRock);
-      mesh.position.set(c.x,y+c.h*.42,c.z);mesh.rotation.y=c.yaw;
-      mesh.scale.set(c.w,c.h,c.d);mesh.castShadow=true;mesh.receiveShadow=true;fallback.add(mesh);
+      boulder.computeBoundingBox();const bounds=boulder.boundingBox!,size=bounds.getSize(new T.Vector3());
+      mesh.position.set(c.x,y-bounds.min.y*h/size.y,c.z);mesh.rotation.y=c.yaw;
+      mesh.scale.set(c.w/size.x,h/size.y,c.d/size.z);mesh.castShadow=true;mesh.receiveShadow=true;fallback.add(mesh);
       shade(c.x,c.z,Math.max(c.w,c.d)*.65);
-      return {...c,y};
+      return placement;
     });
     void settlementModels.batch(id,group,placements,fallback);
   }
@@ -219,6 +221,7 @@ export function createForest() {
   // Stream the small vegetation in deterministic patches rather than allocating
   // hundreds of thousands of off-screen grass blades on startup.
   const undergrowth=new Map<string,T.InstancedMesh[]>();
+  const undergrowthSolids=new Map<string,typeof solids>();
   const vegetationMat=new T.MeshStandardMaterial({roughness:1}),gemMat=new T.MeshBasicMaterial();
   let lastPlantX=Infinity,lastPlantZ=Infinity,lastPlantExtra=-1;
   function updateUndergrowth(px:number,pz:number,extra:number){
@@ -231,10 +234,18 @@ export function createForest() {
       let state=(Math.imul(a,73856093)^Math.imul(b,19349663)^81722)>>>0;
       const random=()=> (state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296;
       const objects=new Map<Shape,{m:T.Matrix4;c:T.Color}[]>();
+      const rockColliders:typeof solids=[];
       function plant(shape:Shape,c:number,x:number,y:number,z:number,w:number,h:number,d:number,spin=0,tilt=0){
         obj.position.set(x,height(x,z)+y,z);obj.rotation.set(0,spin,tilt);obj.scale.set(w,h,d);obj.updateMatrix();
         if(!objects.has(shape))objects.set(shape,[]);
         objects.get(shape)!.push({m:obj.matrix.clone(),c:new T.Color(c)});
+        if((shape==='stone'||shape==='boulder')&&w>=.38&&h>=.20){
+          const radius=Math.min(w,d)*.38;
+          // Use transformed geometry bounds, including the actual rotation.
+          shapes[shape].computeBoundingBox();
+          const bounds=shapes[shape].boundingBox!.clone().applyMatrix4(obj.matrix);
+          rockColliders.push({x,z,radius,jumpTop:bounds.max.y});
+        }
       }
       for(let i=0;i<155;i++){
         const x=(a+random())*cell,z=(b+random())*cell;
@@ -256,9 +267,9 @@ export function createForest() {
         mesh.receiveShadow=true;mesh.castShadow=shape==='boulder';mesh.computeBoundingSphere();
         root.add(mesh);meshes.push(mesh);
       }
-      undergrowth.set(key,meshes);
+      undergrowth.set(key,meshes);undergrowthSolids.set(key,rockColliders);
     }
-    for(const [key,meshes] of undergrowth)if(!needed.has(key)){for(const mesh of meshes){root.remove(mesh);mesh.dispose();}undergrowth.delete(key);}
+    for(const [key,meshes] of undergrowth)if(!needed.has(key)){for(const mesh of meshes){root.remove(mesh);mesh.dispose();}undergrowth.delete(key);undergrowthSolids.delete(key);}
   }
   const halo=canvas(128,128), grad=halo.createRadialGradient(64,64,0,64,64,64);
   grad.addColorStop(0,'#fff');grad.addColorStop(.24,'#ffffff77');grad.addColorStop(1,'#ffffff00');
@@ -392,7 +403,7 @@ export function createForest() {
     labels.push(label);(vendorLayer?vendors:root).add(label);
   }
   vendorLayer=false;
-  const {x,z}=camp;shade(x,z,2);solids.push({x,z,radius:.8});
+  const {x,z}=camp;shade(x,z,2);solids.push({x,z,radius:1.15,jumpTop:height(x,z)+.61});
   const fire={x,y:1.6,z,baseIntensity:25};
   const fireFallback=new T.Group();root.add(fireFallback);
   for(let j=0;j<13;j++){
@@ -429,7 +440,7 @@ export function createForest() {
   // Small communal fires on open ground, clear of the main walkway and quest sites.
   const villageFires=[{x:87,z:-80},{x:119,z:-74},{x:119,z:-110},{x:73,z:-75}];
   for(const p of villageFires){
-    const y=height(p.x,p.z);solids.push({...p,radius:1.05});shade(p.x,p.z,1.7);
+    const y=height(p.x,p.z);solids.push({...p,radius:1.05,jumpTop:y+.49});shade(p.x,p.z,1.7);
     for(const a of [-.56,.86]){
       const flame=new T.Mesh(sheet,flameMat);flame.position.set(p.x,y+1.23,p.z);flame.scale.setScalar(.78);flame.rotation.y=a;root.add(flame);
     }
@@ -454,7 +465,7 @@ export function createForest() {
   }
   for(const group of gateGroups.values())sceneryOcclusion.add(group);
   const hamlet=buildVillage(root,height,shade,vendors);
-  const tribes=buildTribalSettlements(root,height,shade,sceneryOcclusion.add,wild);solids.push(...tribes.fires);
+  const tribes=buildTribalSettlements(root,height,shade,sceneryOcclusion.add,wild);solids.push(...tribes.fires.map(f=>({...f,jumpTop:height(f.x,f.z)+.58})));
   const groundSurface=texturedTerrain(texture(soil),new T.CanvasTexture(control.canvas),hamlet.grainMap,naturalRock.map!);
   const groundTiles=geometries.map(geometry=>{const mesh=new T.Mesh(geometry,groundSurface.material);mesh.receiveShadow=true;mesh.visible=false;root.add(mesh);return mesh;});
   const motes=new Float32Array(180*3);
@@ -516,7 +527,13 @@ export function createForest() {
       }
   }
   function nearby(x:number,z:number){
-    const local=buckets.get(Math.floor(x/12)*256+Math.floor(z/12))??noSolids;
+    const fixed=buckets.get(Math.floor(x/12)*256+Math.floor(z/12))??noSolids;
+    const local=[...fixed];
+    // Collision patches have the same lifetime and seed as their rendered rocks.
+    for(let a=Math.floor((x-3)/24);a<=Math.floor((x+3)/24);a++)
+      for(let b=Math.floor((z-3)/24);b<=Math.floor((z+3)/24);b++)
+        for(const r of undergrowthSolids.get(a+','+b)??noSolids)
+          if(Math.hypot(x-r.x,z-r.z)<r.radius+3)local.push(r);
     if(vendors.visible&&Math.hypot(x-village.x,z-village.z)<20)
       return [...local,...vendorSolids.filter(s=>Math.hypot(x-s.x,z-s.z)<s.radius+3)];
     return local;

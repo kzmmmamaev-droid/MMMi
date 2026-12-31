@@ -13,7 +13,7 @@ import {createSightlineOcclusion} from './occlusion';
 import {createMasonrySurface,masonryWorldMeters} from './masonryTextures';
 
 export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,shade:(x:number,z:number,r:number)=>void,vendors:T.Group){
-  const walls:{minX:number,maxX:number,minZ:number,maxZ:number}[]=[];
+  const walls:{minX:number,maxX:number,minZ:number,maxZ:number,jumpTop?:number}[]=[];
   const district=new T.Group();
   root.add(district);
   const wood=0x513627,oak=0x865937,stone=0x68636a,iron=0x252326,brass=0xc78943;
@@ -59,8 +59,8 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
     const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({vertexColors:true,map:photo?.map??grainMap,bumpMap:photo?.bumpMap??null,bumpScale:.018,roughness:.86}));
     mesh.receiveShadow=true;parent.add(mesh);return mesh;
   }
-  function wall(x:number,z:number,w:number,d:number){
-    walls.push({minX:x-w/2,maxX:x+w/2,minZ:z-d/2,maxZ:z+d/2});
+  function wall(x:number,z:number,w:number,d:number,jumpHeight?:number){
+    walls.push({minX:x-w/2,maxX:x+w/2,minZ:z-d/2,maxZ:z+d/2,...(jumpHeight===undefined?{}:{jumpTop:height(x,z)+jumpHeight})});
   }
   const homes=makeHouseKit(district,wall,shade,occlusion.add,height);
   function finishProps(fade=true,parent=district){

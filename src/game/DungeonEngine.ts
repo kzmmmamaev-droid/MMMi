@@ -17,7 +17,7 @@ import {isQuadruped,quadrupedGait} from './quadrupedGait';
 import {CORPSE_LIFETIME,CorpseMotion,corpseVariant} from './corpseMotion';
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
-import {advanceJump,jumpPose,JUMP_TAKEOFF,JUMP_FLIGHT,JUMP_VELOCITY,stepFlight,type AirFlight} from './heroJump';
+import {advanceJump,jumpPose,JUMP_TAKEOFF,JUMP_FLIGHT,JUMP_VELOCITY,JUMP_HEIGHT,JUMP_GRAVITY,stepFlight,type AirFlight} from './heroJump';
 import {slopeTravelBlocked,steepGrade} from './terrainSlopes';
 import {joystickSteering} from './joystickSteering';
 import {advancePlague,startPlague,plagueDamageRange,plagueRadius,PLAGUE_COLOR,PLAGUE_RANGE,type PlagueState} from './plague';
@@ -203,6 +203,7 @@ interface ObstacleCircle {
   x: number;
   z: number;
   radius: number;
+  jumpTop?:number;
 }
 
 interface WallBox {
@@ -210,6 +211,7 @@ interface WallBox {
   maxX: number;
   minZ: number;
   maxZ: number;
+  jumpTop?:number;
 }
 
 interface OcclusionMaterialState {
@@ -484,6 +486,7 @@ export class DungeonEngine {
   private attackCooldown = 0;
   private jumpTime = -1;
   private airFlight:AirFlight|null=null;
+  private perchY:number|null=null;
   private invulnTimer = 0;
   private hitFlashTimer = 0;
 
@@ -936,7 +939,7 @@ export class DungeonEngine {
   private loadFloor(floorNum: number, returning = false): void {
     const visit=floorNum?this.floorVisits.get(this.visitKey(floorNum)):undefined;
     this.entryPos=null;
-    this.jumpTime = -1;this.airFlight=null;
+    this.jumpTime = -1;this.airFlight=null;this.perchY=null;
     this.attackSwingTimer = 0;
     this.strikePending = false;
     this.attackCooldown = 0;
@@ -2342,7 +2345,7 @@ export class DungeonEngine {
     );
     this.playerX = sx;
     this.playerZ = sz;
-    this.jumpTime=-1;this.airFlight=null;
+    this.jumpTime=-1;this.airFlight=null;this.perchY=null;
     this.heroActor.root.position.set(this.playerX, this.getGroundY(this.playerX, this.playerZ), this.playerZ);
     for (let i = 0; i < this.allies.length; i++) {
       const a = this.allies[i];
@@ -2354,7 +2357,7 @@ export class DungeonEngine {
   }
 
   private regroundActiveEntities(repositionToBounds: boolean): void {
-    this.jumpTime=-1;this.airFlight=null;
+    this.jumpTime=-1;this.airFlight=null;this.perchY=null;
     const half = this.getArenaHalf();
     if (repositionToBounds) {
       const pBox = { x: this.playerX, z: this.playerZ, radius: 0.72 };
@@ -3955,19 +3958,25 @@ export class DungeonEngine {
       return hitWall;
     }
 
+    // Low outdoor obstacles have real top elevations, unlike permanent walls.
+    const feet=!this.floor&&isPlayer?(this.airFlight?.y??this.perchY??undefined):undefined;
+    const clearance=(top:number|undefined)=>feet!==undefined&&top!==undefined&&feet>=top-.025;
+    const collisionRadius=(top:number|undefined)=>feet!==undefined&&top!==undefined&&feet>=top-.22?Math.min(actor.radius,.24):actor.radius;
     // Resolve circle vs AABB partition walls
     for (const wb of this.wallBoxes) {
+      if(clearance(wb.jumpTop))continue;
+      const radius=collisionRadius(wb.jumpTop);
       const closestX = THREE.MathUtils.clamp(actor.x, wb.minX, wb.maxX);
       const closestZ = THREE.MathUtils.clamp(actor.z, wb.minZ, wb.maxZ);
       const dx = actor.x - closestX;
       const dz = actor.z - closestZ;
       const distSq = dx * dx + dz * dz;
 
-      if (distSq < actor.radius * actor.radius) {
+      if (distSq < radius * radius) {
         hitWall = true;
         if (distSq > 0.00001) {
           const dist = Math.sqrt(distSq);
-          const overlap = actor.radius - dist;
+          const overlap = radius - dist;
           actor.x += (dx / dist) * overlap;
           actor.z += (dz / dist) * overlap;
         } else {
@@ -3977,10 +3986,10 @@ export class DungeonEngine {
           const penTop = Math.abs(actor.z - wb.minZ);
           const penBot = Math.abs(wb.maxZ - actor.z);
           const m = Math.min(penLeft, penRight, penTop, penBot);
-          if (m === penLeft) actor.x = wb.minX - actor.radius;
-          else if (m === penRight) actor.x = wb.maxX + actor.radius;
-          else if (m === penTop) actor.z = wb.minZ - actor.radius;
-          else actor.z = wb.maxZ + actor.radius;
+          if (m === penLeft) actor.x = wb.minX - radius;
+          else if (m === penRight) actor.x = wb.maxX + radius;
+          else if (m === penTop) actor.z = wb.minZ - radius;
+          else actor.z = wb.maxZ + radius;
         }
       }
     }
@@ -3988,14 +3997,15 @@ export class DungeonEngine {
     // Resolve circle vs Pillar / Furniture / Prop circles
     const localObstacles=!this.floor&&this.forest?this.forest.nearby(actor.x,actor.z):this.obstacles;
     for (const obs of localObstacles) {
+      if(clearance(obs.jumpTop))continue;
       const dx = actor.x - obs.x;
       const dz = actor.z - obs.z;
-      const minD = obs.radius + actor.radius;
+      const minD = obs.radius + collisionRadius(obs.jumpTop);
       const distSq = dx * dx + dz * dz;
       if (distSq < minD * minD) {
         hitWall = true;
         const dist = Math.max(0.001, Math.sqrt(distSq));
-        actor.x = obs.x + (dx / dist) * minD;
+        actor.x = obs.x + (distSq<1e-8?1:dx / dist) * minD;
         actor.z = obs.z + (dz / dist) * minD;
       }
     }
@@ -4268,8 +4278,21 @@ export class DungeonEngine {
     }
   }
 
+  private jumpSurface(x:number,z:number,maxY:number,pad=0):number|undefined{
+    if(this.floor)return;
+    let top:number|undefined;
+    const add=(y:number|undefined)=>{if(y!==undefined&&y<=maxY&&(top===undefined||y>top))top=y;};
+    for(const w of this.wallBoxes??[]){
+      if(x>=w.minX-pad&&x<=w.maxX+pad&&z>=w.minZ-pad&&z<=w.maxZ+pad)add(w.jumpTop);
+    }
+    for(const r of this.forest?.nearby?.(x,z)??[]){
+      if(Math.hypot(x-r.x,z-r.z)<=r.radius+pad)add(r.jumpTop);
+    }
+    return top;
+  }
   private currentJumpHeight(){
-    return this.airFlight?Math.max(0,this.airFlight.y-this.getGroundY(this.playerX,this.playerZ)):jumpPose(this.jumpTime).height;
+    const ground=this.getGroundY(this.playerX,this.playerZ),feet=this.airFlight?.y??this.perchY;
+    return feet!=null?Math.max(0,feet-ground):jumpPose(this.jumpTime).height;
   }
   private updateHeroMovement(dt: number, elapsed: number): void {
     const oldX=this.playerX,oldZ=this.playerZ;
@@ -4282,8 +4305,21 @@ export class DungeonEngine {
     this.jumpTime=advanceJump(this.jumpTime,dt);
     if(wasTime<0)this.airFlight=null;
     if(!this.floor&&wasTime>=0&&wasTime<JUMP_TAKEOFF&&wasTime+dt>=JUMP_TAKEOFF){
-      this.airFlight=stepFlight({y:this.getGroundY(oldX,oldZ),v:JUMP_VELOCITY},wasTime+dt-JUMP_TAKEOFF);
-    }else if(this.airFlight)this.airFlight=stepFlight(this.airFlight,dt);
+      const base=this.perchY??this.getGroundY(oldX,oldZ);
+      // A contextual vault gives a little extra clearance near a high garden
+      // or churchyard fence, not over houses or tall defensive palisades.
+      const nearby=this.jumpSurface(oldX,oldZ,base+1.9,2.4);
+      const apex=Math.max(JUMP_HEIGHT,(nearby??base)-base+.38);
+      this.airFlight=stepFlight({y:base,v:Math.max(JUMP_VELOCITY,Math.sqrt(2*JUMP_GRAVITY*apex))},wasTime+dt-JUMP_TAKEOFF);
+      this.perchY=null;
+    }else if(this.airFlight){
+      const previousY=this.airFlight.y;
+      this.airFlight=stepFlight(this.airFlight,dt);
+      // Catch a descending jump on the top instead of pushing the hero
+      // sideways through the fence or rock.
+      const top=this.jumpSurface(oldX,oldZ,previousY+.025);
+      if(top!==undefined&&this.airFlight.v<=0&&this.airFlight.y<=top)this.airFlight={y:top,v:0};
+    }
     if(this.airFlight)this.jumpTime=Math.min(Math.max(JUMP_TAKEOFF,wasTime+dt),JUMP_TAKEOFF+JUMP_FLIGHT-.001);
     // Air movement still resolves physical walls and props.
     if(this.attackSwingTimer<=0&&!this.strikePending) {
@@ -4323,10 +4359,20 @@ export class DungeonEngine {
     }
     this.playerX = pBox.x;
     this.playerZ = pBox.z;
-    const playerY = this.getGroundY(this.playerX, this.playerZ);
-    if(this.airFlight&&this.airFlight.v<=0&&this.airFlight.y<=playerY+.035){
-      this.airFlight=null;this.jumpTime=JUMP_TAKEOFF+JUMP_FLIGHT;
+    const terrainY = this.getGroundY(this.playerX, this.playerZ);
+    if(this.perchY!=null&&!this.airFlight&&this.jumpSurface(pBox.x,pBox.z,this.perchY+.05)===undefined){
+      if(this.perchY>terrainY+.05){this.airFlight={y:this.perchY,v:0};this.jumpTime=JUMP_TAKEOFF+JUMP_FLIGHT-.001;}
+      this.perchY=null;
     }
+    if(this.airFlight&&this.airFlight.v<=0){
+      const top=this.jumpSurface(pBox.x,pBox.z,this.airFlight.y+.035);
+      const landing=Math.max(terrainY,top??terrainY);
+      if(this.airFlight.y<=landing+.035){
+        this.perchY=landing>terrainY+.04?landing:null;
+        this.airFlight=null;this.jumpTime=JUMP_TAKEOFF+JUMP_FLIGHT;
+      }
+    }
+    const playerY=Math.max(terrainY,this.perchY??terrainY);
     const jump=jumpPose(this.jumpTime);
     if(this.airFlight){jump.height=Math.max(0,this.airFlight.y-playerY);jump.airborne=true;}
     // Takeoff anticipation on the slope, then real terrain-relative landing.
@@ -5073,7 +5119,7 @@ export class DungeonEngine {
 
     if (this.hp <= 0) {
       this.setStealth(0);
-      this.jumpTime=-1;this.airFlight=null;
+      this.jumpTime=-1;this.airFlight=null;this.perchY=null;
       this.heroActor.root.position.y=this.getGroundY(this.playerX,this.playerZ);
       // Defer the world transition until combat iteration has ended.
       this.isDead = true;
@@ -5108,7 +5154,7 @@ export class DungeonEngine {
     this.moveInputX=this.moveInputY=this.joyInputX=this.joyInputY=0;
     this.attackHeld=this.cursorAimActive=this.strikePending=this.skillSwing=false;
     this.attackSwingTimer=this.attackCooldown=0;
-    this.jumpTime=-1;this.airFlight=null;
+    this.jumpTime=-1;this.airFlight=null;this.perchY=null;
     this.hitFlashTimer=this.shakeTimer=this.shakeIntensity=0;
     const hunter=residents.find(n=>n.id==='hunter')!;
     [this.playerX,this.playerZ]=this.findSafeSpawnPosition(hunter.x-1.6,hunter.z+1.45);
