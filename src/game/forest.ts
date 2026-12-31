@@ -466,7 +466,7 @@ export function createForest() {
   for(const group of gateGroups.values())sceneryOcclusion.add(group);
   const hamlet=buildVillage(root,height,shade,vendors);
   const tribes=buildTribalSettlements(root,height,shade,sceneryOcclusion.add,wild);solids.push(...tribes.fires.map(f=>({...f,jumpTop:height(f.x,f.z)+.58})));
-  const groundSurface=texturedTerrain(texture(soil),new T.CanvasTexture(control.canvas),hamlet.grainMap,naturalRock.map!);
+  const groundSurface=texturedTerrain(texture(soil),new T.CanvasTexture(control.canvas),hamlet.grainMap,naturalRock.map!,wild.material('stone-rubble').map!);
   const groundTiles=geometries.map(geometry=>{const mesh=new T.Mesh(geometry,groundSurface.material);mesh.receiveShadow=true;mesh.visible=false;root.add(mesh);return mesh;});
   const motes=new Float32Array(180*3);
   const attr=new T.BufferAttribute(motes,3);

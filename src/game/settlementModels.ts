@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {gunzipSync} from 'three/addons/libs/fflate.module.js';
+import {roundRockCrown} from './rockProfile';
 import {settlementAssets,type SettlementAsset} from './settlementAssets';
 export type Placement={x:number,y:number,z:number,w:number,h:number,d:number,yaw?:number};
 export function createSettlementModels(){
@@ -19,6 +20,7 @@ export function createSettlementModels(){
       const base=source as T.Mesh;const geometry=base.geometry.clone().applyMatrix4(base.matrixWorld);
       geometry.computeBoundingBox();const b=geometry.boundingBox!,center=b.getCenter(new T.Vector3()),size=b.getSize(new T.Vector3());
       geometry.translate(-center.x,-b.min.y,-center.z);geometry.scale(1/size.x,1/size.y,1/size.z);
+      if(id==='rock3'||id==='rock4')roundRockCrown(geometry);
       geometry.computeBoundingSphere();
       const mesh=new T.Mesh(geometry,base.material);
       mesh.userData.sourceSize=size.clone();

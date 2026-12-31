@@ -18,7 +18,7 @@ for(let i=0;i<16;i++){
   const cx=Math.cos(a)*r,cz=Math.sin(a)*r;
   for(let j=0;j<3;j++){
     const id=random()<.5?'rock3':'rock4',s=9+random()*11;
-    const w=s*(id==='rock3'?1.189:1.593),h=s*(id==='rock3'?1.439:1.341),d=s*(id==='rock3'?1.83:1.543);
+    const w=s*(id==='rock3'?1.189:1.593),h=s*(id==='rock3'?1.439:1.341)*.72,d=s*(id==='rock3'?1.83:1.543);
     const x=cx+(random()-.5)*38,z=cz+(random()-.5)*38,yaw=random()*Math.PI*2;
     const extent=Math.hypot(w,d)/2;
     if(Math.hypot(x,z)+extent>forestRadius-5||cliffRoadDistance(x,z)<extent+8||inTribalClearing(x,z,extent+8)||trails.some(t=>Math.hypot(x-t.x,z-t.z)<extent+12))continue;

@@ -21,7 +21,7 @@ export function slopeCliffs(grade:(x:number,z:number)=>number):Cliff[]{
       const x=u+.48*Math.sin(u*19.7+v*13.4),z=v+.48*Math.cos(u*11.3-v*29.1);
       if(grade(x,z)<threshold||Math.hypot(x-village.x,z-village.z)>villageRadius)continue;
       const n=(Math.sin(x*37.81+z*17.9)*43758.5)%1,random=n<0?n+1:n,s=3.6+random*1.8;
-      const w=s*1.35,d=s*.82,h=s*2.15,extent=Math.hypot(w,d)/2;
+      const w=s*1.35,d=s*.82,h=s*1.35,extent=Math.hypot(w,d)/2;
       if(roadDistance(x,z)<3.2||rocks.some(r=>Math.hypot(x-r.x,z-r.z)<(Math.max(r.w,r.d)+w)*.34))continue;
       if(houseSites.some(t=>t.open&&Math.hypot(x-t.x,z-t.z)<7+extent))continue;
       if(Math.abs(x-belfry.x)<templeHalfWidth+extent&&Math.abs(z-belfry.z)<templeHalfDepth+extent)continue;
@@ -51,6 +51,6 @@ export function embeddedCliff(c:Cliff,height:(x:number,z:number)=>number){
     const u=(i/32-.5)*c.w,v=(j/32-.5)*c.d;
     low=Math.min(low,height(c.x+u*cos+v*sin,c.z-u*sin+v*cos));
   }
-  const y=low-.9,h=Math.max(c.h,height(c.x,c.z)-y+c.h*.56);
+  const y=low-.9,h=Math.max(c.h,height(c.x,c.z)-y+c.h*.33);
   return {...c,y,h};
 }

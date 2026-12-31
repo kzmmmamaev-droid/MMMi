@@ -48,7 +48,8 @@ assert(steep>100);
 assert(outcrops.length>=20);assert(outcrops.every(c=>terrain.grade(c.x,c.z)>=Math.tan(Math.PI/3)));
 for(const c of outcrops){
   const p=embeddedCliff(c,terrain.height);
-  assert(p.h>=7.7&&p.y+p.h>terrain.height(c.x,c.z)+3.5);
+  assert(p.h>=4.8&&p.y+p.h>terrain.height(c.x,c.z)+1.55);
+  assert(p.y+p.h-terrain.height(c.x,c.z)<c.h+.01);
   for(let i=0;i<=20;i++)for(let j=0;j<=20;j++){
     const u=(i/20-.5)*c.w,v=(j/20-.5)*c.d;
     const floor=terrain.height(c.x+u*Math.cos(c.yaw)+v*Math.sin(c.yaw),c.z-u*Math.sin(c.yaw)+v*Math.cos(c.yaw));
