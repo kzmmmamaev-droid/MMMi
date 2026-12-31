@@ -3,7 +3,7 @@ import {createSettlementModels} from './settlementModels';
 import {prepareTreeGeometry,splitTreeGeometry} from './importedTrees';
 import {barkIds,type WildSurfaces} from './wildMaterials';
 import {camp,trails,village,villageRadius,belfry,templeClearingRadius,terrainSize,graveyard,tribalVillages} from './camp';
-import {ravenwoodRelief} from './ravenwoodTerrain';
+import {ravenwoodRelief,gradeVillageRoads} from './ravenwoodTerrain';
 export {templeHill} from './ravenwoodTerrain';
 
 const tau=Math.PI*2;
@@ -26,6 +26,7 @@ export function forestTerrain(){
     heights[j*(n+1)+i]=fade*(1.12*Math.sin(.165*x+.06*z)*Math.cos(.153*z)
       +.56*Math.cos(.215*z-.14*x)+.24*Math.sin(.31*x+.32*z))+ravenwoodRelief(x,z);
   }
+  gradeVillageRoads(heights,n,size);
   // Retain original ground sampling resolution while rendering only nearby tiles.
   const geometries:T.BufferGeometry[]=[];
   const h=(i:number,j:number)=>heights[Math.max(0,Math.min(n,j))*(n+1)+Math.max(0,Math.min(n,i))];
@@ -49,7 +50,15 @@ export function forestTerrain(){
     return a+b<=1?heights[k]*(1-a-b)+heights[k+1]*a+heights[k+n+1]*b:
       heights[k+n+2]*(a+b-1)+heights[k+1]*(1-b)+heights[k+n+1]*(1-a);
   }
-  return {geometries,height,dispose(){for(const geometry of geometries)geometry.dispose();}};
+  function grade(x:number,z:number){
+    const u=T.MathUtils.clamp((x/size+.5)*n,0,n),w=T.MathUtils.clamp((z/size+.5)*n,0,n);
+    const i=Math.min(n-1,Math.floor(u)),j=Math.min(n-1,Math.floor(w)),k=j*(n+1)+i;
+    const a=u-i,b=w-j;
+    const dx=a+b<=1?heights[k+1]-heights[k]:heights[k+n+2]-heights[k+n+1];
+    const dz=a+b<=1?heights[k+n+1]-heights[k]:heights[k+n+2]-heights[k+1];
+    return Math.hypot(dx,dz)/step;
+  }
+  return {geometries,height,grade,dispose(){for(const geometry of geometries)geometry.dispose();}};
 }
 
 function paint(size:number){

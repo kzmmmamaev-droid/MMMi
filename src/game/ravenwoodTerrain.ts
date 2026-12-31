@@ -1,6 +1,6 @@
 import {MathUtils as M} from 'three';
-import {camp,bellPath,belfry,graveyard,templeHalfWidth,templeHalfDepth,templeHillHeight,templeHillMargin,templeHillSlope,village,villageRadius,villageRoads} from './camp';
-import {houseSites,housePoint} from './houses';
+import {camp,branch,bellPath,belfry,graveyard,templeHalfWidth,templeHalfDepth,templeHillHeight,templeHillMargin,templeHillSlope,village,villageRadius,villageRoads} from './camp';
+import {houseSites,housePoint,houseAccessRoads} from './houses';
 
 type Terrace={minX:number,maxX:number,minZ:number,maxZ:number,y:number,blend:number};
 const rectangle=(x:number,z:number,hw:number,hd:number,y:number,blend:number):Terrace=>({minX:x-hw,maxX:x+hw,minZ:z-hd,maxZ:z+hd,y,blend});
@@ -45,8 +45,8 @@ while(pending.size){
   // The neighbouring market lane rises gradually from the square rather than
   // jumping to the hill's natural height in the narrow gaps between plots.
   if(group.some(t=>t.site.x===65.6&&t.site.z===-91))y=1.15;
-  if(group.some(t=>t.site.x===120&&t.site.z===-99.2))y=2.65;
-  if(group.some(t=>t.site.x===135.7&&t.site.z===-83.3))y=8.0;
+  if(group.some(t=>t.site.x===120&&t.site.z===-99.2))y=1.15;
+  if(group.some(t=>t.site.x===135.7&&t.site.z===-83.3))y=5.2;
   for(const t of group)t.y=y;
 }
 const terraces=[market,cellarPad,cemetery,summit,...houseTerraces];
@@ -84,4 +84,70 @@ export function ravenwoodRelief(x:number,z:number){
     const road=grade(x,z);h=M.lerp(h,road.y,road.weight);
   }
   return h*campFade;
+}
+
+/** Grade walking corridors on the same samples as the actual terrain mesh.
+ * Limit both cardinal edges so even the diagonal gradient of a rendered
+ * triangle stays below 30 degrees. Keep foundations anchored. */
+export function gradeVillageRoads(heights:Float32Array,n:number,size:number){
+  const step=size/n,stride=n+1,origin=-size/2;
+  const mask=new Uint8Array(heights.length),fixed=new Uint8Array(heights.length),nodes:number[]=[];
+  const roads=[bellPath,...villageRoads,...houseAccessRoads,branch];
+  // Flat pads remain exact; outside the built footprint the grade may change.
+  const foundations=[market,cellarPad,cemetery,
+    rectangle(belfry.x,belfry.z+2.7,templeHalfWidth+1.6,templeHalfDepth+4.4,templeHillHeight,0),
+    ...houseTerraces];
+  for(const t of foundations){
+    const l=Math.max(0,Math.ceil((t.minX-origin)/step)),r=Math.min(n,Math.floor((t.maxX-origin)/step));
+    const a=Math.max(0,Math.ceil((t.minZ-origin)/step)),b=Math.min(n,Math.floor((t.maxZ-origin)/step));
+    for(let j=a;j<=b;j++)for(let i=l;i<=r;i++)fixed[j*stride+i]=1;
+  }
+  for(const road of roads)for(let k=1;k<road.length;k++){
+    const [x,z]=road[k-1],[u,v]=road[k],dx=u-x,dz=v-z,len2=dx*dx+dz*dz;
+    if(len2<.00001)continue;
+    const width=road===bellPath?5.0:4.2;
+    const l=Math.max(1,Math.floor((Math.min(x,u)-width-origin)/step)),r=Math.min(n-1,Math.ceil((Math.max(x,u)+width-origin)/step));
+    const a=Math.max(1,Math.floor((Math.min(z,v)-width-origin)/step)),b=Math.min(n-1,Math.ceil((Math.max(z,v)+width-origin)/step));
+    for(let j=a;j<=b;j++)for(let i=l;i<=r;i++){
+      const tx=origin+i*step,tz=origin+j*step,t=M.clamp(((tx-x)*dx+(tz-z)*dz)/len2,0,1);
+      const idx=j*stride+i;if(mask[idx]||Math.hypot(tx-x-t*dx,tz-z-t*dz)>width)continue;
+      mask[idx]=1;nodes.push(idx);
+    }
+  }
+  // Opposite sweeps converge rapidly on the small road subgraph. Locked
+  // nodes never move; the other ground is deliberately not flattened.
+  const limit=step*.385;
+  for(let pass=0;pass<150;pass++){
+    let maxChange=0;
+    for(let t=0;t<nodes.length;t++){
+      const a=nodes[pass%2?t:nodes.length-1-t];
+      for(const b of [a-1,a+1,a-stride,a+stride]){
+        if(!mask[b]||fixed[a]&&fixed[b])continue;
+        const delta=heights[b]-heights[a],over=Math.abs(delta)-limit;
+        if(over<=.00001)continue;
+        const move=Math.sign(delta)*over;
+        if(fixed[a])heights[b]-=move;
+        else if(fixed[b])heights[a]+=move;
+        else{heights[a]+=move*.5;heights[b]-=move*.5;}
+        maxChange=Math.max(maxChange,over);
+      }
+    }
+    if(maxChange<.0001)break;
+  }
+  // The cathedral's longer switchback climbs along the west shoulder. Give
+  // its paved lane a continuous longitudinal grade, with a flat last turn.
+  // The adjacent farm access remains a separate, lower lane.
+  const elevations=[0,0,.35,1.15,3.8,8.5,10.45,13.4,15,15,15,15];
+  for(const idx of nodes){
+    if(fixed[idx])continue;
+    const x=origin+(idx%stride)*step,z=origin+Math.floor(idx/stride)*step;
+    let dist=Infinity,y=0;
+    for(let i=1;i<bellPath.length;i++){
+      const [a,b]=bellPath[i-1],[u,v]=bellPath[i],dx=u-a,dz=v-b;
+      const t=M.clamp(((x-a)*dx+(z-b)*dz)/(dx*dx+dz*dz),0,1),d=Math.hypot(x-a-dx*t,z-b-dz*t);
+      if(d<dist){dist=d;y=M.lerp(elevations[i-1],elevations[i],t);}
+    }
+    const w=1-M.smoothstep(dist,2.4,5.0);
+    heights[idx]=M.lerp(heights[idx],y,w);
+  }
 }

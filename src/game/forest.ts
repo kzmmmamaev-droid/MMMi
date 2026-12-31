@@ -1,3 +1,4 @@
+import {forestCliffs,cliffSolids,rockBlocked} from './forestCliffs';
 import {houseAccessRoads} from './houses';
 import {createSettlementModels} from './settlementModels';
 import {forestTerrain,woodland} from './woodland';
@@ -143,7 +144,22 @@ export function createForest() {
   };
   type Shape=keyof typeof shapes;
   const batches=new Map<string,{geo:T.BufferGeometry,light:boolean,vendor:boolean,gateKey:string|null,items:[T.Matrix4,T.Color][]}>();
-  const {geometries,height}=forestTerrain();
+  const {geometries,height,grade}=forestTerrain();
+  solids.push(...cliffSolids);
+  for(const id of ['rock3','rock4'] as const)for(let cluster=0;cluster<16;cluster++){
+    const rocks=forestCliffs.filter(c=>c.id===id&&c.cluster===cluster);
+    if(!rocks.length)continue;
+    const group=new T.Group(),fallback=new T.Group();root.add(group);group.add(fallback);
+    const placements=rocks.map(c=>{
+      const y=height(c.x,c.z)-c.h*.13;
+      const mesh=new T.Mesh(boulder,naturalRock);
+      mesh.position.set(c.x,y+c.h*.42,c.z);mesh.rotation.y=c.yaw;
+      mesh.scale.set(c.w,c.h,c.d);mesh.castShadow=true;mesh.receiveShadow=true;fallback.add(mesh);
+      shade(c.x,c.z,Math.max(c.w,c.d)*.65);
+      return {...c,y};
+    });
+    void settlementModels.batch(id,group,placements,fallback);
+  }
   const trees=woodland(root,wild);
   const obj=new T.Object3D();
   function add(shape:Shape,color:number,x:number,y:number,z:number,w:number,h:number,d:number,spin=0,tilt=0,light=false,dir?:T.Vector3){
@@ -168,7 +184,7 @@ export function createForest() {
     add('log',tint,m.x,m.y,m.z,w,a.distanceTo(b),w,0,0,false,b.clone().sub(a));
   }
   function tree(x:number,z:number,h:number,plant=true,size=1){
-    if(plant){
+    if(plant&&!rockBlocked(x,z,1)){
       trees.add(x,height(x,z),z,h,size);
       shade(x,z,2.4*h/8);
       if(Math.hypot(x,z)<forestRadius+1)solids.push({x,z,radius:h*.056});
@@ -217,7 +233,7 @@ export function createForest() {
       }
       for(let i=0;i<155;i++){
         const x=(a+random())*cell,z=(b+random())*cell;
-        if(Math.hypot(x,z)>forestRadius+3||inTribalClearing(x,z,-2)||Math.hypot(x-village.x,z-village.z)<villageRadius-1||Math.hypot(x-graveyard.x,z-graveyard.z)<graveyard.clearing-1||Math.hypot(x-belfry.x,z-belfry.z)<templeClearingRadius-1)continue;
+        if(rockBlocked(x,z,.5)||Math.hypot(x,z)>forestRadius+3||inTribalClearing(x,z,-2)||Math.hypot(x-village.x,z-village.z)<villageRadius-1||Math.hypot(x-graveyard.x,z-graveyard.z)<graveyard.clearing-1||Math.hypot(x-belfry.x,z-belfry.z)<templeClearingRadius-1)continue;
         if(trails.some(g=>Math.abs(x-g.x)<5.2&&z>g.z-7.5&&z<g.z+3.8))continue;
         if(path(x,z)<0){if(random()<.18)plant('stone',0x9b9383,x,.01,z,.3,.07,.23,random()*6);continue;}
         if(i%11===0){const w=.15+random()**3*1.4;plant(w>.8?'boulder':'stone',i%2?0x788079:0x827971,x,.07,z,w,w*(.5+.54*random()),w*(.65+.65*random()),x,random()-.5);}
@@ -434,7 +450,7 @@ export function createForest() {
   for(const group of gateGroups.values())sceneryOcclusion.add(group);
   const hamlet=buildVillage(root,height,shade,vendors);
   const tribes=buildTribalSettlements(root,height,shade,sceneryOcclusion.add,wild);solids.push(...tribes.fires);
-  const groundSurface=texturedTerrain(texture(soil),new T.CanvasTexture(control.canvas),hamlet.grainMap);
+  const groundSurface=texturedTerrain(texture(soil),new T.CanvasTexture(control.canvas),hamlet.grainMap,naturalRock.map!);
   const groundTiles=geometries.map(geometry=>{const mesh=new T.Mesh(geometry,groundSurface.material);mesh.receiveShadow=true;mesh.visible=false;root.add(mesh);return mesh;});
   const motes=new Float32Array(180*3);
   const attr=new T.BufferAttribute(motes,3);
@@ -500,7 +516,7 @@ export function createForest() {
       return [...local,...vendorSolids.filter(s=>Math.hypot(x-s.x,z-s.z)<s.radius+3)];
     return local;
   }
-  return {root,hamlet,tribalWalls:tribes.walls,solids,nearby,update,fire,height,dispose(){settlementModels.dispose();for(const npc of residentModels)npc.dispose();hamlet.dispose();tribes.dispose();trees.dispose();wild.dispose();mineral.dispose();groundSurface.dispose();for(const m of mist)m.material.dispose();}};
+  return {root,hamlet,tribalWalls:tribes.walls,solids,nearby,update,fire,height,grade,dispose(){settlementModels.dispose();for(const npc of residentModels)npc.dispose();hamlet.dispose();tribes.dispose();trees.dispose();wild.dispose();mineral.dispose();groundSurface.dispose();for(const m of mist)m.material.dispose();}};
 }
 
 // Steps rise toward the rear wall, terminating in a dark stairwell or a daylight exit.

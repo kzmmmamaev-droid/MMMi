@@ -31,13 +31,13 @@ const mock=()=>Object.assign(Object.create(proto),{
 });
 const engine=mock();engine.setJoystickVector(1,0);engine.updateHeroMovement(.1,0);
 close(engine.playerX,0);close(engine.playerZ,0);
-close(engine.playerYaw,Math.PI-.28);close(engine.cameraAzimuth,-.28);
+close(engine.playerYaw,Math.PI-.14);close(engine.cameraAzimuth,-.14);
 engine.setJoystickVector(0,-1);engine.updateHeroMovement(.1,.1);
-close(engine.playerX,Math.sin(engine.playerYaw)*.5);close(engine.playerZ,Math.cos(engine.playerYaw)*.5);
+close(engine.playerX,0);close(engine.playerZ,-.5);
 engine.setJoystickVector(0,0);const pos=[engine.playerX,engine.playerZ];engine.updateHeroMovement(.1,.2);
 assert.deepEqual([engine.playerX,engine.playerZ],pos);
 const iso=mock();iso.cameraMode='isometric';iso.setJoystickVector(-1,0);iso.updateHeroMovement(.1,0);
-close(iso.cameraAzimuth,0);close(iso.playerYaw,Math.PI+.28);
+close(iso.cameraAzimuth,0);close(iso.playerYaw,Math.PI+.14);
 const attack=mock();attack.attackSwingTimer=.3;attack.setJoystickVector(1,-1);attack.updateHeroMovement(.1,0);
 close(attack.playerYaw,Math.PI);close(attack.playerX,0);close(attack.playerZ,0);
 const keyboard=mock();keyboard.setMoveVector(1,0);keyboard.updateHeroMovement(.1,0);

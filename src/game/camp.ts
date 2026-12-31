@@ -79,6 +79,7 @@ export const villageRoads=[
   [[94,-36],[94,-20],[124,-20],[147,-45]],
   [[171,-86],[185,-74],[183,-50],[166,-36],[147,-45]],
   [[171,-86],[200,-88],[204,-110],[204,-145]],
+  [[111,-86],[120,-90],[134,-91]],
 ];
 export const belfry={x:151,z:-119};
 // The interaction is in the open courtyard, outside the temple footprint.
@@ -90,7 +91,7 @@ export const templeHillHeight=15;
 export const templeHillMargin=8.0;
 export const templeHillSlope=36.0;
 export const templeEntrance={x:belfry.x,z:belfry.z+templeHalfDepth+2};
-export const bellPath=[[94,-85],[111,-86],[120,-90],[134,-91],[145,-96],[templeEntrance.x,templeEntrance.z]];
+export const bellPath=[[94,-85],[111,-86],[113,-91],[113,-110],[113,-126],[122,-137],[128,-135],[134,-129],[137,-120],[137,-110],[137,templeEntrance.z],[templeEntrance.x,templeEntrance.z]];
 export const villageName='Рейвенвуд';
 export const storyTitle='Спасти жителей Рейвенвуда';
 export const storyBossName='Монстр';

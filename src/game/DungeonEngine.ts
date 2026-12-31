@@ -18,6 +18,7 @@ import {CORPSE_LIFETIME,CorpseMotion,corpseVariant} from './corpseMotion';
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
 import {advanceJump,jumpPose} from './heroJump';
+import {slopeTravelBlocked,slopeFootprint,steepGrade} from './terrainSlopes';
 import {joystickSteering} from './joystickSteering';
 import {advancePlague,startPlague,plagueDamageRange,plagueRadius,PLAGUE_COLOR,PLAGUE_RANGE,type PlagueState} from './plague';
 import {camp,forestRadius,tribalVillageAt,trails,cellar,cellarExit,cellarRoute,residents,hunt,expeditionReward,offers,type Offer,type Resident} from './camp';
@@ -1606,6 +1607,7 @@ export class DungeonEngine {
     if (!this.floor && !forestSpawnAllowed(cx,cz,radius+.6)) return false;
     if (this.isPointInsideWall(cx, cz, radius + 0.35)) return false;
     if (this.floor && this.getGroundY(cx, cz) > 2.4) return false;
+      if(!this.floor&&this.forest?.grade&&steepGrade(slopeFootprint(this.forest.grade,cx,cz,.72)))return false;
 
     if (Math.hypot(cx - this.playerX, cz - this.playerZ) < radius + 2.3) return false;
     if (Math.hypot(cx - this.portalPos.x, cz - this.portalPos.z) < radius + 1.4) return false;
@@ -2286,6 +2288,7 @@ export class DungeonEngine {
       if (Math.abs(cx) > half - 1.6 || Math.abs(cz) > half - 1.6) return false;
       if (this.isPointInsideWall(cx, cz, 0.95)) return false;
       if (this.floor && this.getGroundY(cx, cz) > 2.4) return false;
+      if(!this.floor&&this.forest?.grade&&steepGrade(slopeFootprint(this.forest.grade,cx,cz,.72)))return false;
       for (let i = 0; i < this.obstacles.length; i++) {
         const obs = this.obstacles[i];
         if (Math.hypot(cx - obs.x, cz - obs.z) < obs.radius + 1.05) return false;
@@ -4020,8 +4023,16 @@ export class DungeonEngine {
     const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.28));
     let blocked=false;
     for(let i=0;i<steps;i++){
-      actor.x+=dx/steps;actor.z+=dz/steps;
+      const x=actor.x,z=actor.z,nx=x+dx/steps,nz=z+dz/steps;
+      const grade=!this.floor?this.forest?.grade:undefined;
+      const invalid=(a:number,b:number)=>grade&&slopeTravelBlocked(grade,x,z,a,b,actor.radius);
+      if(invalid(nx,nz)){
+        blocked=true;
+        if(!invalid(nx,z))actor.x=nx;
+        else if(!invalid(x,nz))actor.z=nz;
+      }else{actor.x=nx;actor.z=nz;}
       blocked=this.constrainToArena(actor,isPlayer)||blocked;
+      if(invalid(actor.x,actor.z)){actor.x=x;actor.z=z;blocked=true;}
     }
     return blocked;
   }
@@ -4267,7 +4278,8 @@ export class DungeonEngine {
     // Air movement follows the ordinary camera-relative input and speed;
     // no horizontal boost, teleport or ability to tunnel through walls.
     if(this.attackSwingTimer<=0&&!this.strikePending) {
-      const steering=joystickSteering(this.joyInputX,this.joyInputY,this.playerYaw,dt);
+      const view=this.movementInWorld(0,-1);
+      const steering=joystickSteering(this.joyInputX,this.joyInputY,this.playerYaw,dt,Math.atan2(view.x,view.z));
       const mag = Math.hypot(this.moveInputX, this.moveInputY);
       if(steering.active){
         this.playerYaw=steering.heading;
@@ -4296,7 +4308,10 @@ export class DungeonEngine {
       }
     }
 
-    if(!moved)this.constrainToArena(pBox,true);
+    if(!moved){
+      this.constrainToArena(pBox,true);
+      if(!this.floor&&this.forest?.grade&&slopeTravelBlocked(this.forest.grade,oldX,oldZ,pBox.x,pBox.z,pBox.radius)){pBox.x=oldX;pBox.z=oldZ;}
+    }
     this.playerX = pBox.x;
     this.playerZ = pBox.z;
     const playerY = this.getGroundY(this.playerX, this.playerZ);

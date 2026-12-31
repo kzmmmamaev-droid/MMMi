@@ -15,6 +15,8 @@ uniform sampler2D terrainAtlas;
 uniform sampler2D terrainControl;
 uniform sampler2D soilDetail;
 uniform sampler2D pavedMap;
+uniform sampler2D cliffMap;
+varying vec3 vTerrainPoint;
 uniform float terrainReady;
 float terrainHash(vec2 p){
   return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);
@@ -44,7 +46,7 @@ vec3 groundRange(float index,vec2 metres){
 }
 `;
 
-export function texturedTerrain(soil:T.Texture,control:T.Texture,detail:T.Texture){
+export function texturedTerrain(soil:T.Texture,control:T.Texture,detail:T.Texture,cliff:T.Texture){
   const paving=createMasonrySurface('darkCobble');
   const ready={value:0};
   let disposed=false;
@@ -63,6 +65,8 @@ export function texturedTerrain(soil:T.Texture,control:T.Texture,detail:T.Textur
     shader.uniforms.soilDetail={value:detail};
     shader.uniforms.pavedMap={value:paving.map};
     shader.uniforms.terrainReady=ready;
+    shader.uniforms.cliffMap={value:cliff};
+    shader.vertexShader='varying vec3 vTerrainPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvTerrainPoint=position;');
     shader.fragmentShader=fragment+shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       vec3 baked=diffuseColor.rgb;
@@ -95,8 +99,17 @@ export function texturedTerrain(soil:T.Texture,control:T.Texture,detail:T.Textur
       }else{
         diffuseColor.rgb=baked*(.35+.78*texture2D(soilDetail,vMapUv*174.).r);
       }
+      // World-space triplanar stone keeps steep faces from stretching.
+      vec3 cliffNormal=abs(normalize(cross(dFdx(vTerrainPoint),dFdy(vTerrainPoint))));
+      float cliffGrade=length(cliffNormal.xz)/max(cliffNormal.y,.0001);
+      vec3 weights=pow(cliffNormal,vec3(3.0));
+      weights/=max(dot(weights,vec3(1.0)),.0001);
+      vec3 stone=texture2D(cliffMap,vTerrainPoint.zy/2.5).rgb*weights.x+
+        texture2D(cliffMap,vTerrainPoint.xz/2.5).rgb*weights.y+
+        texture2D(cliffMap,vTerrainPoint.xy/2.5).rgb*weights.z;
+      diffuseColor.rgb=mix(diffuseColor.rgb,stone*.86,smoothstep(.43,.577350269,cliffGrade));
     `);
   };
-  material.customProgramCacheKey=()=> 'ground-atlas-v2';
+  material.customProgramCacheKey=()=> 'ground-atlas-v3';
   return {material,dispose(){disposed=true;paving.dispose();atlas.dispose();control.dispose();soil.dispose();material.dispose();}};
 }

@@ -1,3 +1,4 @@
+import {rockBlocked} from './forestCliffs';
 import { camp, campSafeRadius, village, villageRadius, belfry, templeClearingRadius, templeEntrance, trails, forestRadius, graveyard, previousForestRadius, inTribalClearing } from './camp';
 import type { EnemySpawnSpec } from './dungeonLayouts';
 import type { EnemyKind } from './models';
@@ -15,7 +16,7 @@ export function forestSheltered(x:number,z:number,padding=0):boolean {
 }
 export function forestSpawnAllowed(x:number,z:number,padding=0):boolean {
   return Math.hypot(x,z)<forestRadius-3-padding &&
-    !forestSheltered(x,z,padding) && !templeCourt(x,z,padding) &&
+    !rockBlocked(x,z,padding) && !forestSheltered(x,z,padding) && !templeCourt(x,z,padding) &&
     Math.hypot(x-belfry.x,z-belfry.z)>templeClearingRadius+padding;
 }
 
