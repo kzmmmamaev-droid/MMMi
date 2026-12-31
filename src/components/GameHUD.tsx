@@ -525,6 +525,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             ref={joyRef}
             onPointerDown={(e) => {
               if(activePointerId.current!==null)return;
+              e.preventDefault();e.stopPropagation();
               e.currentTarget.setPointerCapture(e.pointerId);
               activePointerId.current = e.pointerId;
               updateJoystick(e.clientX, e.clientY);
@@ -542,7 +543,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             onPointerCancel={e=>{if(activePointerId.current===e.pointerId)resetJoystick();}}
             onLostPointerCapture={e=>{if(activePointerId.current===e.pointerId)resetJoystick();}}
             className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-full border border-stone-600/50 flex items-center justify-center cursor-pointer"
-            style={{ backgroundColor: 'rgba(16, 13, 21, 0.58)' }}
+            style={{ backgroundColor: 'rgba(16, 13, 21, 0.58)',touchAction:'none' }}
           >
             <div className="w-14 h-14 rounded-full border border-stone-600/30 pointer-events-none" />
             <div
@@ -575,7 +576,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
             <button
               type="button"
-              onClick={onJump}
+              onPointerDown={e=>{
+                if(e.pointerType==='mouse'&&e.button!==0)return;
+                e.preventDefault();e.stopPropagation();
+                onJump();
+              }}
+              onClick={e=>{if(e.detail===0)onJump();}}
               className="relative w-12 h-12 sm:w-13 sm:h-13 rounded-full border border-stone-500/70 flex items-center justify-center text-stone-200 active:scale-90 transition-transform overflow-hidden"
               style={{ backgroundColor: 'rgba(18, 16, 24, 0.9)' }}
               title="Прыжок (Пробел / Shift)"

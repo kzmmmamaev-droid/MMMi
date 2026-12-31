@@ -1,3 +1,4 @@
+import {slopeCliffs} from './slopeCliffs';
 import {forestCliffs,cliffSolids,rockBlocked} from './forestCliffs';
 import {houseAccessRoads} from './houses';
 import {createSettlementModels} from './settlementModels';
@@ -146,12 +147,16 @@ export function createForest() {
   const batches=new Map<string,{geo:T.BufferGeometry,light:boolean,vendor:boolean,gateKey:string|null,items:[T.Matrix4,T.Color][]}>();
   const {geometries,height,grade}=forestTerrain();
   solids.push(...cliffSolids);
-  for(const id of ['rock3','rock4'] as const)for(let cluster=0;cluster<16;cluster++){
-    const rocks=forestCliffs.filter(c=>c.id===id&&c.cluster===cluster);
+  const slopeRocks=slopeCliffs(grade),allRocks=[...forestCliffs,...slopeRocks];
+  // Small collision footprints stay inside the exposed rock cores rather
+  // than extending across the surrounding walkable/jumpable slope.
+  solids.push(...slopeRocks.map(c=>({x:c.x,z:c.z,radius:Math.min(c.w,c.d)*.28})));
+  for(const id of ['rock3','rock4'] as const)for(let cluster=0;cluster<=16;cluster++){
+    const rocks=allRocks.filter(c=>c.id===id&&c.cluster===cluster);
     if(!rocks.length)continue;
     const group=new T.Group(),fallback=new T.Group();root.add(group);group.add(fallback);
     const placements=rocks.map(c=>{
-      const y=height(c.x,c.z)-c.h*.13;
+      const y=height(c.x,c.z)-c.h*(c.cluster===16?.48:.13);
       const mesh=new T.Mesh(boulder,naturalRock);
       mesh.position.set(c.x,y+c.h*.42,c.z);mesh.rotation.y=c.yaw;
       mesh.scale.set(c.w,c.h,c.d);mesh.castShadow=true;mesh.receiveShadow=true;fallback.add(mesh);

@@ -17,6 +17,7 @@ uniform sampler2D soilDetail;
 uniform sampler2D pavedMap;
 uniform sampler2D cliffMap;
 varying vec3 vTerrainPoint;
+varying float vTerrainSlope;
 uniform float terrainReady;
 float terrainHash(vec2 p){
   return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);
@@ -66,7 +67,7 @@ export function texturedTerrain(soil:T.Texture,control:T.Texture,detail:T.Textur
     shader.uniforms.pavedMap={value:paving.map};
     shader.uniforms.terrainReady=ready;
     shader.uniforms.cliffMap={value:cliff};
-    shader.vertexShader='varying vec3 vTerrainPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvTerrainPoint=position;');
+    shader.vertexShader='varying vec3 vTerrainPoint;\nvarying float vTerrainSlope;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvTerrainPoint=position;\nvTerrainSlope=acos(clamp(normal.y,0.0,1.0));');
     shader.fragmentShader=fragment+shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       vec3 baked=diffuseColor.rgb;
@@ -101,15 +102,22 @@ export function texturedTerrain(soil:T.Texture,control:T.Texture,detail:T.Textur
       }
       // World-space triplanar stone keeps steep faces from stretching.
       vec3 cliffNormal=abs(normalize(cross(dFdx(vTerrainPoint),dFdy(vTerrainPoint))));
-      float cliffGrade=length(cliffNormal.xz)/max(cliffNormal.y,.0001);
+      // Interpolated vertex slope avoids visible triangle edges. Irregular
+      // multi-scale noise feathers the stone/soil/road boundary in metres.
+      float edgeNoise=(terrainNoise(vTerrainPoint.xz*.58)-.5)*.24+
+        (terrainNoise(vTerrainPoint.xz*1.8+23.)-.5)*.095;
+      float stoneMask=smoothstep(.43,.98,vTerrainSlope+edgeNoise);
+      vec3 cliffControls=texture2D(terrainControl,vMapUv).rgb;
+      float pavement=smoothstep(.18,.88,cliffControls.b);
+      stoneMask*=1.0-.82*pavement*(1.0-smoothstep(.84,1.15,vTerrainSlope));
       vec3 weights=pow(cliffNormal,vec3(3.0));
       weights/=max(dot(weights,vec3(1.0)),.0001);
       vec3 stone=texture2D(cliffMap,vTerrainPoint.zy/2.5).rgb*weights.x+
         texture2D(cliffMap,vTerrainPoint.xz/2.5).rgb*weights.y+
         texture2D(cliffMap,vTerrainPoint.xy/2.5).rgb*weights.z;
-      diffuseColor.rgb=mix(diffuseColor.rgb,stone*.86,smoothstep(.43,.577350269,cliffGrade));
+      diffuseColor.rgb=mix(diffuseColor.rgb,stone*.86,stoneMask);
     `);
   };
-  material.customProgramCacheKey=()=> 'ground-atlas-v3';
+  material.customProgramCacheKey=()=> 'ground-atlas-v4';
   return {material,dispose(){disposed=true;paving.dispose();atlas.dispose();control.dispose();soil.dispose();material.dispose();}};
 }

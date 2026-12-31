@@ -17,8 +17,8 @@ import {isQuadruped,quadrupedGait} from './quadrupedGait';
 import {CORPSE_LIFETIME,CorpseMotion,corpseVariant} from './corpseMotion';
 import { SceneLighting } from './lighting';
 import {HeroMotion} from './heroMotion';
-import {advanceJump,jumpPose} from './heroJump';
-import {slopeTravelBlocked,slopeFootprint,steepGrade} from './terrainSlopes';
+import {advanceJump,jumpPose,JUMP_TAKEOFF,JUMP_FLIGHT,JUMP_VELOCITY,stepFlight,type AirFlight} from './heroJump';
+import {slopeTravelBlocked,steepGrade} from './terrainSlopes';
 import {joystickSteering} from './joystickSteering';
 import {advancePlague,startPlague,plagueDamageRange,plagueRadius,PLAGUE_COLOR,PLAGUE_RANGE,type PlagueState} from './plague';
 import {camp,forestRadius,tribalVillageAt,trails,cellar,cellarExit,cellarRoute,residents,hunt,expeditionReward,offers,type Offer,type Resident} from './camp';
@@ -483,6 +483,7 @@ export class DungeonEngine {
   private attackSwingTimer = 0;
   private attackCooldown = 0;
   private jumpTime = -1;
+  private airFlight:AirFlight|null=null;
   private invulnTimer = 0;
   private hitFlashTimer = 0;
 
@@ -935,7 +936,7 @@ export class DungeonEngine {
   private loadFloor(floorNum: number, returning = false): void {
     const visit=floorNum?this.floorVisits.get(this.visitKey(floorNum)):undefined;
     this.entryPos=null;
-    this.jumpTime = -1;
+    this.jumpTime = -1;this.airFlight=null;
     this.attackSwingTimer = 0;
     this.strikePending = false;
     this.attackCooldown = 0;
@@ -1607,7 +1608,7 @@ export class DungeonEngine {
     if (!this.floor && !forestSpawnAllowed(cx,cz,radius+.6)) return false;
     if (this.isPointInsideWall(cx, cz, radius + 0.35)) return false;
     if (this.floor && this.getGroundY(cx, cz) > 2.4) return false;
-      if(!this.floor&&this.forest?.grade&&steepGrade(slopeFootprint(this.forest.grade,cx,cz,.72)))return false;
+      if(!this.floor&&this.forest?.grade&&steepGrade(this.forest.grade(cx,cz)))return false;
 
     if (Math.hypot(cx - this.playerX, cz - this.playerZ) < radius + 2.3) return false;
     if (Math.hypot(cx - this.portalPos.x, cz - this.portalPos.z) < radius + 1.4) return false;
@@ -2288,7 +2289,7 @@ export class DungeonEngine {
       if (Math.abs(cx) > half - 1.6 || Math.abs(cz) > half - 1.6) return false;
       if (this.isPointInsideWall(cx, cz, 0.95)) return false;
       if (this.floor && this.getGroundY(cx, cz) > 2.4) return false;
-      if(!this.floor&&this.forest?.grade&&steepGrade(slopeFootprint(this.forest.grade,cx,cz,.72)))return false;
+      if(!this.floor&&this.forest?.grade&&steepGrade(this.forest.grade(cx,cz)))return false;
       for (let i = 0; i < this.obstacles.length; i++) {
         const obs = this.obstacles[i];
         if (Math.hypot(cx - obs.x, cz - obs.z) < obs.radius + 1.05) return false;
@@ -2341,7 +2342,7 @@ export class DungeonEngine {
     );
     this.playerX = sx;
     this.playerZ = sz;
-    this.jumpTime=-1;
+    this.jumpTime=-1;this.airFlight=null;
     this.heroActor.root.position.set(this.playerX, this.getGroundY(this.playerX, this.playerZ), this.playerZ);
     for (let i = 0; i < this.allies.length; i++) {
       const a = this.allies[i];
@@ -2353,7 +2354,7 @@ export class DungeonEngine {
   }
 
   private regroundActiveEntities(repositionToBounds: boolean): void {
-    this.jumpTime=-1;
+    this.jumpTime=-1;this.airFlight=null;
     const half = this.getArenaHalf();
     if (repositionToBounds) {
       const pBox = { x: this.playerX, z: this.playerZ, radius: 0.72 };
@@ -2920,7 +2921,7 @@ export class DungeonEngine {
   public triggerJump(): void {
     if(this.isDead||this.isPaused||this.jumpTime>=0||this.attackSwingTimer>0||this.strikePending)return;
     this.cooldowns.jump=0;
-    this.jumpTime=0;
+    this.jumpTime=0;this.airFlight=null;
     // Keep brief protection at takeoff; another jump is allowed after landing.
     this.invulnTimer=.34;
     soundEngine.playSpell('jump');
@@ -4025,7 +4026,7 @@ export class DungeonEngine {
     for(let i=0;i<steps;i++){
       const x=actor.x,z=actor.z,nx=x+dx/steps,nz=z+dz/steps;
       const grade=!this.floor?this.forest?.grade:undefined;
-      const invalid=(a:number,b:number)=>grade&&slopeTravelBlocked(grade,x,z,a,b,actor.radius);
+      const invalid=(a:number,b:number)=>grade&&slopeTravelBlocked(grade,x,z,a,b,actor.radius,this.forest?.height,isPlayer?this.airFlight?.y:undefined);
       if(invalid(nx,nz)){
         blocked=true;
         if(!invalid(nx,z))actor.x=nx;
@@ -4172,7 +4173,7 @@ export class DungeonEngine {
       units[i].occlusionDistance = Infinity;
     }
 
-    const playerY = this.getGroundY(this.playerX, this.playerZ)+jumpPose(this.jumpTime).height;
+    const playerY = this.getGroundY(this.playerX, this.playerZ)+this.currentJumpHeight();
     _occDir.set(this.playerX, playerY + 1.05 * HERO_MODEL_SCALE, this.playerZ).sub(this.camera.position);
     const camDist = _occDir.length();
     let mergedCutTriggered = false;
@@ -4267,16 +4268,24 @@ export class DungeonEngine {
     }
   }
 
+  private currentJumpHeight(){
+    return this.airFlight?Math.max(0,this.airFlight.y-this.getGroundY(this.playerX,this.playerZ)):jumpPose(this.jumpTime).height;
+  }
   private updateHeroMovement(dt: number, elapsed: number): void {
     const oldX=this.playerX,oldZ=this.playerZ;
     const pBox={x:oldX,z:oldZ,radius:.72};
     let moved=false;
 
     const previousJump=jumpPose(this.jumpTime);
+    const wasAirborne=!!this.airFlight;
+    const wasTime=this.jumpTime;
     this.jumpTime=advanceJump(this.jumpTime,dt);
-    const jump=jumpPose(this.jumpTime);
-    // Air movement follows the ordinary camera-relative input and speed;
-    // no horizontal boost, teleport or ability to tunnel through walls.
+    if(wasTime<0)this.airFlight=null;
+    if(!this.floor&&wasTime>=0&&wasTime<JUMP_TAKEOFF&&wasTime+dt>=JUMP_TAKEOFF){
+      this.airFlight=stepFlight({y:this.getGroundY(oldX,oldZ),v:JUMP_VELOCITY},wasTime+dt-JUMP_TAKEOFF);
+    }else if(this.airFlight)this.airFlight=stepFlight(this.airFlight,dt);
+    if(this.airFlight)this.jumpTime=Math.min(Math.max(JUMP_TAKEOFF,wasTime+dt),JUMP_TAKEOFF+JUMP_FLIGHT-.001);
+    // Air movement still resolves physical walls and props.
     if(this.attackSwingTimer<=0&&!this.strikePending) {
       const view=this.movementInWorld(0,-1);
       const steering=joystickSteering(this.joyInputX,this.joyInputY,this.playerYaw,dt,Math.atan2(view.x,view.z));
@@ -4310,15 +4319,20 @@ export class DungeonEngine {
 
     if(!moved){
       this.constrainToArena(pBox,true);
-      if(!this.floor&&this.forest?.grade&&slopeTravelBlocked(this.forest.grade,oldX,oldZ,pBox.x,pBox.z,pBox.radius)){pBox.x=oldX;pBox.z=oldZ;}
+      if(!this.floor&&this.forest?.grade&&slopeTravelBlocked(this.forest.grade,oldX,oldZ,pBox.x,pBox.z,pBox.radius,this.forest.height,this.airFlight?.y)){pBox.x=oldX;pBox.z=oldZ;}
     }
     this.playerX = pBox.x;
     this.playerZ = pBox.z;
     const playerY = this.getGroundY(this.playerX, this.playerZ);
-
+    if(this.airFlight&&this.airFlight.v<=0&&this.airFlight.y<=playerY+.035){
+      this.airFlight=null;this.jumpTime=JUMP_TAKEOFF+JUMP_FLIGHT;
+    }
+    const jump=jumpPose(this.jumpTime);
+    if(this.airFlight){jump.height=Math.max(0,this.airFlight.y-playerY);jump.airborne=true;}
+    // Takeoff anticipation on the slope, then real terrain-relative landing.
     this.heroActor.root.position.set(this.playerX, playerY+jump.height, this.playerZ);
     this.heroActor.root.rotation.y = this.playerYaw;
-    if(previousJump.airborne&&!jump.airborne)this.spawnParticles(this.playerX,playerY+.05,this.playerZ,0x928779,5,1.2);
+    if((wasAirborne||previousJump.airborne)&&!jump.airborne)this.spawnParticles(this.playerX,playerY+.05,this.playerZ,0x928779,5,1.2);
 
     this.attackSwingTimer=Math.max(0,this.attackSwingTimer-dt);
     const progress=1-this.attackSwingTimer/this.swingDuration;
@@ -5059,7 +5073,7 @@ export class DungeonEngine {
 
     if (this.hp <= 0) {
       this.setStealth(0);
-      this.jumpTime=-1;
+      this.jumpTime=-1;this.airFlight=null;
       this.heroActor.root.position.y=this.getGroundY(this.playerX,this.playerZ);
       // Defer the world transition until combat iteration has ended.
       this.isDead = true;
@@ -5094,7 +5108,7 @@ export class DungeonEngine {
     this.moveInputX=this.moveInputY=this.joyInputX=this.joyInputY=0;
     this.attackHeld=this.cursorAimActive=this.strikePending=this.skillSwing=false;
     this.attackSwingTimer=this.attackCooldown=0;
-    this.jumpTime=-1;
+    this.jumpTime=-1;this.airFlight=null;
     this.hitFlashTimer=this.shakeTimer=this.shakeIntensity=0;
     const hunter=residents.find(n=>n.id==='hunter')!;
     [this.playerX,this.playerZ]=this.findSafeSpawnPosition(hunter.x-1.6,hunter.z+1.45);
@@ -5400,7 +5414,7 @@ export class DungeonEngine {
       this.camera.updateProjectionMatrix();
     }
 
-    const playerY = this.getGroundY(this.playerX, this.playerZ)+jumpPose(this.jumpTime).height*.18;
+    const playerY = this.getGroundY(this.playerX, this.playerZ)+this.currentJumpHeight()*.18;
     this.cameraOrbit = dt>=.9 ? this.cameraAzimuth : THREE.MathUtils.damp(this.cameraOrbit,this.cameraAzimuth,17,dt);
     const sin=Math.sin(this.cameraOrbit), cos=Math.cos(this.cameraOrbit);
     this.cameraZoomVisual=dt>=.9?this.cameraZoom:THREE.MathUtils.damp(this.cameraZoomVisual,this.cameraZoom,7.5,dt);
