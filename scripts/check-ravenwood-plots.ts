@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import {houseSites,housePoint,houseAccessRoads} from '../src/game/houses';
+import {houseSites,housePoint,housePlot,houseAccessRoads} from '../src/game/houses';
 import {highRoad,branch,bellPath,villageRoads} from '../src/game/camp';
 const homes=houseSites.filter(s=>!s.open);
 const plots=homes.map(s=>{
- const pts=[-s.w/2-2.1,s.w/2+2.1].flatMap(x=>[-s.d/2-6.5,s.d/2+2.5].map(z=>housePoint(s,s.x+x,s.z+z)));
+ const plot=housePlot(s);const pts=[plot.left,plot.right].flatMap(x=>[plot.back,plot.front].map(z=>housePoint(s,s.x+x,s.z+z)));
  return {minX:Math.min(...pts.map(p=>p.x)),maxX:Math.max(...pts.map(p=>p.x)),minZ:Math.min(...pts.map(p=>p.z)),maxZ:Math.max(...pts.map(p=>p.z)),s};
 });
 for(const [i,a] of plots.entries()){

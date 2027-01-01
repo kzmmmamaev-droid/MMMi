@@ -1,6 +1,6 @@
 import {MathUtils as M} from 'three';
-import {camp,branch,bellPath,belfry,graveyard,templeHalfWidth,templeHalfDepth,templeHillHeight,templeHillMargin,templeHillSlope,village,villageRadius,villageRoads} from './camp';
-import {houseSites,housePoint,houseAccessRoads} from './houses';
+import {camp,branch,bellPath,belfry,graveyard,cemeteryPath,cemeteryHeight,templeHalfWidth,templeHalfDepth,templeHillHeight,templeHillMargin,templeHillSlope,village,villageRadius,villageRoads} from './camp';
+import {houseSites,housePoint,housePlot,houseAccessRoads} from './houses';
 
 type Terrace={minX:number,maxX:number,minZ:number,maxZ:number,y:number,blend:number};
 const rectangle=(x:number,z:number,hw:number,hd:number,y:number,blend:number):Terrace=>({minX:x-hw,maxX:x+hw,minZ:z-hd,maxZ:z+hd,y,blend});
@@ -10,9 +10,9 @@ const summit=rectangle(belfry.x,belfry.z,templeHalfWidth+templeHillMargin,temple
 export function templeHill(x:number,z:number){return summit.y*weight(summit,x,z);}
 // All pre-existing quest furniture, well, the three open houses and cellar
 // hatch use their original zero-height datum in the market square.
-const market=rectangle(93.5,-90,19,14,0,15);
+const market=rectangle(93.5,-90,19,15,0,15);
 const cellarPad=rectangle(111,-84.4,4.2,5.3,0,9);
-const cemetery=rectangle(graveyard.x,graveyard.z,graveyard.halfWidth+2.6,graveyard.halfDepth+2.6,11.5,14);
+const cemetery=rectangle(graveyard.x,graveyard.z,graveyard.halfWidth+2.6,graveyard.halfDepth+2.6,cemeteryHeight,14);
 function rolling(x:number,z:number){
   const localX=x-village.x,localZ=z-village.z;
   const edge=1-M.smoothstep(Math.hypot(localX,localZ),villageRadius-16,villageRadius+4);
@@ -29,7 +29,7 @@ function base(x:number,z:number){
 // the existing 1.99 m terrain grid so an interpolated triangle cannot cut
 // through the foundation at a plot corner.
 export const houseTerraces=houseSites.filter(s=>!s.open).map(s=>{
-  const pts=[-s.w/2-2.1,s.w/2+2.1].flatMap(x=>[-s.d/2-6.5,s.d/2+2.5].map(z=>housePoint(s,s.x+x,s.z+z)));
+  const plot=housePlot(s);const pts=[plot.left,plot.right].flatMap(x=>[plot.back,plot.front].map(z=>housePoint(s,s.x+x,s.z+z)));
   const minX=Math.min(...pts.map(p=>p.x)),maxX=Math.max(...pts.map(p=>p.x)),minZ=Math.min(...pts.map(p=>p.z)),maxZ=Math.max(...pts.map(p=>p.z));
   const x=(minX+maxX)/2,z=(minZ+maxZ)/2;
   return {...rectangle(x,z,(maxX-minX)/2+2.1,(maxZ-minZ)/2+2.1,base(s.x,s.z),8),site:s};
@@ -61,13 +61,13 @@ function gradedPath(points:number[][],low:number,high:number,startPadding=0,endP
     return {weight:1-M.smoothstep(d,2.1,7),y:M.lerp(low,high,M.smoothstep(station,startPadding,length-endPadding))};
   };
 }
-const approachGrade=gradedPath(bellPath,0,templeHillHeight,17,8);
+const approachGrade=gradedPath(bellPath,base(...bellPath[0] as [number,number]),templeHillHeight,3,14);
 // Approach the lower churchyard terrace from the western lanes instead of
 // sending the path over the cathedral's steep northwestern shoulder.
-const cemeteryGrade=gradedPath(villageRoads[7],.5,cemetery.y,0,3);
+const cemeteryGrade=gradedPath(cemeteryPath,templeHillHeight,cemetery.y,12,4);
 export function ravenwoodRelief(x:number,z:number){
   const campFade=M.smoothstep(Math.hypot(x-camp.x,z-camp.z),20,36);
-  if(!campFade||Math.hypot(x-village.x,z-village.z)>villageRadius+10)return 0;
+  if(!campFade||(Math.hypot(x-village.x,z-village.z)>villageRadius+10&&distance(summit,x,z)>templeHillSlope+12&&distance(cemetery,x,z)>cemetery.blend+12))return 0;
   const raw=base(x,z);
   // Inverse distance blend approaches a terrace's exact elevation as its
   // core is approached. No sudden switch from a weighted slope to flat soil.
@@ -134,20 +134,11 @@ export function gradeVillageRoads(heights:Float32Array,n:number,size:number){
     }
     if(maxChange<.0001)break;
   }
-  // The cathedral's longer switchback climbs along the west shoulder. Give
-  // its paved lane a continuous longitudinal grade, with a flat last turn.
-  // The adjacent farm access remains a separate, lower lane.
-  const elevations=[0,0,.35,1.15,3.8,8.5,10.45,13.4,15,15,15,15];
+  // Keep the new direct approach continuous from the outer lane to the summit.
   for(const idx of nodes){
     if(fixed[idx])continue;
     const x=origin+(idx%stride)*step,z=origin+Math.floor(idx/stride)*step;
-    let dist=Infinity,y=0;
-    for(let i=1;i<bellPath.length;i++){
-      const [a,b]=bellPath[i-1],[u,v]=bellPath[i],dx=u-a,dz=v-b;
-      const t=M.clamp(((x-a)*dx+(z-b)*dz)/(dx*dx+dz*dz),0,1),d=Math.hypot(x-a-dx*t,z-b-dz*t);
-      if(d<dist){dist=d;y=M.lerp(elevations[i-1],elevations[i],t);}
-    }
-    const w=1-M.smoothstep(dist,2.4,5.0);
-    heights[idx]=M.lerp(heights[idx],y,w);
+    const road=approachGrade(x,z);
+    heights[idx]=M.lerp(heights[idx],road.y,road.weight);
   }
 }

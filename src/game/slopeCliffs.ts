@@ -1,4 +1,4 @@
-import {village,villageRadius,bellPath,villageRoads,branch,belfry,templeHalfWidth,templeHalfDepth,graveyard} from './camp';
+import {village,villageRadius,bellPath,villageRoads,branch,belfry,templeHalfWidth,templeHalfDepth,templeHillSlope,templeHillMargin,graveyard} from './camp';
 import {houseAccessRoads,houseSites} from './houses';
 import {houseTerraces} from './ravenwoodTerrain';
 import type {Cliff} from './forestCliffs';
@@ -16,10 +16,10 @@ export function slopeCliffs(grade:(x:number,z:number)=>number):Cliff[]{
   const threshold=Math.tan(60*Math.PI/180),rocks:Cliff[]=[];
   // Place rocks directly on the very steep faces, away from access routes
   // and yards; embed them rather than creating a second barrier on the path.
-  for(let u=village.x-villageRadius;u<village.x+villageRadius;u+=1.3)
+  for(let u=village.x-villageRadius;u<Math.max(village.x+villageRadius,belfry.x+templeHalfWidth+templeHillMargin+templeHillSlope);u+=1.3)
     for(let v=village.z-villageRadius;v<village.z+villageRadius;v+=1.3){
       const x=u+.48*Math.sin(u*19.7+v*13.4),z=v+.48*Math.cos(u*11.3-v*29.1);
-      if(grade(x,z)<threshold||Math.hypot(x-village.x,z-village.z)>villageRadius)continue;
+      if(grade(x,z)<threshold||(Math.hypot(x-village.x,z-village.z)>villageRadius&&Math.hypot(x-belfry.x,z-belfry.z)>templeHillSlope+templeHillMargin+templeHalfDepth))continue;
       const n=(Math.sin(x*37.81+z*17.9)*43758.5)%1,random=n<0?n+1:n,s=3.6+random*1.8;
       const w=s*1.35,d=s*.82,h=s*1.35,extent=Math.hypot(w,d)/2;
       if(roadDistance(x,z)<3.2||rocks.some(r=>Math.hypot(x-r.x,z-r.z)<(Math.max(r.w,r.d)+w)*.34))continue;

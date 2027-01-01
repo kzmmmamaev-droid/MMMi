@@ -11,7 +11,8 @@ const cottage=(x:number,z:number,w:number,d:number,h:number,style:HouseStyle,tur
   const roof=style==='thatch'?0x9b8657:style==='stone'?0x687779:style==='barn'?0x705347:style==='jetty'?0x866357:0x887061;
   return {x,z,w,d,h,style,turn,yard,smoke,open:false,roof,plaster:style==='stone'?0x918a7f:style==='thatch'?0xc9b48d:0xc9bca1};
 };
-export const houseSites:HouseSite[]=[
+export const HOUSE_SCALE=1.15;
+export const houseSites:HouseSite[]=([
   // Existing quest and shop doorways remain at exactly their original positions.
   {x:94,z:-98,w:8,d:6,h:3.5,roof:0x9a6750,plaster:0xd6c6a9,open:true,style:'timber',smoke:true},
   {x:82,z:-93,w:8,d:6,h:2.87,roof:0x76818a,plaster:0xc9bba1,open:true,style:'jetty',smoke:true},
@@ -45,22 +46,27 @@ export const houseSites:HouseSite[]=[
   cottage(69.2,-158.9,6.5,7.5,3.15,'jetty',0,'back'),
   cottage(193,-137,5.7,6.3,2.7,'thatch',1,'back'),
   cottage(135.7,-83.3,5.1,4.6,2.6,'timber',2,'back'),
-];
+] satisfies HouseSite[]).map(s=>({...s,w:s.w*HOUSE_SCALE,d:s.d*HOUSE_SCALE,h:s.h*HOUSE_SCALE}));
 
 export function housePoint(s:HouseSite,x:number,z:number){
   const turn=s.turn??0,dx=x-s.x,dz=z-s.z;
   return turn===1?{x:s.x+dz,z:s.z-dx}:turn===2?{x:s.x-dx,z:s.z-dz}:turn===3?{x:s.x-dz,z:s.z+dx}:{x,z};
 }
+export function housePlot(s:HouseSite){
+  const w=s.w/(s.open?1:HOUSE_SCALE),d=s.d/(s.open?1:HOUSE_SCALE);
+  return {left:-w/2-(s.open?0:2.1),right:w/2+(s.open?0:2.1),back:-d/2-(s.open?0:6.5),front:d/2+(s.open?0:2.5)};
+}
 export function houseYard(s:HouseSite){
   if(!s.yard)return null;
   const back=s.yard==='back',q=s.yard==='left'?-1:1;
-  const width=back?s.w+1.6:7.8,depth=back?5.3:s.d+2.1;
-  return {x:back?s.x:s.x+q*(s.w/2+.75+width/2),z:back?s.z-s.d/2-.75-depth/2:s.z,w:width,d:depth,back,q};
+  const w=s.w/HOUSE_SCALE,d=s.d/HOUSE_SCALE;
+  const width=back?w+1.6:7.8,depth=back?5.3:d+2.1;
+  return {x:back?s.x:s.x+q*(w/2+.75+width/2),z:back?s.z-d/2-.75-depth/2:s.z,w:width,d:depth,back,q};
 }
 
 // Short visible paths from each open gate to its nearest public lane.
 export const houseAccessRoads=houseSites.filter(s=>!s.open).map(s=>{
-  const gate=housePoint(s,s.x,s.z+s.d/2+2.5),front=housePoint(s,s.x,s.z+s.d/2+.5);
+  const gate=housePoint(s,s.x,s.z+housePlot(s).front),front=housePoint(s,s.x,s.z+Math.min(s.d/2+.5,housePlot(s).front-.5));
   let nearest={...gate},distance=Infinity;
   for(const road of [...villageRoads,bellPath])for(let i=1;i<road.length;i++){
     const [x,z]=road[i-1],[u,v]=road[i],dx=u-x,dz=v-z;
@@ -478,7 +484,7 @@ export function makeHouseKit(parent:T.Group,wallWorld:(x:number,z:number,w:numbe
     if(!s.open){
       // A complete, independently fenced croft, with a walkable open gate
       // on the front side facing its lane. The garden occupies the back.
-      const l=s.x-s.w/2-2.1,r=s.x+s.w/2+2.1,n=s.z-s.d/2-6.5,f=s.z+s.d/2+2.5;
+      const plot=housePlot(s),l=s.x+plot.left,r=s.x+plot.right,n=s.z+plot.back,f=s.z+plot.front;
       const gap=1.35,placements:Placement[]=[],placeholder=new T.Group();
       building.add(placeholder);const fallbackGeo=new T.BoxGeometry(),fallbackMat=new T.MeshStandardMaterial({color:0x735b42,roughness:.95});
       function fence(ax:number,az:number,bx:number,bz:number){

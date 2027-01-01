@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader,type GLTF} from 'three/addons/loaders/GLTFLoader.js';
 import type {HeroClassId,ItemIconId} from './types';
+import {quarterTurnWeapon} from './weaponProportions';
 
 // Each atlas contains four independent, grip-centred meshes from the supplied
 // archive. Files 4 and 5 were identical, so there is only one copy.
@@ -54,6 +55,6 @@ export async function loadImportedWeapon(icon:ItemIconId):Promise<T.Group|undefi
     o.castShadow=true;o.receiveShadow=true;
   });
   group.add(instance);group.userData.gripCenter=[0,0,0];group.userData.gripAxis=[0,0,1];
-  group.userData.authoredWeapon=name;
+  group.userData.authoredWeapon=name;quarterTurnWeapon(group);
   return group;
 }

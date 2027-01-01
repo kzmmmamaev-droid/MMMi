@@ -92,8 +92,8 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
     const sign=new T.Mesh(new T.PlaneGeometry(3.2,.9),new T.MeshStandardMaterial({map:tex,roughness:.95}));
     sign.position.set(x,y,z);district.add(sign);shopSigns.push(sign);occlusion.add([sign]);
   }
-  shopSign(82,-89.64,3.35,'ЛАВКА','shop');
-  shopSign(106,-91.64,3.62,'КУЗНИЦА','smith');
+  shopSign(82,-89.19,3.85,'ЛАВКА','shop');
+  shopSign(106,-91.19,4.16,'КУЗНИЦА','smith');
   // Merchant's shelves with pottery, bottles, parcels and a wooden counter.
   for(const y of [.48,1.12,1.78]){
     box(oak,82,y,-95.54,4.4,.15,.65);
@@ -221,7 +221,7 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
       lid.position.z=complete?3.2:0;cellarOpening.visible=complete;
       survivors.visible=complete;peasant.setVisible(complete);vendors.visible=complete;},
     update(t:number,px:number,pz:number,dt:number,camera:T.Vector3){
-      district.visible=Math.hypot(px-village.x,pz-village.z)<villageRadius+32||Math.hypot(px-graveyard.x,pz-graveyard.z)<90;
+      district.visible=Math.hypot(px-village.x,pz-village.z)<villageRadius+32||Math.hypot(px-belfry.x,pz-belfry.z)<115||Math.hypot(px-graveyard.x,pz-graveyard.z)<90;
       if(!district.visible)return;
       homes.update(t,stage===storyCompleteStage&&Math.hypot(px-94,pz+85)<90,px,pz,camera);
       if(temple.occlusionRoot.children.length){

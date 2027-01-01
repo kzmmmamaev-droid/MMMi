@@ -1,5 +1,5 @@
 import {rockBlocked} from './forestCliffs';
-import { camp, campSafeRadius, village, villageRadius, belfry, templeClearingRadius, templeEntrance, trails, forestRadius, graveyard, previousForestRadius, inTribalClearing } from './camp';
+import { camp, campSafeRadius, bellPath, village, villageRadius, belfry, templeClearingRadius, templeEntrance, trails, forestRadius, graveyard, previousForestRadius, inTribalClearing } from './camp';
 import type { EnemySpawnSpec } from './dungeonLayouts';
 import type { EnemyKind } from './models';
 import {tribalLayouts} from './tribalLayout';
@@ -7,10 +7,15 @@ import {tribalLayouts} from './tribalLayout';
 // Keep the encounter courtyard dangerous even though the expanded village
 // reaches it. Regular forest spawns cannot occur inside the quest arena.
 const templeCourt=(x:number,z:number,padding=0)=>Math.hypot(x-templeEntrance.x,z-(templeEntrance.z+2.5))<12+padding;
+// Protect the extended paved approach without making the quest arena safe.
+const onTempleApproach=(x:number,z:number,padding=0)=>bellPath.slice(1).some(([u,v],i)=>{
+  const [a,b]=bellPath[i],dx=u-a,dz=v-b,t=Math.max(0,Math.min(1,((x-a)*dx+(z-b)*dz)/(dx*dx+dz*dz)));
+  return Math.hypot(x-a-dx*t,z-b-dz*t)<5+padding;
+});
 // Peaceful zones and dungeon entrances remain navigable even with dense encounters.
 export function forestSheltered(x:number,z:number,padding=0):boolean {
   return Math.hypot(x-camp.x,z-camp.z)<campSafeRadius+padding ||
-    (Math.hypot(x-village.x,z-village.z)<villageRadius+padding && !templeCourt(x,z)) ||
+    ((Math.hypot(x-village.x,z-village.z)<villageRadius+padding||onTempleApproach(x,z,padding)) && !templeCourt(x,z)) ||
     Math.hypot(x-graveyard.x,z-graveyard.z)<graveyard.clearing+padding ||
     trails.some(g=>Math.hypot(x-g.x,z-g.z)<9+padding);
 }

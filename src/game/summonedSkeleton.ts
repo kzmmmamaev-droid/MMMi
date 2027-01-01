@@ -1,6 +1,6 @@
 import {HumanoidStrikeRig} from './humanoidStrikeRig';
 import type {MeleeFrame} from './heroCombatPose';
-import {sizeWeapon} from './weaponProportions';
+import {sizeWeapon,quarterTurnWeapon} from './weaponProportions';
 import {loadImportedWeapon} from './importedWeapons';
 import type {ItemIconId} from './types';
 import * as T from 'three';
@@ -160,7 +160,7 @@ function createSpear(hostile=false,textures?:DungeonTextureSet){
     band.rotation.x=Math.PI/2;band.position.z=z;group.add(band);
   }
   for(const m of group.children){if(m instanceof T.Mesh){m.castShadow=true;m.receiveShadow=true;}}
-  sizeWeapon(group,[1.62,.24],new T.Vector3(0,0,.04));
+  sizeWeapon(group,[1.62,.24],new T.Vector3(0,0,.04));quarterTurnWeapon(group);
   return group;
 }
 

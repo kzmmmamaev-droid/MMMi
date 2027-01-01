@@ -78,5 +78,19 @@ export function sizeHeldParts(pivot:T.Object3D,limit:readonly [number,number]){
   const contents=new T.Group();
   for(const part of [...pivot.children])contents.add(part);
   pivot.add(contents);
-  sizeWeapon(contents,limit);
+  sizeWeapon(contents,limit);quarterTurnWeapon(contents);
+}
+
+// Turn the blade edge by a quarter turn around the actual grip axis.
+// Roll only its visual contents, leaving the hand socket, grip metadata,
+// scale and animation coordinate frame untouched.
+export function quarterTurnWeapon(group:T.Group,center=new T.Vector3().fromArray(group.userData.gripCenter??[0,0,0]),axis=new T.Vector3().fromArray(group.userData.gripAxis??[0,0,1])){
+  if(group.userData.gripQuarterTurn)return;
+  const roll=new T.Group();
+  roll.name='EdgeAlignedWeapon';
+  roll.quaternion.setFromAxisAngle(axis.clone().normalize(),Math.PI/2);
+  roll.position.copy(center).sub(center.clone().applyQuaternion(roll.quaternion));
+  for(const part of [...group.children])roll.add(part);
+  group.add(roll);
+  group.userData.gripQuarterTurn=true;
 }

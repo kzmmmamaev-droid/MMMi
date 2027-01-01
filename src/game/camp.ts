@@ -60,7 +60,9 @@ export const tribalRoads:number[][][]=[
 export const village={x:94,z:-85};
 export const villageRadius=125;
 // Separate churchyard behind the north side of the cathedral.
-export const graveyard={x:151,z:-158,halfWidth:15,halfDepth:12,clearing:23};
+export const belfry={x:246,z:-119};
+export const graveyard={x:belfry.x,z:belfry.z-39,halfWidth:15,halfDepth:12,clearing:23};
+export const cemeteryHeight=9;
 export const villageRoads=[
   [[68,-83],[77,-83],[94,-85],[111,-86]],
   [[75,-99],[75,-88],[77,-83],[77,-68],[81,-65],[94,-65],[114,-69],[123,-72]],
@@ -69,7 +71,7 @@ export const villageRoads=[
   [[94,-85],[94,-76],[94,-65],[94,-48],[94,-36]],
   [[48,-75],[62,-75],[77,-68],[81,-65]],
   [[53,-108],[67,-108],[75,-104],[86,-103]],
-  [[72,-122],[92,-122],[106,-129],[110,-130],[122,-137],[133,-142],[151,-143],[151,-146]],
+  [[72,-122],[92,-122],[106,-129],[110,-130],[122,-137],[133,-142]],
   [[123,-72],[135,-72],[143,-63],[146,-55],[147,-45]],
   [[50,-52],[72,-52],[94,-48],[113,-51],[132,-53],[147,-45]],
   [[120,-90],[113,-91],[113,-110],[113,-126],[122,-137]],
@@ -81,17 +83,19 @@ export const villageRoads=[
   [[171,-86],[200,-88],[204,-110],[204,-145]],
   [[111,-86],[120,-90],[134,-91]],
 ];
-export const belfry={x:151,z:-119};
 // The interaction is in the open courtyard, outside the temple footprint.
 export const templeScale=2.55;
 export const templeHalfWidth=3.60*templeScale;
 export const templeHalfDepth=5.50*templeScale;
-export const templeClearingRadius=29;
-export const templeHillHeight=15;
+export const templeClearingRadius=34;
+export const templeHillHeight=12;
 export const templeHillMargin=8.0;
 export const templeHillSlope=36.0;
 export const templeEntrance={x:belfry.x,z:belfry.z+templeHalfDepth+2};
-export const bellPath=[[94,-85],[111,-86],[113,-91],[113,-110],[113,-126],[122,-137],[128,-135],[134,-129],[137,-120],[137,-110],[137,templeEntrance.z],[templeEntrance.x,templeEntrance.z]];
+export const bellPath=[[171,-86],[200,-88],[templeEntrance.x,templeEntrance.z]];
+// The churchyard remains behind the relocated cathedral; its lane skirts the nave.
+export const cemeteryPath=[[templeEntrance.x,templeEntrance.z],[belfry.x-21,templeEntrance.z],[belfry.x-21,belfry.z-25],[graveyard.x,graveyard.z+graveyard.halfDepth]];
+villageRoads.push(cemeteryPath);
 export const villageName='Рейвенвуд';
 export const storyTitle='Спасти жителей Рейвенвуда';
 export const storyBossName='Монстр';
