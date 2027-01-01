@@ -48,6 +48,8 @@ try{
       assert.ok(l.clear(l.v.x+s*l.v.halfWidth,l.v.z,.8),'east/west gate');
       assert.ok(l.clear(l.v.x,l.v.z+s*l.v.halfDepth,.8),'north/south gate');
     }
+    assert.ok(l.clear(l.boss.x,l.boss.z,1.5));
+    assert.equal(l.fences.length,16);assert.ok(l.fences.every(f=>f.x1!==f.x2&&f.z1!==f.z2));
     assert.ok(l.guards.every(g=>l.clear(g.x,g.z,1.35)));
     settlement.update(1,l.v.x,l.v.z,0);await waitFor((index+1)*l.houses.length);
     assert.deepEqual([...new Set(requested.map(u=>Number(u.split('/')[3])))].sort((a,b)=>a-b),index===0?kinds:[1,2,3,4,5,6,7,8,9,10]);

@@ -216,7 +216,7 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
     villagers.push(buildNpc(survivors,height,x,z,modelId,Math.atan2(tx-x,tz-z),cloth,.90+(i%7)*.015,patrol,greetings));
   }
   const templeRegistered=new Set<T.Mesh>();
-  return {walls,mark,grainMap,setStage(n:number){stage=n;mark.visible=n<storyCompleteStage;
+  return {walls,mark,grainMap,setStage(n:number){stage=n;mark.visible=n>=0&&n<storyCompleteStage;
       const complete=n===storyCompleteStage;
       lid.position.z=complete?3.2:0;cellarOpening.visible=complete;
       survivors.visible=complete;peasant.setVisible(complete);vendors.visible=complete;},

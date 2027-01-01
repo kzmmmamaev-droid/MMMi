@@ -11,7 +11,7 @@ const geo=new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(r
 geo.computeBoundingBox();const bounds=geo.boundingBox!,center=bounds.getCenter(new T.Vector3()),size=bounds.getSize(new T.Vector3());
 geo.translate(-center.x,-bounds.min.y,-center.z);geo.scale(1/size.x,1/size.y,1/size.z);
 const letters=signLetteringGeometry(geo),p=letters.attributes.position,uv=letters.attributes.uv;
-assert(p.count>100);assert(p.count===uv.count);assert.equal(RAVENWOOD_SIGN.title,'Ravenwood');
+assert(p.count>100);assert(p.count===uv.count);assert.equal(RAVENWOOD_SIGN.title,'Рейвенвуд');
 let covered=0;
 for(let a=1;a<10;a++)for(let b=1;b<10;b++){
  const x=a/10,y=b/10;

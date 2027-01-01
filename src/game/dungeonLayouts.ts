@@ -39,6 +39,7 @@ export interface ArchwaySpec {
 }
 
 export interface EnemySpawnSpec {
+  tribalBoss?: "goblin"|"orc";
   forestHealth?: number;
   x: number;
   z: number;

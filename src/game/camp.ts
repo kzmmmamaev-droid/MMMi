@@ -19,6 +19,7 @@ export const offers = {
   moon:{npc:'merchant',title:'Лунное кольцо',cost:55,detail:'+14 маны',stats:{maxMana:14},icon:'ring_crescent_moon'},
   stone:{npc:'merchant',title:'Каменный обод',cost:55,detail:'+5 брони',stats:{armor:5},icon:'ring_carved_bone'},
   forge:{npc:'smith',title:'Закалка оружия',cost:75,detail:'+4 к урону оружия в руках. Один раз для каждого оружия.'},
+  ravenwood:{npc:'hunter',title:'Спасти жителей Рейвенвуда',cost:0,detail:'Из Рейвенвуда давно нет вестей. Найди дневник в северном доме и выясни, куда исчезли жители.'},
   expedition:{npc:'hunter',title:'Из глубин',cost:0,detail:'Пройди три этажа любого подземелья. Поднимись по последней лестнице и вернись ко мне.'},
   quest:{npc:'hunter',title:'Очистить тропы',cost:0,detail:'Убей монстров в лесу или под землёй и вернись за наградой.'},
 } as const;
@@ -39,7 +40,7 @@ export const highRoad=[[-28,761],[-45,710],[-9,648],[19,589],[-19,523],[4,451],[
 export const branch=[[29,-40],[47,-48],[63,-66],[76,-73],[77,-83],[91,-85]];
 export const tribalVillages=[
   {id:'goblin',name:'Деревня гоблинов',x:-438,z:208,halfWidth:25,halfDepth:22,clearing:40,color:0x9abb50},
-  {id:'orc',name:'Деревня орков',x:500,z:-385,halfWidth:33,halfDepth:27,clearing:49,color:0xc88165},
+  {id:'orc',name:'Деревня орков',x:500,z:-385,halfWidth:66,halfDepth:54,clearing:102,color:0xc88165},
 ] as const;
 export type TribalVillage=typeof tribalVillages[number];
 export function inTribalClearing(x:number,z:number,padding=0){

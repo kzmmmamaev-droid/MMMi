@@ -208,10 +208,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             {hud.stealthRemaining>0&&<span className="mr-2">В тенях · {Math.ceil(hud.stealthRemaining)} с</span>}
             {hud.companionName&&<span>◆ {hud.companionName}</span>}
           </div>}
-          {forest&&hud.bellStage<storyCompleteStage&&<div className="text-xs text-amber-300 pt-1">
+          {forest&&hud.bellStage>=0&&hud.bellStage<storyCompleteStage&&<div className="text-xs text-amber-300 pt-1">
             {hud.bellStage===0?villageName+' · дневник в северном доме ↗':hud.bellStage===storyCombatStage?
-              <>{storySites[hud.bellStage].goal} · {hud.floorInfo.bossHp}/{hud.floorInfo.bossMaxHp}</>:storySites[hud.bellStage].goal}
+              <>{storySites[hud.bellStage].goal}{hud.floorInfo.bossName==="Монстр"&&(" · "+hud.floorInfo.bossHp+"/"+hud.floorInfo.bossMaxHp)}</>:storySites[hud.bellStage].goal}
           </div>}
+          {forest&&hud.floorInfo.bossName&&hud.floorInfo.bossName!=='Монстр'&&<div className="text-xs text-orange-300 font-semibold">{hud.floorInfo.bossName} · {hud.floorInfo.bossHp}/{hud.floorInfo.bossMaxHp}</div>}
           {hud.bellStage===storyCompleteStage&&!hud.catacombsCleared&&<div className="text-xs text-amber-300 pt-1">
             {hud.inCatacombs?(hud.floorInfo.floor===1?(hud.floorInfo.portalOpen?'Пройдите в катакомбы через пролом':'Осмотрите шатающуюся стену в погребе'):'Исследуйте катакомбы Рейвенвуда'):'Рейвенвуд · Исследуйте погреб'}
           </div>}

@@ -1,3 +1,4 @@
+import {tribalLayouts} from './tribalLayout';
 import type {GameSave,SavedFloor} from './gameSave';
 import {mountElementalAvatar} from './elementalAvatar';
 import {WARRIOR_FURY_SECONDS,ROGUE_STUN_SECONDS,ROGUE_CRIT_SECONDS,ROGUE_CRIT_BONUS,ROGUE_CRIT_MULTIPLIER,heroLevelDamage,monsterArmor,armoredDamage,warriorFuryMultiplier,segmentCircleHit} from './classSkillEffects';
@@ -268,6 +269,7 @@ interface AltarEntity {
 }
 
 interface EnemyEntity {
+  tribalBoss?:EnemySpawnSpec["tribalBoss"];
   plague?:PlagueState;
   floorSpawnIndex?:number;
   patrol:{x:number,z:number,walk:boolean,timer:number,heading:number};
@@ -907,6 +909,15 @@ export class DungeonEngine {
   private lastTribalVillage:string|null=null;
   private forestRespawns: {spec:EnemySpawnSpec;readyAt:number}[] = [];
   private forestRespawnClock=0;
+  private tribalBossReadyAt:Partial<Record<"goblin"|"orc",number>>={};
+  private updateTribalBosses(now=Date.now()){
+    if(this.floor)return;
+    for(const {boss} of tribalLayouts){
+      const id=boss.tribalBoss!;
+      if((this.tribalBossReadyAt[id]??0)>now||this.enemies.some(e=>!e.dead&&e.tribalBoss===id)||Math.hypot(boss.x-this.playerX,boss.z-this.playerZ)>75)continue;
+      this.spawnEnemyFromSpec(boss,1,1);this.totalFloorEnemies++;
+    }
+  }
   private nextForestRespawn=0;
 
   private updateForestRespawns(dt:number):void {
@@ -1663,6 +1674,8 @@ export class DungeonEngine {
     const kind = spec.kind;
     const isElite = Boolean(spec.elite);
     const isBoss = Boolean(spec.boss);
+    const tribalBoss=spec.tribalBoss;
+    const forestScaled=!this.floor&&(!isBoss||!!tribalBoss);
     const isMiniBoss = Boolean(spec.miniBoss);
     const bossTier: BossTier = spec.bossTier ?? 'standard';
     const bossArch: BossArchetypeId | undefined = spec.bossArchetype;
@@ -1673,20 +1686,20 @@ export class DungeonEngine {
         : 1.0;
 
     const original = MONSTER_COMBAT_SPECS[kind] ?? MONSTER_COMBAT_SPECS.skeleton;
-    const initialDanger = !this.floor && !isBoss ? forestDanger(rawX,rawZ) : 0;
+    const initialDanger = forestScaled ? forestDanger(rawX,rawZ) : 0;
     const entityRadius = Math.min(isBoss ? 1.45 : 1.02, original.radius * tierScaleMult *
-      (!this.floor && !isBoss ? .86+initialDanger*.14 : 1));
+      (forestScaled ? (.86+initialDanger*.14)*(tribalBoss?1.55:1) : 1));
     const [x, z] = isBoss && !isMiniBoss
       ? [rawX, rawZ]
       : this.findSafeEnemySpawn(rawX, rawZ, entityRadius);
     // Do not place a fallback forest mob inside a tree, house or protected zone.
     if(!this.floor&&!isBoss&&!this.isEnemySpotClear(x,z,entityRadius))return;
-    const danger = !this.floor && !isBoss ? forestDanger(x,z) : 0;
+    const danger = forestScaled ? forestDanger(x,z) : 0;
     // Quadratic extra scaling keeps the starting area gentle, but makes deep woods dangerous.
     const deepWoods = danger*danger;
-    const frontier=!this.floor&&!isBoss?forestFrontier(rawX,rawZ):0;
+    const frontier=forestScaled?forestFrontier(rawX,rawZ):0;
     const tribe=!this.floor&&!isBoss?tribalVillageAt(rawX,rawZ):undefined;
-    const baseStats = this.floor ? original : isBoss ? {
+    const baseStats = this.floor ? original : isBoss&&!tribalBoss ? {
       ...original,hp:630,dmg:16,xp:125,spd:3.85,cd:1.55,range:3.15
     } : {
       ...original,
@@ -1706,7 +1719,7 @@ export class DungeonEngine {
       true
     );
     const groundY = this.getGroundY(x, z);
-    if (!this.floor&&!isBoss) actor.root.scale.setScalar(.86);
+    if(forestScaled) actor.root.scale.setScalar(tribalBoss?1.38:.86);
     actor.root.position.set(x, groundY, z);
     this.levelGroup.add(actor.root);
 
@@ -1756,16 +1769,16 @@ export class DungeonEngine {
         floorScale *
         (isElite && !isBoss ? 1.25 : 1) *
         (isBoss ? tierHpMult * miniBossHpMult : 1)
-    ) * strengthHpMult;
+    ) * strengthHpMult * (tribalBoss?10:1);
     const dmg = Math.round(
       baseStats.dmg * this.difficulty * (1 + (floorNum - 1) * 0.24) * (isBoss ? tierDmgMult * miniBossDmgMult : 1)
-    );
+    )*(tribalBoss?3:1);
 
     const imported=importedMonsterSpecies(kind,bossArch);
     const enemy: EnemyEntity = {
       patrol:{x,z,walk:false,timer:Math.random()*2,heading:0},
       id: this.nextEntityId++,
-      kind,
+      kind,tribalBoss,
       bossArchetype:bossArch,
       visual:mountMonsterAvatar(actor,imported,isBoss),
       name,
@@ -2951,7 +2964,7 @@ export class DungeonEngine {
   }
 
   // 0 diary, 1 key, 2 combat, 3 open the cellar, 4 complete.
-  private bellStage=0;
+  private bellStage=-1;
   private storyPage:number|null=null;
 
   private spawnStoryMonster(){
@@ -3033,7 +3046,11 @@ export class DungeonEngine {
     if(this.isDead || this.nearResident()?.id!==offer.npc)return 'Подойдите ближе.';
     if(this.gold<offer.cost)return 'Не хватает золота.';
     let message='';
-    if(id==='expedition'){
+    if(id==='ravenwood'){
+      if(this.bellStage>=0)return this.bellStage===storyCompleteStage?'Ты спас жителей. Благодарю!':'Задание уже принято.';
+      this.bellStage=0;this.forest?.hamlet.setStage(0);
+      message='Задание принято. Найди дневник в северном доме Рейвенвуда.';
+    }else if(id==='expedition'){
       if(this.expedition==='active')return 'Вернись после выхода из подземелья.';
       if(this.expedition==='return'){
         this.expedition='available';
@@ -3319,7 +3336,7 @@ export class DungeonEngine {
     return structuredClone({
       version:1,savedAt:Date.now(),heroClass:this.heroClass,level:this.level,xp:this.xp,xpToNext:this.xpToNext,gold:this.gold,potions:this.potions,kills:this.kills,
       statPoints:this.statPoints,skillPoints:this.skillPoints,attributes:this.attributes,skillLevels:this.skillLevels,passives:this.passives,
-      inventory:this.inventory,equipped:this.equipped,hp:this.hp,mana:this.mana,huntStart:this.huntStart,bellStage:this.bellStage,
+      inventory:this.inventory,equipped:this.equipped,hp:this.hp,mana:this.mana,huntStart:this.huntStart,bellStage:this.bellStage,tribalBossReadyAt:this.tribalBossReadyAt??{},
       catacombsCleared:this.catacombsCleared,cellarWallRevealed:this.cellarWallRevealed,expedition:this.expedition,
       routeTitle:this.route.title,floor:this.floor,x:this.playerX,z:this.playerZ,yaw:this.playerYaw,floorVisits,
       forestDrops:this.floor?[]:this.drops.map(({group,beam,...d})=>d),
@@ -3333,7 +3350,7 @@ export class DungeonEngine {
   private restoreGame(s:GameSave):void {
     this.level=s.level;this.xp=s.xp;this.xpToNext=s.xpToNext;this.gold=s.gold;this.potions=s.potions;this.kills=s.kills;
     this.statPoints=s.statPoints;this.skillPoints=s.skillPoints;this.attributes=s.attributes;this.skillLevels={...initialSkillLevels(s.heroClass),...s.skillLevels};this.passives=s.passives;
-    this.inventory=s.inventory;this.equipped=s.equipped;this.huntStart=s.huntStart;this.bellStage=s.bellStage;
+    this.inventory=s.inventory;this.equipped=s.equipped;this.huntStart=s.huntStart;this.bellStage=s.bellStage;this.tribalBossReadyAt={...s.tribalBossReadyAt};
     this.catacombsCleared=s.catacombsCleared;this.cellarWallRevealed=s.cellarWallRevealed;this.expedition=s.expedition;
     this.route=[...trails,cellarRoute].find(r=>r.title===s.routeTitle)??trails[0];
     this.floorVisits=new Map(s.floorVisits.map(([key,v])=>[key,{...v,enemies:new Map(v.enemies),chests:new Map(v.chests),altars:new Set(v.altars),barrels:new Set(v.barrels)}]));
@@ -3388,7 +3405,7 @@ export class DungeonEngine {
     this.potions = 3;
     this.kills = 0;
     this.huntStart=null;
-    this.bellStage=0;this.storyPage=null;this.catacombsCleared=false;this.cellarWallRevealed=false;this.floorVisits.clear();this.route=trails[0];
+    this.bellStage=-1;this.tribalBossReadyAt={};this.storyPage=null;this.catacombsCleared=false;this.cellarWallRevealed=false;this.floorVisits.clear();this.route=trails[0];
     this.expedition='available';
     this.drainBudget=.03;
     this.drainRemainder=0;
@@ -3571,7 +3588,9 @@ export class DungeonEngine {
     // Freeze the last rendered animation and blend it into the selected corpse pose.
     e.meleeSwing=undefined;
     e.corpse=new CorpseMotion(e.actor,ground,corpseVariant(),isQuadruped(species)?'quadruped':species==='spider'?'arachnid':'biped',this.groundForLight);
-    if(!this.floor&&!e.isBoss&&!e.isMiniBoss){
+    if(!this.floor&&e.tribalBoss){
+      this.tribalBossReadyAt[e.tribalBoss]=Date.now()+20*60*1000;
+    }else if(!this.floor&&!e.isBoss&&!e.isMiniBoss){
       this.forestRespawns.push({
         spec:{x:e.patrol.x,z:e.patrol.z,kind:e.kind,elite:e.isElite},
         readyAt:this.forestRespawnClock+60+Math.random()*30,
@@ -3602,11 +3621,17 @@ export class DungeonEngine {
     this.spawnGoldDrop(
       e.x,
       e.z,
-      Math.round(this.rewardScale * (8 + this.floor * 5) * (this.floor||e.isBoss?1:1+forestFrontier(e.patrol.x,e.patrol.z)) * (e.isBoss && !e.isMiniBoss ? 8 : e.isMiniBoss ? 4 : e.isElite ? 2 : 1))
+      Math.round(this.rewardScale * (8 + this.floor * 5) * (this.floor||e.isBoss&&!e.tribalBoss?1:1+forestFrontier(e.patrol.x,e.patrol.z)) * (e.tribalBoss?10:e.isBoss && !e.isMiniBoss ? 8 : e.isMiniBoss ? 4 : e.isElite ? 2 : 1))
     );
 
     const isMainBoss = e.isBoss && !e.isMiniBoss;
-    if(!this.floor&&isMainBoss&&this.bellStage===storyCombatStage){
+    if(!this.floor&&e.tribalBoss){
+      const rank=e.tribalBoss==="orc"?7:5;
+      this.spawnItemDrop(e.x-1.2,e.z-.6,generateLootItem(rank,this.heroClass,Math.random()<.20?"legendary":"rare"));
+      this.spawnItemDrop(e.x+1.2,e.z+.6,generateLootItem(rank,this.heroClass,Math.random()<.45?"rare":"magic"));
+      this.spawnOrbDrop(e.x,e.z+1.2);
+      this.showBanner(e.name+" повержен",3);
+    }else if(!this.floor&&isMainBoss&&this.bellStage===storyCombatStage){
       this.bellStage=3;
       this.forest!.hamlet.setStage(3);
       this.spawnItemDrop(e.x,e.z+1.6,generateLootItem(3,this.heroClass,'rare'));
@@ -4149,7 +4174,7 @@ export class DungeonEngine {
     }
     this.updateAllies(dt, elapsed);
     this.spawnNearbyForestEnemies();
-    this.updateForestRespawns(dt);
+    this.updateForestRespawns(dt);this.updateTribalBosses();
     if(this.heroClass==='necromancer')this.updatePlague(dt);
     this.updateEnemies(dt, elapsed);
     if(this.isDead){this.respawnAtCamp(elapsed);return;}
@@ -5574,7 +5599,7 @@ export class DungeonEngine {
       !this.inCellar && this.portalOpen &&
       Math.hypot(this.portalPos.x - this.playerX, this.portalPos.z - this.playerZ) < 4.6;
 
-    const boss = this.enemies.find((e) => e.isBoss && !e.isMiniBoss && !e.dead) ?? null;
+    const boss = this.enemies.filter(e=>e.isBoss&&!e.isMiniBoss&&!e.dead&&(!e.tribalBoss||Math.hypot(e.x-this.playerX,e.z-this.playerZ)<90)).sort((a,b)=>Math.hypot(a.x-this.playerX,a.z-this.playerZ)-Math.hypot(b.x-this.playerX,b.z-this.playerZ))[0]??null;
 
     const arenaHalf = this.getArenaHalf();
     const minimap: MinimapDot[] = [];

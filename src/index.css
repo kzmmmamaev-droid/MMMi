@@ -310,3 +310,17 @@
 @media(max-width:850px){.rpg-inv-shell{gap:5px}.rpg-inv-panel{border-width:10px;border-image-width:10px;padding:8px}.rpg-inv-body.inventory-body{grid-template-columns:minmax(110px,1fr) minmax(0,2.2fr) minmax(160px,1.3fr);gap:5px}.rpg-inv-tab{min-height:44px;padding:10px 4px;gap:4px}.rpg-inv-tabs{grid-template-columns:repeat(4,minmax(0,1fr)) 37px}.rpg-inv-close{min-height:40px}.rpg-hero-emblem{width:34px;height:34px}.rpg-hero-emblem svg{width:19px}.rpg-inspector-head{flex-wrap:wrap}.rpg-skill-grid{grid-template-columns:1fr}}
 @media(max-width:610px) and (orientation:portrait){.rpg-inventory-shell{gap:6px;padding:8px;background-size:cover}.rpg-inv-tabs{grid-template-columns:repeat(4,minmax(0,1fr)) 32px;gap:3px}.rpg-inv-tab{font-size:clamp(12px,3.3vw,18px);flex-direction:column;gap:3px;min-height:48px}.rpg-inv-tab svg{width:19px}.rpg-inv-body.inventory-body{grid-template-columns:1fr;gap:6px}.rpg-inv-sidebar{display:grid;grid-template-columns:1fr 1.2fr;gap:5px}.rpg-equipped-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}.rpg-equipped-grid .rpg-item-cell{padding:1px;border-width:1px}.rpg-equipped-grid .rpg-item-cell>span:not(.rpg-cell-count){font-size:8px}.rpg-backpack-grid{gap:5px}.rpg-inspector{min-height:120px}.rpg-skill-layout{grid-template-columns:1fr}.rpg-skill-layout>.rpg-inv-sidebar{display:flex}.rpg-inspector-head{flex-wrap:nowrap}.rpg-inv-panel h2{font-size:22px}.rpg-inv-panel h3{font-size:19px}}
 @media(max-height:500px) and (orientation:landscape){.rpg-inventory-shell{padding:7px;gap:5px}.rpg-inv-tab{min-height:40px;font-size:20px;padding:6px}.rpg-inv-close{min-height:40px}.rpg-inv-panel{border-width:10px;border-image-width:10px;padding:7px}}
+
+/* Conversation in the same timber, leather and copper UI as the journal. */
+.rpg-dialog-overlay{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;padding:9px;background:#080503b5;color:#e5cda8}
+.rpg-dialog-panel{width:min(540px,100%);max-height:92dvh;overflow-y:auto;overscroll-behavior:contain;border:23px solid #6c4a2b;border-image:var(--menu-panel) 12% fill / 23px stretch;background:#241a11;padding:14px 18px;box-shadow:0 12px 40px #000b}
+.rpg-dialog-name{font:700 clamp(27px,4vw,36px)/1.08 'Ravenwood Serif',Georgia,serif;color:#f2d394;text-shadow:0 2px 2px #100905}
+.rpg-dialog-greeting{font:16px/1.35 Georgia,serif;color:#dbc4a1;padding:2px 0 10px}
+.rpg-dialog-choice{border-top:1px solid #9a764b77;padding:10px 0}
+.rpg-dialog-choice h3{font:700 22px/1.12 'Ravenwood Serif',Georgia,serif;color:#f1d191}
+.rpg-dialog-action{width:100%;display:flex;justify-content:center;align-items:center;gap:12px;min-height:43px;padding:8px 17px;color:#f0d7a4;background:transparent var(--menu-button) center/100% 100% no-repeat;font:700 22px/1.1 'Ravenwood Serif',Georgia,serif;cursor:pointer;text-shadow:0 2px 2px #000}
+.rpg-dialog-action:disabled{opacity:.52;cursor:not-allowed}
+.rpg-dialog-action:not(:disabled):hover{filter:brightness(1.3)}
+.rpg-dialog-message{font-size:13px;color:#cce6b3;margin:5px 0}
+.rpg-dialog-exit{margin-top:8px}
+@media(max-height:500px){.rpg-dialog-panel{border-width:15px;border-image-width:15px;padding:8px 14px}.rpg-dialog-choice{padding:7px 0}.rpg-dialog-action{min-height:37px;font-size:19px}}

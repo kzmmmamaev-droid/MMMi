@@ -113,7 +113,7 @@ export function WorldMap({hud,zoom}:{hud:HudSnapshot;zoom:number}){
                 <polyline key={'road'+i} fill="none" stroke={i?'#ffcd61':'#c3a683'} strokeWidth={Math.max(.004,marker(.026))}
                   points={road.map(([x,z])=>[x/forestRadius,z/forestRadius].join(',')).join(' ')}/>)}
               {forest&&hud.bellStage===storyCompleteStage&&!hud.catacombsCleared&&<circle cx={cellar.x/forestRadius} cy={cellar.z/forestRadius} r={marker(.035)} fill="none" stroke="#f8c46b" strokeWidth={marker(.012)} />}
-              {forest&&hud.bellStage<storyCompleteStage&&<circle cx={storySites[hud.bellStage].x/forestRadius} cy={storySites[hud.bellStage].z/forestRadius}
+              {forest&&hud.bellStage>=0&&hud.bellStage<storyCompleteStage&&<circle cx={storySites[hud.bellStage].x/forestRadius} cy={storySites[hud.bellStage].z/forestRadius}
                 r={marker(.056)} fill="#ffca52" stroke="#382014" strokeWidth={marker(.018)}/>}
               {forest&&tribalVillages.map(v=><g key={v.id} transform={`translate(${v.x/forestRadius} ${v.z/forestRadius}) scale(${1/zoom})`}>
                 <title>{v.name}</title>

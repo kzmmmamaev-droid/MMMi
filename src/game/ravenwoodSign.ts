@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type {createSettlementModels} from './settlementModels';
-export const RAVENWOOD_SIGN={x:32,z:-40,h:3.35,w:3.35*1.2238567/1.492395,d:3.35*.176699/1.492395,yaw:Math.atan2(45,62),title:'Ravenwood'};
+export const RAVENWOOD_SIGN={x:32,z:-40,h:3.35,w:3.35*1.2238567/1.492395,d:3.35*.176699/1.492395,yaw:Math.atan2(45,62),title:'Рейвенвуд'};
 const label={left:-.445,right:.275,bottom:.665,top:.855};
 /** Project lettering directly onto the front triangles of the supplied
  * arrow, retaining the worn wood and its irregular surface. */
@@ -31,10 +31,15 @@ export function buildRavenwoodSign(parent:T.Group,height:(x:number,z:number)=>nu
     ctx.fillStyle='#30251b';ctx.fillText(title,512,170,width);map.needsUpdate=true;
   }
   draw();
-  if(typeof FontFace!=='undefined'&&document.fonts){
-    const font=new FontFace('Ravenwood Serif','url("./assets/menu-v1/cormorant-bold.woff")',{weight:'700'});
-    document.fonts.add(font);void font.load().then(draw).catch(()=>{});
-  }
+  // The custom Cyrillic hand-painted lettering is a transparent decal.
+  const artwork=new Image();
+  artwork.onload=()=>{
+    if(disposed)return;ctx.clearRect(0,0,c.width,c.height);
+    const scale=Math.min(940/artwork.naturalWidth,270/artwork.naturalHeight);
+    const w=artwork.naturalWidth*scale,h=artwork.naturalHeight*scale;
+    ctx.drawImage(artwork,(c.width-w)/2,(c.height-h)/2,w,h);map.needsUpdate=true;
+  };
+  artwork.src='./assets/menu-v1/ravenwood-lettering.webp';
   const fallback=new T.Group();group.add(fallback);
   const wood=new T.MeshStandardMaterial({color:0x786951,roughness:.96});
   const post=new T.Mesh(new T.BoxGeometry(.105,1,.65),wood);post.position.y=.5;fallback.add(post);
