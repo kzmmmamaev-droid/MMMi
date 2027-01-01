@@ -390,6 +390,7 @@ export default function App() {
       {hud && inventoryOpen && (
         <InventoryModal
           hud={hud}
+          onPotion={() => engineRef.current?.usePotion(true)}
           onClose={() => setInventoryOpen(false)}
           onEquip={(id, slot) => engineRef.current?.equipItem(id, slot)}
           onUnequip={(slot) => engineRef.current?.unequipSlot(slot)}

@@ -2934,8 +2934,8 @@ export class DungeonEngine {
     this.pushHudSnapshot();
   }
 
-  public usePotion(): void {
-    if (this.isDead || this.isPaused || this.potions <= 0 || this.potionCooldown > 0) return;
+  public usePotion(fromInventory = false): void {
+    if (this.isDead || (this.isPaused && !fromInventory) || this.potions <= 0 || this.potionCooldown > 0) return;
     const maxHp = this.getMaxHp();
     if (this.hp >= maxHp) return;
 

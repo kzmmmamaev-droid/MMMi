@@ -14,7 +14,7 @@ const classes=[{id:'warrior',icon:Sword},{id:'rogue',icon:Zap},{id:'mage',icon:F
 // custom-property URLs are resolved by CSS against the stylesheet location,
 // which otherwise produces assets/assets/ (or runtime/assets/).
 const menuTexture=(file:string)=>`url("${new URL('./assets/'+file,document.baseURI).href}")`;
-const textures=()=>({
+export const menuTextures=()=>({
  '--menu-bg':menuTexture('menu-v1/background.webp'),
  '--menu-button':menuTexture('menu-v1/button.webp'),
  '--menu-panel':menuTexture('menu-v1/panel.webp'),
@@ -22,7 +22,7 @@ const textures=()=>({
  '--menu-stone':menuTexture('wild-materials-v1/stone-granite.webp'),
 } as CSSProperties);
 let menuFont:FontFace|undefined;
-function loadMenuFont(){
+export function loadMenuFont(){
  if(menuFont||typeof FontFace==='undefined'||!document.fonts)return;
  menuFont=new FontFace('Ravenwood Serif',menuTexture('menu-v1/cormorant-bold.woff'),{weight:'700',display:'swap'});
  document.fonts.add(menuFont);
@@ -63,7 +63,7 @@ export function GameMenu({paused=false,saves,settings,onNew,onLoad,onSave,onResu
    try{if(hero)onNew(hero);else if(slot!==null)onLoad(slot);}catch(e){setNotice(e instanceof Error?e.message:'Не удалось запустить игру');}
  }
  const title=page==='save'?'Сохранить игру':page==='load'?'Загрузить игру':page==='class'?'Выбор героя':page==='settings'?'Настройки':page==='play'?'Играть':page==='confirm-exit'?'Выход':page==='closed'?'Игра завершена':paused?'Пауза':'Тёмный Предел';
- return <div className={'rpg-menu '+(paused?'rpg-menu-paused':'rpg-menu-title')} style={textures()}>
+ return <div className={'rpg-menu '+(paused?'rpg-menu-paused':'rpg-menu-title')} style={menuTextures()}>
    <div className={"rpg-menu-frame"+(page==='save'||page==='load'?' rpg-menu-slots-frame':'')} role={paused?'dialog':undefined} aria-modal={paused||undefined} aria-label={title}>
      
      <header className="rpg-menu-header">
