@@ -13,7 +13,7 @@ const gear={weapon:createStarterWeapon('warrior'),helmet:null,armor:null,greaves
 const engine=Object.assign(Object.create(proto),{
  heroClass:'warrior',level:9,xp:650,xpToNext:880,gold:400,potions:2,kills:37,statPoints:4,skillPoints:2,
  attributes:attrs,skillLevels:{skill1:1,skill2:2,skill3:1,skill4:2,skill5:0},passives:{offense:1,defense:2},
- inventory:[createStarterWeapon('warrior')],equipped:gear,hp:195,mana:55,huntStart:32,bellStage:4,tribalBossReadyAt:{goblin:Date.now()+1200000},catacombsCleared:true,
+ inventory:[createStarterWeapon('warrior')],equipped:gear,hp:195,mana:55,huntStart:32,bellStage:4,tribalBossReadyAt:{goblin:Date.now()+1200000},tribalQuestProgress:{orc:'active',goblin:'return'},catacombsCleared:true,
  cellarWallRevealed:true,expedition:'return',route:trails[0],floor:2,playerX:2,playerZ:5,playerYaw:1,
  floorVisits:new Map(),enemies:[{floorSpawnIndex:4,dead:false,hp:12},{floorSpawnIndex:6,dead:true,hp:0}],
  totalFloorEnemies:4,portalOpen:false,chests:[{id:2,opened:true,locked:false}],altars:[{id:3,used:true}],barrels:[{destroyed:true}],
@@ -35,8 +35,11 @@ const restored=Object.assign(Object.create(proto),{
 });
 restored.restoreGame(structuredClone(saved));assert.equal(restored.floor,2);assert.equal(restored.level,9);assert.equal(restored.hp,195);assert.equal(restored.mana,55);assert.equal(restored.gold,400);assert.equal(restored.bellStage,4);assert.equal(restored.allies[0].hp,55);assert.equal(restored.playerZ,5);assert.equal(restored.cooldowns.skill4,6);assert.equal(restored.warriorFuryTimer,50);assert.equal(restored.warriorFuryPower,2);
 assert.deepEqual(restored.tribalBossReadyAt,saved.tribalBossReadyAt);
+assert.deepEqual(restored.tribalQuestProgress,saved.tribalQuests);
+assert(!validateSave({...saved,tribalQuests:{orc:'invalid',goblin:'active'}}));
 assert(validateSave({...saved,bellStage:-1}));assert(!validateSave({...saved,tribalBossReadyAt:{goblin:-1}}));
-const {tribalBossReadyAt:unused,...legacySave}=saved;assert(validateSave(legacySave));
+const {tribalBossReadyAt:unused,tribalQuests:unused2,...legacySave}=saved;assert(validateSave(legacySave));
+restored.restoreGame(structuredClone(legacySave));assert.deepEqual(restored.tribalQuestProgress,{orc:'available',goblin:'available'});
 assert(!validateSave({...saved,heroClass:'invalid'}));assert(!validateSave({...saved,floor:99}));
 writeSettings({muted:true,cameraMode:'isometric'});assert.deepEqual(readSettings(),{muted:true,cameraMode:'isometric'});
 console.log('Save roundtrip: character, loot, equipment, quest state, dungeon progress, companion, cooldowns and position restored.');

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {storySites,villageName,belfry,templeHalfWidth,templeScale,storyCompleteStage,graveyard,village,villageRadius} from './camp';
+import {tribalQuests,tribalQuestIds,type QuestResident} from './tribalQuests';
 import {buildTemple} from './temple';
 import {templeCollisionBoxes} from './templeCollision';
 import {buildPeasant} from './peasant';
@@ -207,16 +208,33 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
   const mark=new T.Mesh(new T.OctahedronGeometry(.26),new T.MeshBasicMaterial({color:0xffd277}));
   district.add(mark);
   let stage=0;
+  const questWalkers:{resident:QuestResident;walker:ReturnType<typeof buildNpc>;label:T.Sprite}[]=[];
   const patrols=createVillagePatrols(walls);
   for(const [i,patrol] of patrols.entries()){
     const [x,z]=patrolPosition(patrol.points,patrol.start);
     const [tx,tz]=patrolPosition(patrol.points,patrol.start+patrol.direction*.18);
     const modelId=(i%5) as NpcModel;
     const cloth=[0x8d492e,0x498c82,0x805242,0x616d40,0x565e75][modelId];
-    villagers.push(buildNpc(survivors,height,x,z,modelId,Math.atan2(tx-x,tz-z),cloth,.90+(i%7)*.015,patrol,greetings));
+    const walker=buildNpc(survivors,height,x,z,modelId,Math.atan2(tx-x,tz-z),cloth,.90+(i%7)*.015,patrol,greetings);
+    villagers.push(walker);
+    const id=tribalQuestIds[1-i];
+    if(id){
+      const resident=tribalQuests[id].npc;
+      const canvas=document.createElement('canvas');canvas.width=512;canvas.height=112;
+      const ctx=canvas.getContext('2d')!;
+      ctx.fillStyle='#160f08e8';ctx.fillRect(4,4,504,104);ctx.strokeStyle='#c39855';ctx.lineWidth=4;ctx.strokeRect(4,4,504,104);
+      ctx.textAlign='center';ctx.fillStyle='#ffe2ab';ctx.font='bold 44px Georgia';ctx.fillText(resident.name,256,47);
+      ctx.font='25px Georgia';ctx.fillText(resident.role,256,84);
+      const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+      const label=new T.Sprite(new T.SpriteMaterial({map,depthWrite:false}));label.scale.set(3.35,.74,1);
+      label.position.copy(walker.position);label.position.y+=2.15;survivors.add(label);
+      questWalkers.push({resident,walker,label});
+    }
   }
   const templeRegistered=new Set<T.Mesh>();
-  return {walls,mark,grainMap,setStage(n:number){stage=n;mark.visible=n>=0&&n<storyCompleteStage;
+  return {walls,mark,grainMap,
+    questResidents(){return stage===storyCompleteStage?questWalkers.map(({resident,walker})=>({...resident,x:walker.position.x,z:walker.position.z})):[];},
+    setStage(n:number){stage=n;mark.visible=n>=0&&n<storyCompleteStage;
       const complete=n===storyCompleteStage;
       lid.position.z=complete?3.2:0;cellarOpening.visible=complete;
       survivors.visible=complete;peasant.setVisible(complete);vendors.visible=complete;},
@@ -231,10 +249,14 @@ export function buildVillage(root:T.Group,height:(x:number,z:number)=>number,sha
       occlusion.update(camera,new T.Vector3(px,height(px,pz),pz),dt);
       peasant.update(dt,px,pz);
       for(const npc of villagers)npc.update(dt,px,pz);
+      for(const {walker,label} of questWalkers){
+        label.position.copy(walker.position);label.position.y+=2.15;
+        label.visible=Math.hypot(px-walker.position.x,pz-walker.position.z)<28;
+      }
       const site=storySites[stage];
       if(site){
         mark.position.set(site.x,height(site.x,site.z)+[2.1,2.05,1.9,1.18][stage]+.12*Math.sin(t*3),site.z);
         mark.rotation.y=t*1.6;
       }
-    },dispose(){models.dispose();for(const npc of villagers)npc.dispose();peasant.dispose();homes.dispose();temple.dispose();cemetery.dispose();for(const sign of shopSigns){sign.geometry.dispose();const m=sign.material as T.MeshStandardMaterial;m.map?.dispose();m.dispose();}stonePhoto.dispose();solidStone.dispose();grainMap.dispose();ravenwoodSign.dispose();}};
+    },dispose(){models.dispose();for(const {label} of questWalkers){label.material.map?.dispose();label.material.dispose();}for(const npc of villagers)npc.dispose();peasant.dispose();homes.dispose();temple.dispose();cemetery.dispose();for(const sign of shopSigns){sign.geometry.dispose();const m=sign.material as T.MeshStandardMaterial;m.map?.dispose();m.dispose();}stonePhoto.dispose();solidStone.dispose();grainMap.dispose();ravenwoodSign.dispose();}};
 }

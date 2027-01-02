@@ -85,6 +85,7 @@ export function buildNpc(parent:T.Group,height:(x:number,z:number)=>number,x:num
   }
   void load().catch(error=>{if(!disposed)console.warn('NPC model unavailable',modelId,error);});
   return {
+    get position(){return anchor.position;},
     update(dt:number,px:number,pz:number){
       if(!anchor.parent?.visible||!anchor.visible){greeting?.cancel();return;}
       const distance=Math.hypot(px-anchor.position.x,pz-anchor.position.z);

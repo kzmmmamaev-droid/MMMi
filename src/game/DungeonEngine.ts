@@ -1,3 +1,4 @@
+import {freshTribalQuests,tribalQuests,questForOffer,creditTribalQuest,claimTribalQuest,type TribalQuestProgress} from './tribalQuests';
 import {tribalLayouts} from './tribalLayout';
 import type {GameSave,SavedFloor} from './gameSave';
 import {mountElementalAvatar} from './elementalAvatar';
@@ -909,6 +910,7 @@ export class DungeonEngine {
   private lastTribalVillage:string|null=null;
   private forestRespawns: {spec:EnemySpawnSpec;readyAt:number}[] = [];
   private forestRespawnClock=0;
+  private tribalQuestProgress:TribalQuestProgress=freshTribalQuests();
   private tribalBossReadyAt:Partial<Record<"goblin"|"orc",number>>={};
   private updateTribalBosses(now=Date.now()){
     if(this.floor)return;
@@ -3038,7 +3040,8 @@ export class DungeonEngine {
   }
   private nearResident(){
     if(this.floor)return;
-    return residents.find(n=>(n.id==='hunter'||this.bellStage===storyCompleteStage)&&Math.hypot(n.x-this.playerX,n.z-this.playerZ)<1.94);
+    const candidates=[...residents.filter(n=>n.id==='hunter'||this.bellStage===storyCompleteStage),...(this.bellStage===storyCompleteStage?(this.forest?.hamlet.questResidents?.()??[]):[])];
+    return candidates.filter(n=>Math.hypot(n.x-this.playerX,n.z-this.playerZ)<1.94).sort((a,b)=>Math.hypot(a.x-this.playerX,a.z-this.playerZ)-Math.hypot(b.x-this.playerX,b.z-this.playerZ))[0];
   }
 
   public campAction(id:Offer):string {
@@ -3046,7 +3049,21 @@ export class DungeonEngine {
     if(this.isDead || this.nearResident()?.id!==offer.npc)return 'Подойдите ближе.';
     if(this.gold<offer.cost)return 'Не хватает золота.';
     let message='';
-    if(id==='ravenwood'){
+    const tribalId=questForOffer(id);
+    if(tribalId){
+      if(this.bellStage!==storyCompleteStage)return 'Сначала спасите жителей Рейвенвуда.';
+      const state=this.tribalQuestProgress[tribalId];
+      const quest=tribalQuests[tribalId];
+      if(state==='active')return 'Задание ещё не выполнено.';
+      if(state==='complete')return quest.thanks;
+      if(state==='available'){
+        this.tribalQuestProgress[tribalId]='active';
+        message='Задание принято · '+quest.title;
+      }else{
+        const reward=claimTribalQuest(this.tribalQuestProgress,tribalId);
+        if(reward){this.inventory.unshift(reward);message=quest.thanks+' Награда: '+reward.name+' · в рюкзаке.';}
+      }
+    }else if(id==='ravenwood'){
       if(this.bellStage>=0)return this.bellStage===storyCompleteStage?'Ты спас жителей. Благодарю!':'Задание уже принято.';
       this.bellStage=0;this.forest?.hamlet.setStage(0);
       message='Задание принято. Найди дневник в северном доме Рейвенвуда.';
@@ -3336,7 +3353,7 @@ export class DungeonEngine {
     return structuredClone({
       version:1,savedAt:Date.now(),heroClass:this.heroClass,level:this.level,xp:this.xp,xpToNext:this.xpToNext,gold:this.gold,potions:this.potions,kills:this.kills,
       statPoints:this.statPoints,skillPoints:this.skillPoints,attributes:this.attributes,skillLevels:this.skillLevels,passives:this.passives,
-      inventory:this.inventory,equipped:this.equipped,hp:this.hp,mana:this.mana,huntStart:this.huntStart,bellStage:this.bellStage,tribalBossReadyAt:this.tribalBossReadyAt??{},
+      inventory:this.inventory,equipped:this.equipped,hp:this.hp,mana:this.mana,huntStart:this.huntStart,bellStage:this.bellStage,tribalBossReadyAt:this.tribalBossReadyAt??{},tribalQuests:this.tribalQuestProgress??freshTribalQuests(),
       catacombsCleared:this.catacombsCleared,cellarWallRevealed:this.cellarWallRevealed,expedition:this.expedition,
       routeTitle:this.route.title,floor:this.floor,x:this.playerX,z:this.playerZ,yaw:this.playerYaw,floorVisits,
       forestDrops:this.floor?[]:this.drops.map(({group,beam,...d})=>d),
@@ -3350,7 +3367,7 @@ export class DungeonEngine {
   private restoreGame(s:GameSave):void {
     this.level=s.level;this.xp=s.xp;this.xpToNext=s.xpToNext;this.gold=s.gold;this.potions=s.potions;this.kills=s.kills;
     this.statPoints=s.statPoints;this.skillPoints=s.skillPoints;this.attributes=s.attributes;this.skillLevels={...initialSkillLevels(s.heroClass),...s.skillLevels};this.passives=s.passives;
-    this.inventory=s.inventory;this.equipped=s.equipped;this.huntStart=s.huntStart;this.bellStage=s.bellStage;this.tribalBossReadyAt={...s.tribalBossReadyAt};
+    this.inventory=s.inventory;this.equipped=s.equipped;this.huntStart=s.huntStart;this.bellStage=s.bellStage;this.tribalBossReadyAt={...s.tribalBossReadyAt};this.tribalQuestProgress={...freshTribalQuests(),...s.tribalQuests};
     this.catacombsCleared=s.catacombsCleared;this.cellarWallRevealed=s.cellarWallRevealed;this.expedition=s.expedition;
     this.route=[...trails,cellarRoute].find(r=>r.title===s.routeTitle)??trails[0];
     this.floorVisits=new Map(s.floorVisits.map(([key,v])=>[key,{...v,enemies:new Map(v.enemies),chests:new Map(v.chests),altars:new Set(v.altars),barrels:new Set(v.barrels)}]));
@@ -3405,7 +3422,7 @@ export class DungeonEngine {
     this.potions = 3;
     this.kills = 0;
     this.huntStart=null;
-    this.bellStage=-1;this.tribalBossReadyAt={};this.storyPage=null;this.catacombsCleared=false;this.cellarWallRevealed=false;this.floorVisits.clear();this.route=trails[0];
+    this.bellStage=-1;this.tribalQuestProgress=freshTribalQuests();this.tribalBossReadyAt={};this.storyPage=null;this.catacombsCleared=false;this.cellarWallRevealed=false;this.floorVisits.clear();this.route=trails[0];
     this.expedition='available';
     this.drainBudget=.03;
     this.drainRemainder=0;
@@ -3590,6 +3607,7 @@ export class DungeonEngine {
     e.corpse=new CorpseMotion(e.actor,ground,corpseVariant(),isQuadruped(species)?'quadruped':species==='spider'?'arachnid':'biped',this.groundForLight);
     if(!this.floor&&e.tribalBoss){
       this.tribalBossReadyAt[e.tribalBoss]=Date.now()+20*60*1000;
+      creditTribalQuest(this.tribalQuestProgress,e.tribalBoss);
     }else if(!this.floor&&!e.isBoss&&!e.isMiniBoss){
       this.forestRespawns.push({
         spec:{x:e.patrol.x,z:e.patrol.z,kind:e.kind,elite:e.isElite},
@@ -3630,7 +3648,7 @@ export class DungeonEngine {
       this.spawnItemDrop(e.x-1.2,e.z-.6,generateLootItem(rank,this.heroClass,Math.random()<.20?"legendary":"rare"));
       this.spawnItemDrop(e.x+1.2,e.z+.6,generateLootItem(rank,this.heroClass,Math.random()<.45?"rare":"magic"));
       this.spawnOrbDrop(e.x,e.z+1.2);
-      this.showBanner(e.name+" повержен",3);
+      this.showBanner(e.name+" повержен"+(this.tribalQuestProgress[e.tribalBoss]==='return'?" · вернитесь за наградой":""),4);
     }else if(!this.floor&&isMainBoss&&this.bellStage===storyCombatStage){
       this.bellStage=3;
       this.forest!.hamlet.setStage(3);
@@ -5724,8 +5742,10 @@ export class DungeonEngine {
       huntKills:this.huntKills,
       bellStage:this.bellStage,storyPage:this.storyPage,catacombsCleared:this.catacombsCleared,inCatacombs:this.inCatacombs,
       expedition:this.expedition,
+      tribalQuests:{...this.tribalQuestProgress},
+      villageQuestNpcs:(!this.floor&&this.bellStage===storyCompleteStage?this.forest?.hamlet.questResidents?.()??[]:[]),
       canTalk:!!this.nearResident(),
-      forestAction: this.entryAction() ?? this.nearbyClue()?.action ?? this.cellarAction() ?? (this.floor || nearbyLoot ? null : this.nearResident()?.role ??
+      forestAction: this.entryAction() ?? this.nearbyClue()?.action ?? this.cellarAction() ?? (this.floor || nearbyLoot ? null : this.nearResident()?.name ??
         (trail ? trail.title+' · '+trail.grade : null) ??
         (Math.hypot(camp.x-this.playerX,camp.z-this.playerZ)<3 ? 'Отдохнуть у костра' : null)),
       nearPortal,

@@ -1,6 +1,7 @@
 import React,{useState,useEffect} from 'react';
 import {Coins,FlaskConical,Hammer,ScrollText,Shell,X} from 'lucide-react';
 import {offers,hunt,expeditionReward,type Offer,type Resident} from '../game/camp';
+import {questForResident,tribalQuests} from '../game/tribalQuests';
 import {menuTextures,loadMenuFont} from './GameMenu';
 import type {HudSnapshot} from '../game/types';
 
@@ -9,6 +10,11 @@ export function CampDialog({npc,hud,act,close}:{
 }){
   const [ring,setRing]=useState<Offer>('ring');
   const [message,setMessage]=useState('');
+  const [question,setQuestion]=useState<number|null>(null);
+  const [storyOpen,setStoryOpen]=useState(false);
+  const questId=questForResident(npc.id);
+  const quest=questId?tribalQuests[questId]:undefined;
+  const questStage=questId?hud.tribalQuests[questId]:undefined;
   useEffect(()=>{loadMenuFont()},[]);
   return <div className="rpg-dialog-overlay" style={menuTextures()} onPointerDown={e=>{if(e.target===e.currentTarget)close()}}>
     <section role="dialog" aria-modal="true" aria-label={npc.role} onClick={e=>e.stopPropagation()}
@@ -20,7 +26,23 @@ export function CampDialog({npc,hud,act,close}:{
         <button aria-label="Закрыть" onClick={close} className="p-3"><X size={20}/></button>
       </header>
       {npc.id==='hunter'&&<p className="rpg-dialog-greeting">Путник, у меня есть для тебя несколько дел.</p>}
-      {(Object.keys(offers) as Offer[]).filter(k=>offers[k].npc===npc.id).map(k=>{
+      {quest&&<><p className="rpg-dialog-greeting">{questStage==='complete'?quest.thanks:quest.greeting}</p>
+        <article className="rpg-dialog-choice">
+          <h3 className="flex items-center gap-2"><ScrollText size={18}/>{quest.title}</h3>
+          <p className="my-2 text-sm text-stone-300">{questStage==='available'?'Поговорить о задании':questStage==='active'?'Цель: '+quest.target+' · '+quest.direction:questStage==='return'?'Враг повержен. Пришло время забрать награду.':'Задание выполнено'}</p>
+          <button type="button" className="rpg-dialog-action" aria-expanded={storyOpen} onClick={()=>{setStoryOpen(v=>!v);setQuestion(null)}}>{storyOpen?'Свернуть историю':'Выслушать историю'}</button>
+          {storyOpen&&<p className="rpg-dialog-greeting pt-3">{quest.story}</p>}
+          <p className="text-sm my-3" style={{color:'#ffd275'}}>Легендарная награда · {quest.reward.name}</p>
+          <button type="button" disabled={questStage==='active'||questStage==='complete'} className="rpg-dialog-action" onClick={()=>{if(questStage==='available'&&!storyOpen){setStoryOpen(true);return;}setMessage(act(quest.offer))}}>
+            {questStage==='available'?(storyOpen?'Взять задание':'Подробнее о задании'):questStage==='active'?'Задание принято':questStage==='return'?'Забрать награду':'Награда получена'}
+          </button>
+        </article>
+        {quest.questions.map((q,i)=><article className="rpg-dialog-choice" key={q.question}>
+          <button type="button" className="rpg-dialog-action" aria-expanded={question===i} onClick={()=>setQuestion(question===i?null:i)}>{q.question}</button>
+          {question===i&&<p className="rpg-dialog-greeting pt-3">{q.answer}</p>}
+        </article>)}
+      </>}
+      {!quest&&(Object.keys(offers) as Offer[]).filter(k=>offers[k].npc===npc.id).map(k=>{
         if('stats' in offers[k] && k!=='ring')return null;
         const id=k==='ring'?ring:k;
         const item=offers[id],Icon=k==='potion'?FlaskConical:k==='forge'?Hammer:(k==='quest'||k==='expedition'||k==='ravenwood')?ScrollText:Shell;

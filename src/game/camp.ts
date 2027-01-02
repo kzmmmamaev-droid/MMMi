@@ -1,3 +1,4 @@
+import {tribalQuests,type QuestResident} from './tribalQuests';
 export const camp = {x:0,z:2};
 // Sanctuary includes a quiet buffer well beyond the visible fire.
 export const campSafeRadius=18;
@@ -6,10 +7,12 @@ export const residents = [
   {id:'smith',name:'Бран',role:'Кузнец',x:106,z:-90.6,cloth:0xa04429},
   {id:'hunter',name:'Радан',role:'Следопыт',x:-1.55,z:-.95,cloth:0x556934},
 ] as const;
-export type Resident = typeof residents[number];
+export type Resident = typeof residents[number] | QuestResident;
 export const hunt = {goal:5,reward:60};
 export const expeditionReward=150;
 export const offers = {
+  orcChief:{npc:tribalQuests.orc.npc.id,title:tribalQuests.orc.title,cost:0,detail:tribalQuests.orc.story},
+  goblinKing:{npc:tribalQuests.goblin.npc.id,title:tribalQuests.goblin.title,cost:0,detail:tribalQuests.goblin.story},
   potion:{npc:'merchant',title:'Зелье здоровья',cost:15,detail:'Один флакон в пояс'},
   ring:{npc:'merchant',title:'Перстень дозора',cost:55,detail:'+16 ОЗ',stats:{maxHp:16},icon:'ring_iron_signet'},
   falcon:{npc:'merchant',title:'Кольцо сокола',cost:60,detail:'+4% шанс крита',stats:{critChance:4},icon:'ring_claw_ruby'},

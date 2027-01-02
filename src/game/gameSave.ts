@@ -1,4 +1,5 @@
 import type {CameraMode,EquippedGear,HeroAttributes,HeroClassId,HudSnapshot,LootItem,PassiveKey,SkillLevels} from './types';
+import type {TribalQuestProgress} from './tribalQuests';
 import type {Companion} from './companions';
 import {cellarRoute,forestRadius,trails} from './camp';
 
@@ -9,7 +10,7 @@ export type GameSave={
   level:number;xp:number;xpToNext:number;gold:number;potions:number;kills:number;
   statPoints:number;skillPoints:number;attributes:HeroAttributes;skillLevels:Omit<SkillLevels,'skill6'>&Partial<Pick<SkillLevels,'skill6'>>;passives:Record<PassiveKey,number>;
   inventory:LootItem[];equipped:EquippedGear;hp:number;mana:number;
-  huntStart:number|null;bellStage:number;tribalBossReadyAt?:Partial<Record<"goblin"|"orc",number>>;catacombsCleared:boolean;cellarWallRevealed:boolean;expedition:HudSnapshot['expedition'];
+  huntStart:number|null;bellStage:number;tribalQuests?:TribalQuestProgress;tribalBossReadyAt?:Partial<Record<"goblin"|"orc",number>>;catacombsCleared:boolean;cellarWallRevealed:boolean;expedition:HudSnapshot['expedition'];
   routeTitle:string;floor:number;x:number;z:number;yaw:number;floorVisits:[string,SavedFloor][];
   forestDrops:SavedDrop[];allies:{kind:Companion|'skeleton';hp:number}[];
   cooldowns:Record<Exclude<keyof SkillLevels,'skill6'>|'jump',number>&{skill6?:number};potionCooldown:number;
@@ -33,6 +34,7 @@ export function validateSave(value:unknown):value is GameSave{
   const s=value;
   if(!numberFields(s,['savedAt','level','xp','xpToNext','gold','potions','kills','statPoints','skillPoints','hp','mana','bellStage','floor','x','z','yaw','cameraAzimuth','cameraTilt','cameraZoom','potionCooldown']))return false;
   if(s.tribalBossReadyAt!==undefined&&(!object(s.tribalBossReadyAt)||Object.entries(s.tribalBossReadyAt).some(([k,v])=>!['goblin','orc'].includes(k)||!finite(v)||v<0)))return false;
+  if(s.tribalQuests!==undefined&&(!object(s.tribalQuests)||Object.keys(s.tribalQuests).length!==2||!['orc','goblin'].every(id=>['available','active','return','complete'].includes(s.tribalQuests[id]))))return false;
   const route=[...trails,cellarRoute].find(r=>r.title===s.routeTitle);
   if(!route||!Number.isInteger(s.floor)||s.floor<0||s.floor>route.plans.length||Math.abs(s.x)>forestRadius||Math.abs(s.z)>forestRadius||s.hp<=0||s.level<1||s.xpToNext<=0||s.bellStage< -1||s.bellStage>4)return false;
   if(!numberFields(s.attributes,['strength','agility','vitality','wisdom'])||!numberFields(s.skillLevels,['skill1','skill2','skill3','skill4','skill5'])||!numberFields(s.passives,['offense','defense'])||!numberFields(s.cooldowns,['skill1','skill2','skill3','skill4','skill5','jump']))return false;

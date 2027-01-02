@@ -546,6 +546,8 @@ export interface HudSnapshot {
   nearbyAltar: NearbyAltarPrompt | null;
   huntKills: number | null;
   expedition:'available'|'active'|'return';
+  tribalQuests:import('./tribalQuests').TribalQuestProgress;
+  villageQuestNpcs:{id:string;name:string;x:number;z:number}[];
   canTalk:boolean;
   bellStage:number;
   catacombsCleared:boolean;

@@ -134,6 +134,7 @@ import {menuTextures,loadMenuFont} from './GameMenu';
 import {SkillArt} from './SkillArt';
 import {WorldMap} from './WorldMap';
 import {clampMapZoom} from '../game/minimapZoom';
+import {tribalQuestIds,tribalQuests} from '../game/tribalQuests';
 import {hunt,storyCompleteStage,storySites,storyTitle,storyNotes} from '../game/camp';
 
 const TABS = [
@@ -226,6 +227,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({hud,onClose,onPot
    </div>}
    {tab==='quests'&&<section className="rpg-inv-panel rpg-quest-list"><h2>Журнал заданий</h2><article><ScrollText/><div><h3>{storyTitle}</h3><p>{questComplete?'Жители спасены.':hud.bellStage<0?'Поговорите со следопытом Раданом у костра.':currentStory?.goal}</p>{hud.bellStage>0&&<p>{storyNotes[Math.min(hud.bellStage-1,storyNotes.length-1)][1]}</p>}<span>{questComplete?'Выполнено':hud.bellStage<0?'Не принято':'В процессе'}</span></div></article>
     {questComplete&&<article><ScrollText/><div><h3>Катакомбы Рейвенвуда</h3><p>{hud.catacombsCleared?'Катакомбы исследованы.':hud.inCatacombs?(hud.floorInfo.floor===1?(hud.floorInfo.portalOpen?'Пройдите в катакомбы через пролом':'Осмотрите шатающуюся стену в погребе'):'Исследуйте катакомбы Рейвенвуда'):'Спуститесь в погреб и осмотрите шатающуюся стену.'}</p></div></article>}
+    {questComplete&&tribalQuestIds.filter(id=>hud.tribalQuests[id]!=='available').map(id=>{const q=tribalQuests[id],stage=hud.tribalQuests[id];return <article key={id}><ScrollText/><div><h3>{q.title}</h3><p>{stage==='active'?'Победите: '+q.target+' · '+q.direction+'.':stage==='return'?'Вернитесь за наградой к жителю: '+q.npc.name+'.':'Награда получена.'}</p><p style={{color:'#ffd275'}}>Награда: {q.reward.name}</p><span>{stage==='active'?'В процессе':stage==='return'?'Можно сдать':'Выполнено'}</span></div></article>})}
     <article><ScrollText/><div><h3>Очистить тропы</h3><p>{hud.huntKills===null?'Поговорите со следопытом Раданом.':hud.huntKills>=hunt.goal?'Вернитесь к Радану за наградой.':'Побеждено врагов: '+hud.huntKills+'/'+hunt.goal}</p></div></article>
     <article><ScrollText/><div><h3>Из глубин</h3><p>{hud.expedition==='available'?'Поговорите с Раданом.':hud.expedition==='return'?'Вернитесь к Радану.':hud.floorInfo.floor===0||hud.inCatacombs?'Войдите в склеп.':'Этаж '+hud.floorInfo.floor+'/3'}</p></div></article>
    </section>}

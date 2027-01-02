@@ -1,3 +1,4 @@
+import {questForResident} from '../game/tribalQuests';
 import {highRoad,branch,bellPath,villageRoads,tribalRoads,tribalVillages,graveyard,storySites,cellar,trails,forestRadius,storyCompleteStage} from '../game/camp';
 import {houseSites,houseAccessRoads} from '../game/houses';
 import {minimapView} from '../game/minimapZoom';
@@ -120,6 +121,7 @@ export function WorldMap({hud,zoom}:{hud:HudSnapshot;zoom:number}){
                 <rect x="-.065" y="-.065" width=".13" height=".13" rx=".024" fill={'#'+v.color.toString(16)} stroke="#2d201a" strokeWidth=".015"/>
                 <text x="0" y=".031" textAnchor="middle" fontSize=".092" fontWeight="bold" fill="#211e17">{v.id==='goblin'?'Г':'О'}</text>
               </g>)}
+              {forest&&zoom>=3&&(hud.villageQuestNpcs??[]).map(n=>{const id=questForResident(n.id),stage=id?hud.tribalQuests[id]:undefined;return <g key={n.id} transform={`translate(${n.x/forestRadius} ${n.z/forestRadius}) scale(${marker(.055)})`}><title>{n.name}</title><circle r=".69" fill="#322314" stroke="#f1bc64" strokeWidth=".14"/><text y=".35" fontSize="1" fontWeight="bold" textAnchor="middle" fill="#ffe5a0">{stage==='return'?'?':stage==='complete'?'✓':'!'}</text></g>})}
               {/* Player Indicator */}
               <g transform={`translate(${hud.playerNormPos.x} ${hud.playerNormPos.z}) rotate(${hud.playerNormPos.cameraHeading*180/Math.PI}) scale(${marker(forest ? .078 : .12)})`}>
                 <path d="M 0 -1 L .68 .68 L -.68 .68 Z" fill="#ffffff" stroke="#181319" strokeWidth=".15" strokeLinejoin="round" />
